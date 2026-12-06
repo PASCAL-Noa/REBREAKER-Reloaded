@@ -93,6 +93,7 @@ void Application::Init()
     ProfileManager::Get().LoadProfile();
     AchievementManager::Get().BindEvents(m_eventDispatcher);
     m_achievementToast.Init(m_context);
+    m_saveIndicator.Init(m_context);
 
     // Register global rules
     m_context.Rules.RegisterRule(Rule::Graphics::EnableShader, "Toggle Shaders", PlayerPrefs::GetBool("EnableShader", true), RuleAccess::Public);
@@ -132,11 +133,13 @@ void Application::Run()
         m_cheatManager.Update(m_time.GetDeltaTime(), m_context);
         m_sceneManager.Update(m_time.GetDeltaTime(), m_context);
         m_achievementToast.Update(m_time.GetDeltaTime(), m_context);
+        m_saveIndicator.Update(m_time.GetDeltaTime());
 
         m_renderer.BeginDraw(m_sceneManager.GetClearColor());
         m_sceneManager.Render(m_context);
         m_cheatManager.Render(m_renderer);
         m_achievementToast.Render(m_renderer);
+        m_saveIndicator.Render(m_renderer);
         m_renderer.EndDraw(m_sceneManager.GetPostProcessShader(), m_sceneManager.GetPostProcessParams());
     }
 
@@ -162,10 +165,12 @@ bool Application::RunSmokeTest()
             m_cheatManager.Update(0.016f, m_context);
             m_sceneManager.Update(0.016f, m_context);
             m_achievementToast.Update(0.016f, m_context);
+            m_saveIndicator.Update(0.016f);
             m_renderer.BeginDraw(m_sceneManager.GetClearColor());
             m_sceneManager.Render(m_context);
             m_cheatManager.Render(m_renderer);
             m_achievementToast.Render(m_renderer);
+            m_saveIndicator.Render(m_renderer);
             m_renderer.EndDraw(m_sceneManager.GetPostProcessShader(), m_sceneManager.GetPostProcessParams());
         }
     };

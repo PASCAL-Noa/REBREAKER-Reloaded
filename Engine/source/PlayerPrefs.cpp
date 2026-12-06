@@ -1,4 +1,5 @@
 #include "Core/PlayerPrefs.h"
+#include "Core/SaveNotifier.h"
 #include "Core/json.hpp"
 #include <fstream>
 #include <iostream>
@@ -181,19 +182,27 @@ void PlayerPrefs::Save()
     std::lock_guard<std::recursive_mutex> lock(GetPrefsMutex());
     if (!s_CustomFilePath.empty())
     {
-        AtomicSaveToFile(std::filesystem::path(s_CustomFilePath), s_Data);
+        if (AtomicSaveToFile(std::filesystem::path(s_CustomFilePath), s_Data))
+        {
+            SaveNotifier::Notify(SaveSource::PlayerPrefs);
+        }
         return;
     }
 
     std::filesystem::path cwdPath = std::filesystem::current_path() / s_FilePath;
-    AtomicSaveToFile(cwdPath, s_Data);
+    bool saved = AtomicSaveToFile(cwdPath, s_Data);
 
     std::filesystem::path exeDir = GetExecutableDir();
     std::filesystem::path exePath = exeDir / s_FilePath;
     std::error_code ec;
     if (!std::filesystem::equivalent(cwdPath.parent_path(), exeDir, ec))
     {
-        AtomicSaveToFile(exePath, s_Data);
+        saved = AtomicSaveToFile(exePath, s_Data) || saved;
+    }
+
+    if (saved)
+    {
+        SaveNotifier::Notify(SaveSource::PlayerPrefs);
     }
 }
 

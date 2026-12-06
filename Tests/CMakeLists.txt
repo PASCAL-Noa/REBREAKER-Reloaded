@@ -12,6 +12,7 @@ add_executable(RebreakerTests
     "${CMAKE_SOURCE_DIR}/Game/source/ProfileGarageState.cpp"
     "${CMAKE_SOURCE_DIR}/Game/source/ProfileGarageLayout.cpp"
     "${CMAKE_SOURCE_DIR}/Game/source/IntroSequenceState.cpp"
+    "${CMAKE_SOURCE_DIR}/Game/source/SaveIndicatorOverlay.cpp"
 )
 
 target_include_directories(RebreakerTests PRIVATE "${CMAKE_SOURCE_DIR}/Game/include")
