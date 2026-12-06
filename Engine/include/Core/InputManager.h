@@ -85,6 +85,9 @@ public:
     [[nodiscard]] bool IsActionActive(InputAction action) const;
     [[nodiscard]] bool IsActionTriggered(InputAction action) const;
 
+    // Edge-triggered check for any keyboard key, mouse button, or gamepad button press
+    [[nodiscard]] bool IsAnyInputTriggered() const;
+
 private:
     static constexpr size_t KEY_COUNT = static_cast<size_t>(KeyCode::Count);
     static constexpr size_t MOUSE_COUNT = static_cast<size_t>(MouseButton::Count);

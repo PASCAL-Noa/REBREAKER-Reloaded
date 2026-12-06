@@ -576,3 +576,36 @@ bool InputManager::IsActionTriggered(InputAction action) const
     }
     return IsGamepadActionTriggered(action);
 }
+
+bool InputManager::IsAnyInputTriggered() const
+{
+    for (size_t i = 0; i < KEY_COUNT; ++i)
+    {
+        if (m_currentKeys[i] && !m_previousKeys[i])
+        {
+            return true;
+        }
+    }
+
+    for (size_t i = 0; i < MOUSE_COUNT; ++i)
+    {
+        if (m_currentMouse[i] && !m_previousMouse[i])
+        {
+            return true;
+        }
+    }
+
+    for (size_t id = 0; id < MAX_JOYSTICKS; ++id)
+    {
+        if (!m_joystickConnected[id]) continue;
+        for (size_t btn = 0; btn < MAX_JOYSTICK_BUTTONS; ++btn)
+        {
+            if (m_currentJoyButtons[id][btn] && !m_previousJoyButtons[id][btn])
+            {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}

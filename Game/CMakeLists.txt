@@ -20,6 +20,7 @@ function(add_auto_copy NAME SOURCE_DIR DEST_DIR)
             COMMAND ${CMAKE_COMMAND} -E copy_directory "${SOURCE_DIR}/font" "${DEST_DIR}/font"
             COMMAND ${CMAKE_COMMAND} -E copy_directory "${SOURCE_DIR}/shaders" "${DEST_DIR}/shaders"
             COMMAND ${CMAKE_COMMAND} -E copy_directory "${SOURCE_DIR}/sprite" "${DEST_DIR}/sprite"
+            COMMAND ${CMAKE_COMMAND} -E copy_directory "${SOURCE_DIR}/video" "${DEST_DIR}/video"
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 "${SOURCE_DIR}/levels/level01.txt"
                 "${SOURCE_DIR}/levels/level02.txt"
