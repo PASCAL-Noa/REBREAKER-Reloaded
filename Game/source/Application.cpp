@@ -4,6 +4,7 @@
 #include "Core/ProfileManager.h"
 #include "ECS/Systems/UISystem.h"
 #include "Scenes/AchievementScene.h"
+#include "Scenes/IntroScene.h"
 #include "Scenes/MenuScene.h"
 #include "Scenes/GameScene.h"
 #include "Scenes/StoryScene.h"
@@ -112,7 +113,7 @@ void Application::Init()
     m_context.Rules.RegisterRule(Rule::Gameplay::EndlessCreepingCeiling, "Endless: Creeping Ceiling", PlayerPrefs::GetBool("EnableCreepingCeiling", true), RuleAccess::Public);
     m_context.Rules.RegisterRule(Rule::Gameplay::ManualOverride, "Gamerules Manual Override", PlayerPrefs::GetBool("GamerulesManualOverride", false), RuleAccess::Public);
 
-    m_sceneManager.LoadScene<MenuScene>();
+    IntroScene::Launch(m_sceneManager);
 }
 
 void Application::Run()
@@ -169,8 +170,14 @@ bool Application::RunSmokeTest()
         }
     };
 
-    // Step 1: Boot MenuScene and run 15 frames
-    std::cout << "[SmokeTest] Stepping MenuScene..." << std::endl;
+    // Step 0: Boot IntroScene (Creator Splash / CRT Power-On / Title Attract) and run 30 frames
+    std::cout << "[SmokeTest] Stepping IntroScene..." << std::endl;
+    stepFrames(30);
+
+    // Step 1: Transition from IntroScene to MenuScene and run 15 frames
+    std::cout << "[SmokeTest] Transitioning from IntroScene to MenuScene..." << std::endl;
+    MenuScene::SetEnterFromIntro(true);
+    m_context.Scenes.LoadSceneInstant<MenuScene>();
     stepFrames(15);
 
     std::cout << "[SmokeTest] Transitioning directly from MenuScene to ProfileScene..." << std::endl;

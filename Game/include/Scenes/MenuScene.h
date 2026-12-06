@@ -133,6 +133,7 @@ public:
     static void SetReturnWithDezoom(bool enable) { s_returnWithDezoom = enable; }
     static bool IsReturnWithDezoom() { return s_returnWithDezoom; }
     static void SetReturnChannelType(ChannelType type) { s_returnChannelType = type; s_hasReturnChannel = true; }
+    static void SetEnterFromIntro(bool enable) { s_enterFromIntro = enable; }
 
 protected:
     [[nodiscard]] bool PreservesMusicOnDestroy() const override { return true; }
@@ -379,6 +380,7 @@ private:
     inline static bool  s_returnWithDezoom = false;
     inline static ChannelType s_returnChannelType = ChannelType::Campaign;
     inline static bool  s_hasReturnChannel = false;
+    inline static bool  s_enterFromIntro = false;
 
     // Campaign Gameplay Preview (live loop with current level layout, debris, trail & turret fire)
     float               m_campaignPreviewTimer = 0.0f;

@@ -1,4 +1,5 @@
 #include "Scenes/MenuScene.h"
+#include "Scenes/IntroScene.h"
 #include "Scenes/GameScene.h"
 #include "Scenes/StoryScene.h"
 #include "Scenes/EndlessScene.h"
@@ -79,6 +80,9 @@ namespace
     };
 
     ProfileChannelSimState s_profileSim;
+    bool s_replayIntroHovered = false;
+    constexpr Vector2f kReplayIntroBtnCenter{1690.0f, 882.0f};
+    constexpr Vector2f kReplayIntroBtnHalfSize{115.0f, 21.0f};
 }
 
 MenuScene::MenuScene() = default;
@@ -88,6 +92,7 @@ void MenuScene::OnInit(GameContext& context)
 {
     DefaultScene::OnInit(context);
     s_profileSim.Reset();
+    s_replayIntroHovered = false;
     PowerUpManager::Get().LoadFromPrefs();
     m_bgColor = Color{8, 10, 16, 255};
 
@@ -251,6 +256,11 @@ void MenuScene::OnInit(GameContext& context)
         s_returnWithDezoom = false;
         if (m_tvSwitchSfxId != 0) context.Audio.PlaySfx(m_tvSwitchSfxId, 12.0f);
         if (m_tvStaticSfxId != 0) context.Audio.PlaySfx(m_tvStaticSfxId, 6.0f);
+    }
+    else if (s_enterFromIntro)
+    {
+        m_channelSwitchGlitch = 0.72f;
+        s_enterFromIntro = false;
     }
 
     PreloadGameAssets(context);
@@ -1736,6 +1746,7 @@ void MenuScene::UpdateTVControls(float dt, GameContext& context)
     // 1. Power-off shutdown collapse animation in progress
     if (m_isPoweringOff)
     {
+        s_replayIntroHovered = false;
         m_powerOffTimer += dt;
         if (m_powerOffTimer >= 0.85f)
         {
@@ -1751,6 +1762,7 @@ void MenuScene::UpdateTVControls(float dt, GameContext& context)
     // 2. Power-off dialog active (2 options: 0 = Cancel, 1 = Power Off)
     if (m_showPowerOffDialog)
     {
+        s_replayIntroHovered = false;
         // Cancel via MenuCancel (Escape / Gamepad B)
         if (context.Input.IsMenuCancelTriggered())
         {
@@ -1996,6 +2008,23 @@ void MenuScene::UpdateTVControls(float dt, GameContext& context)
             return;
         }
 
+        // Physical Chassis REPLAY INTRO button while zoomed
+        const bool overReplayZoomed =
+            std::abs(baseMousePos.X - kReplayIntroBtnCenter.X) <= kReplayIntroBtnHalfSize.X &&
+            std::abs(baseMousePos.Y - kReplayIntroBtnCenter.Y) <= kReplayIntroBtnHalfSize.Y;
+        if (overReplayZoomed && !s_replayIntroHovered && m_tvHoverSfxId != 0)
+        {
+            context.Audio.PlaySfx(m_tvHoverSfxId, 10.0f);
+        }
+        s_replayIntroHovered = overReplayZoomed;
+        if (overReplayZoomed && context.Input.IsMouseButtonPress(MouseButton::Left) && !context.Scenes.IsTransitionActive())
+        {
+            if (m_tvSwitchSfxId != 0) context.Audio.PlaySfx(m_tvSwitchSfxId, 12.0f);
+            context.Audio.FadeOutMusic(0.28f);
+            IntroScene::LaunchReplay(context.Scenes);
+            return;
+        }
+
         if (std::abs(mouseOnGlass.X - btnRetourPos.X) <= btnHalfSize.X && std::abs(mouseOnGlass.Y - btnRetourPos.Y) <= btnHalfSize.Y)
         {
             m_zoomChoice = 0;
@@ -2030,7 +2059,7 @@ void MenuScene::UpdateTVControls(float dt, GameContext& context)
         m_tvChannels[i].CurrentScale += (target - m_tvChannels[i].CurrentScale) * std::min(1.0f, 16.0f * dt);
     }
 
-    // 5. Physical Chassis Controls: Power Button, Volume Dial, Channel Step
+    // 5. Physical Chassis Controls: Power Button, Volume Dial, Channel Step, Replay Intro
     // Chassis Power Button: center (1690.0f, 220.0f), radius 26.0f in base coords
     float distToPowerBtn = std::sqrt((baseMousePos.X - 1690.0f) * (baseMousePos.X - 1690.0f) + (baseMousePos.Y - 220.0f) * (baseMousePos.Y - 220.0f));
     if (distToPowerBtn <= 26.0f && context.Input.IsMouseButtonPress(MouseButton::Left))
@@ -2038,6 +2067,23 @@ void MenuScene::UpdateTVControls(float dt, GameContext& context)
         m_showPowerOffDialog = true;
         m_powerDialogChoice = 1; // Default to Power Off when clicking the chassis power button
         if (m_tvSwitchSfxId != 0) context.Audio.PlaySfx(m_tvSwitchSfxId, 12.0f);
+        return;
+    }
+
+    // Chassis REPLAY INTRO Button: center (1690.0f, 882.0f), size (230.0f, 42.0f)
+    const bool overReplayIntro =
+        std::abs(baseMousePos.X - kReplayIntroBtnCenter.X) <= kReplayIntroBtnHalfSize.X &&
+        std::abs(baseMousePos.Y - kReplayIntroBtnCenter.Y) <= kReplayIntroBtnHalfSize.Y;
+    if (overReplayIntro && !s_replayIntroHovered && m_tvHoverSfxId != 0)
+    {
+        context.Audio.PlaySfx(m_tvHoverSfxId, 10.0f);
+    }
+    s_replayIntroHovered = overReplayIntro;
+    if (overReplayIntro && context.Input.IsMouseButtonPress(MouseButton::Left) && !context.Scenes.IsTransitionActive())
+    {
+        if (m_tvSwitchSfxId != 0) context.Audio.PlaySfx(m_tvSwitchSfxId, 12.0f);
+        context.Audio.FadeOutMusic(0.28f);
+        IntroScene::LaunchReplay(context.Scenes);
         return;
     }
 
@@ -2419,8 +2465,32 @@ void MenuScene::RenderRetroTVChassis(GameContext& context) const
     float spkPulse = std::sin(m_animTime * 10.0f) * L.ToScreenDim(1.2f);
     context.Render.DrawCircleOutline(L.ToScreenDim(22.0f) + spkPulse, Transform2D{spkCenter}, Color{80, 160, 240, 70}, L.ToScreenDim(1.2f));
 
+    // Interactive REPLAY INTRO Hardware Button
+    const bool replayActive = s_replayIntroHovered && m_activeModal == NULL_ENTITY && !m_showPowerOffDialog && !m_isPoweringOff;
+    const Vector2f replayPos = L.ToScreenPos(kReplayIntroBtnCenter);
+    context.Render.DrawRectangle(L.ToScreenDim(238.0f), L.ToScreenDim(50.0f), Transform2D{replayPos}, Color{16, 18, 24, 255});
+    const Color replayBg = replayActive ? Color{54, 48, 30, 255} : Color{38, 44, 56, 255};
+    const Color replayBorder = replayActive ? Color{255, 210, 95, 255} : Color{78, 92, 114, 255};
+    const Color replayTextCol = replayActive ? Color{255, 232, 145, 255} : Color{210, 224, 242, 245};
+    const Color replayIconCol = replayActive ? Colors::Gold : Color{140, 200, 245, 235};
+    context.Render.DrawRectangle(L.ToScreenDim(230.0f), L.ToScreenDim(42.0f), Transform2D{replayPos}, replayBg);
+    context.Render.DrawRectangleOutline(L.ToScreenDim(230.0f), L.ToScreenDim(42.0f), Transform2D{replayPos}, replayBorder, L.ToScreenDim(replayActive ? 2.2f : 1.5f));
+    const Vector2f iconCenter = replayPos - Vector2f{L.ToScreenDim(78.0f), 0.0f};
+    if (replayActive)
+    {
+        context.Render.DrawCircle(L.ToScreenDim(14.0f), Transform2D{iconCenter}, Color{255, 200, 75, 42}, BlendMode::Add);
+    }
+    context.Render.DrawCircleOutline(L.ToScreenDim(11.0f), Transform2D{iconCenter}, replayIconCol, L.ToScreenDim(1.5f));
+    const Vector2f pA = iconCenter + Vector2f{L.ToScreenDim(-3.5f), L.ToScreenDim(-5.5f)};
+    const Vector2f pB = iconCenter + Vector2f{L.ToScreenDim(-3.5f), L.ToScreenDim(5.5f)};
+    const Vector2f pC = iconCenter + Vector2f{L.ToScreenDim(6.0f), 0.0f};
+    context.Render.DrawLine(pA, pB, replayIconCol, L.ToScreenDim(1.8f));
+    context.Render.DrawLine(pA, pC, replayIconCol, L.ToScreenDim(1.8f));
+    context.Render.DrawLine(pB, pC, replayIconCol, L.ToScreenDim(1.8f));
+    context.Render.DrawTextCentered("REPLAY INTRO", m_fontId, L.ToScreenDim(16.0f), Transform2D{replayPos + Vector2f{L.ToScreenDim(14.0f), 0.0f}}, replayTextCol);
+
     // Game Version & Credits Badge ("NOA PASCAL")
-    const Vector2f plateCenter = L.ToScreenPos(Vector2f{1690.0f, 885.0f});
+    const Vector2f plateCenter = L.ToScreenPos(Vector2f{1690.0f, 958.0f});
     context.Render.DrawRectangle(L.ToScreenDim(230.0f), L.ToScreenDim(44.0f), Transform2D{plateCenter}, Color{22, 26, 34, 240});
     context.Render.DrawRectangleOutline(L.ToScreenDim(230.0f), L.ToScreenDim(44.0f), Transform2D{plateCenter}, Color{70, 80, 95, 200}, L.ToScreenDim(1.5f));
     context.Render.DrawTextCentered("VERSION 1.0.0", m_fontId, L.ToScreenDim(12.0f), Transform2D{plateCenter - Vector2f{0.0f, L.ToScreenDim(8.0f)}}, Color{190, 205, 225, 240});
