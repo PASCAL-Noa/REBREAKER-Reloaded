@@ -1,6 +1,7 @@
 #include "Core/ProfileManager.h"
 #include "Core/AchievementManager.h"
 #include "Core/PlayerPrefs.h"
+#include "Core/SaveNotifier.h"
 #include "Core/json.hpp"
 #include "PowerUps/PowerUpConfig.h"
 #include <algorithm>
@@ -475,7 +476,10 @@ void ProfileManager::SaveProfile() const
         data["achievements"] = json::object();
     }
 
-    AtomicWriteJson(std::filesystem::path(GetProfileFilePath()), data);
+    if (AtomicWriteJson(std::filesystem::path(GetProfileFilePath()), data))
+    {
+        SaveNotifier::Notify(SaveSource::Profile);
+    }
 }
 
 std::string ProfileManager::GetUsername() const

@@ -1,5 +1,6 @@
 #include "LeaderboardManager.h"
 #include "Core/PlayerPrefs.h"
+#include "Core/SaveNotifier.h"
 #include <algorithm>
 
 LeaderboardManager::LeaderboardManager()
@@ -94,6 +95,7 @@ void LeaderboardManager::Save()
         }
     }
     PlayerPrefs::Save();
+    SaveNotifier::Notify(SaveSource::Leaderboard);
 }
 
 bool LeaderboardManager::Qualifies(uint32_t score) const

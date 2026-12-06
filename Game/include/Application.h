@@ -13,6 +13,7 @@
 #include "Core/GameContext.h"
 #include "CheatManager.h"
 #include "UI/AchievementToastOverlay.h"
+#include "UI/SaveIndicatorOverlay.h"
 
 class Application
 {
@@ -43,4 +44,5 @@ private:
     GameContext m_context;
     CheatManager m_cheatManager;
     AchievementToastOverlay m_achievementToast;
+    SaveIndicatorOverlay m_saveIndicator;
 };
