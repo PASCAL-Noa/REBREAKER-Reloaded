@@ -53,5 +53,6 @@ private:
     static void RenderPaginatedDrawer(Renderer& r, const ProfileGarageState& state, const ProfileRenderAssets& assets, const Vector2f& viewSize, const Vector2f& mouse, Color pri, Color sec);
     static void RenderStatsPanels(Renderer& r, const ProfileRenderAssets& assets, const Vector2f& viewSize, Color primary);
     static void RenderColorModal(Renderer& r, const ProfileGarageState& state, const ProfileRenderAssets& assets, const ProfileShowcaseSnapshot& showcase, const Vector2f& viewSize, const Vector2f& mouse);
+    static void RenderResetModal(Renderer& r, const ProfileRenderAssets& assets, const Vector2f& viewSize, const Vector2f& mouse);
     static void RenderToast(Renderer& r, const ProfileGarageState& state, const ProfileRenderAssets& assets, const Vector2f& viewSize);
 };

@@ -62,6 +62,15 @@ UIRect ProfileGarageLayout::GetBackButtonRect(const Vector2f& viewSize)
     return UIRect{Vector2f{-halfW + 84.0f, -halfH + 50.0f}, Vector2f{92.0f, 52.0f}};
 }
 
+UIRect ProfileGarageLayout::GetResetDataButtonRect(const Vector2f& viewSize)
+{
+    const UIRect back = GetBackButtonRect(viewSize);
+    constexpr float kBtnW = 172.0f;
+    constexpr float kBtnH = 50.0f;
+    constexpr float kGap = 14.0f;
+    return UIRect{Vector2f{back.Right() + kGap + kBtnW * 0.5f, back.Center.Y}, Vector2f{kBtnW, kBtnH}};
+}
+
 UIRect ProfileGarageLayout::GetNicknameRect(const Vector2f& viewSize)
 {
     const GarageStackMetrics m = ComputeGarageStack(viewSize);
@@ -235,4 +244,35 @@ UIRect ProfileGarageLayout::GetProfileStatsRightRect(const Vector2f& viewSize)
     UIRect rect = GetProfileStatsLeftRect(viewSize);
     rect.Center.X = -rect.Center.X;
     return rect;
+}
+
+UIRect ProfileGarageLayout::GetResetModalRect(const Vector2f& viewSize)
+{
+    const float w = std::min(700.0f, viewSize.X - 180.0f);
+    const float h = std::min(340.0f, viewSize.Y - 180.0f);
+    return UIRect{Vector2f{0.0f, 0.0f}, Vector2f{w, h}};
+}
+
+UIRect ProfileGarageLayout::GetResetModalCancelRect(const Vector2f& viewSize)
+{
+    const UIRect modal = GetResetModalRect(viewSize);
+    const float btnW = std::min(220.0f, (modal.Size.X - 96.0f) * 0.5f);
+    constexpr float kBtnH = 54.0f;
+    constexpr float kGap = 28.0f;
+    return UIRect{
+        Vector2f{modal.Center.X - (btnW + kGap) * 0.5f, modal.Bottom() - 54.0f},
+        Vector2f{btnW, kBtnH}
+    };
+}
+
+UIRect ProfileGarageLayout::GetResetModalConfirmRect(const Vector2f& viewSize)
+{
+    const UIRect modal = GetResetModalRect(viewSize);
+    const float btnW = std::min(220.0f, (modal.Size.X - 96.0f) * 0.5f);
+    constexpr float kBtnH = 54.0f;
+    constexpr float kGap = 28.0f;
+    return UIRect{
+        Vector2f{modal.Center.X + (btnW + kGap) * 0.5f, modal.Bottom() - 54.0f},
+        Vector2f{btnW, kBtnH}
+    };
 }

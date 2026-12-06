@@ -59,8 +59,13 @@ public:
     void RandomizeEquippedLoadout();
 
     [[nodiscard]] bool IsColorModalOpen() const noexcept { return m_colorModalOpen; }
+    [[nodiscard]] bool IsResetModalOpen() const noexcept { return m_resetModalOpen; }
+    [[nodiscard]] bool IsAnyModalOpen() const noexcept { return m_colorModalOpen || m_resetModalOpen; }
     void OpenColorModal(int channel);
     void CloseColorModal();
+    void OpenResetModal();
+    void CloseResetModal();
+    void ConfirmResetData();
     [[nodiscard]] int GetColorChannel() const noexcept { return m_colorChannel; }
     bool SwitchColorChannel(int channel);
     [[nodiscard]] const std::vector<CosmeticItem>& GetColorModalItems() const noexcept { return m_colorModalItems; }
@@ -111,6 +116,7 @@ private:
     int m_pressedSlot = -1;
 
     bool m_colorModalOpen = false;
+    bool m_resetModalOpen = false;
     int m_colorChannel = 0;
     std::vector<CosmeticItem> m_colorModalItems;
     int m_colorSelectedIndex = 0;

@@ -1,4 +1,9 @@
 #include "UI/ProfileGarageState.h"
+#include "Core/AchievementManager.h"
+#include "Core/LoreManager.h"
+#include "Core/PlayerPrefs.h"
+#include "LevelManager.h"
+#include "LeaderboardManager.h"
 #include "PowerUps/PowerUpConfig.h"
 #include <algorithm>
 #include <array>
@@ -45,6 +50,7 @@ void ProfileGarageState::Initialize()
     m_hoveredIndex = -1;
     m_pressedSlot = -1;
     m_colorModalOpen = false;
+    m_resetModalOpen = false;
     m_colorChannel = 0;
     m_colorHoveredIndex = -1;
     m_pressedColorSwatch = -1;
@@ -282,6 +288,74 @@ void ProfileGarageState::CloseColorModal()
     m_colorModalOpen = false;
     m_colorHoveredIndex = -1;
     m_pressedColorSwatch = -1;
+}
+
+void ProfileGarageState::OpenResetModal()
+{
+    m_colorModalOpen = false;
+    m_editingNickname = false;
+    m_hoveredIndex = -1;
+    m_pressedSlot = -1;
+    m_colorHoveredIndex = -1;
+    m_pressedColorSwatch = -1;
+    m_resetModalOpen = true;
+}
+
+void ProfileGarageState::CloseResetModal()
+{
+    m_resetModalOpen = false;
+}
+
+void ProfileGarageState::ConfirmResetData()
+{
+    // 1. Wipe all persisted PlayerPrefs keys (progression, high scores, story state, etc.)
+    PlayerPrefs::DeleteAll();
+
+    // 2. Reset economy, credits & power-up upgrades to factory defaults
+    PowerUpManager::Get().ResetToDefaults();
+
+    // 3. Reset all achievement progress, unlock states, counters, and pending toasts
+    AchievementManager::Get().ResetToDefaults();
+
+    // 4. Reset profile (nickname, lifetime stats, ultimates, endless stats/perks, cosmetics) & persist profile.json
+    ProfileManager::Get().ResetToDefaults();
+
+    // 5. Reset narrative lore progression
+    LoreManager::Get().ResetToDefaults();
+
+    // 6. Reset campaign level unlocks and per-level high scores
+    {
+        LevelManager lm;
+        lm.ResetProgression();
+    }
+
+    // 7. Reset global arcade leaderboard entries
+    {
+        LeaderboardManager lb;
+        lb.ResetToDefaults();
+    }
+
+    // 8. Final flush to guarantee clean factory state on disk
+    PlayerPrefs::Save();
+    ProfileManager::Get().SaveProfile();
+
+    // 9. Reset local UI state to match wiped profile defaults
+    m_resetModalOpen = false;
+    m_colorModalOpen = false;
+    m_editingNickname = false;
+    m_nicknameBuffer = ProfileManager::Get().GetUsername();
+    m_hoveredIndex = -1;
+    m_pressedSlot = -1;
+    m_colorHoveredIndex = -1;
+    m_pressedColorSwatch = -1;
+    m_currentPage = 0;
+
+    RefreshCategoryItems();
+    SelectEquippedInCurrentTab();
+    RefreshColorModalItems();
+    SelectEquippedInColorModal();
+
+    ShowToast("ALL SAVE DATA RESET TO DEFAULTS", Color{255, 110, 90, 255});
 }
 
 bool ProfileGarageState::SwitchColorChannel(int channel)

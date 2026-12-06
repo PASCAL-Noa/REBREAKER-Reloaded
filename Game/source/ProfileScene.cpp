@@ -92,6 +92,19 @@ void ProfileScene::OnUpdate(float dt, GameContext& context)
         AchievementScene::Launch(context.Scenes);
         return;
     }
+    if (res.ResetDataConfirmed)
+    {
+        if (m_explosionSfxId != 0) context.Audio.PlaySfx(m_explosionSfxId, 24.0f, 0.85f);
+        else if (m_switchSfxId != 0) context.Audio.PlaySfx(m_switchSfxId, 20.0f, 0.72f);
+
+        m_cachedTrailStyle = m_state->GetPreviewTrailStyle();
+        m_cachedTrailPri = m_state->GetPreviewPrimaryColor();
+        m_cachedTrailSec = m_state->GetPreviewSecondaryColor();
+        m_ballTrail.Clear();
+        m_ballTrail.Config = CosmeticRenderer::BuildTrailConfig(m_cachedTrailStyle, m_cachedTrailPri, m_cachedTrailSec);
+        m_explosions.Clear();
+        m_autoBurstTimer = 0.7f;
+    }
     if (res.PlayClickSfx && m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 18.0f);
     if (res.PlaySwitchSfx && m_switchSfxId != 0) context.Audio.PlaySfx(m_switchSfxId, 16.0f);
     if (res.PlayUnlockSfx && m_explosionSfxId != 0) context.Audio.PlaySfx(m_explosionSfxId, 21.0f, 1.2f);
@@ -192,7 +205,7 @@ void ProfileScene::UpdateShowcase(float dt, const Vector2f& viewSize)
         }
     }
 
-    if (!m_state->IsColorModalOpen() && m_state->GetActiveSlot() == CosmeticSlot::DeathEffect)
+    if (!m_state->IsAnyModalOpen() && m_state->GetActiveSlot() == CosmeticSlot::DeathEffect)
     {
         m_autoBurstTimer -= clampedDt;
         if (m_autoBurstTimer <= 0.0f)
