@@ -229,6 +229,27 @@ namespace
         r.DrawCircleOutline(iconSize, Transform2D{center}, Color{255, 196, 72, 235}, 2.0f);
         CosmeticRenderer::DrawLockIcon(r, center, iconSize * 0.92f, Color{255, 214, 96, 255});
     }
+
+    void DrawWarningTriangleIcon(Renderer& r, Vector2f c, float size, Color fillCol, Color strokeCol)
+    {
+        const Vector2f top{c.X, c.Y - size * 0.56f};
+        const Vector2f bl{c.X - size * 0.58f, c.Y + size * 0.44f};
+        const Vector2f br{c.X + size * 0.58f, c.Y + size * 0.44f};
+
+        std::vector<Vertex> tri = {
+            Vertex{top.X, top.Y, fillCol, 0.0f, 0.0f},
+            Vertex{bl.X, bl.Y, fillCol, 0.0f, 0.0f},
+            Vertex{br.X, br.Y, fillCol, 0.0f, 0.0f}
+        };
+        r.DrawVertices(tri, PrimitiveType::Triangles);
+        r.DrawLine(top, bl, strokeCol, 2.0f);
+        r.DrawLine(bl, br, strokeCol, 2.0f);
+        r.DrawLine(br, top, strokeCol, 2.0f);
+
+        // Exclamation mark inside triangle
+        r.DrawLine(Vector2f{c.X, c.Y - size * 0.20f}, Vector2f{c.X, c.Y + size * 0.14f}, Colors::White, 2.2f);
+        r.DrawCircle(1.6f, Transform2D{Vector2f{c.X, c.Y + size * 0.29f}}, Colors::White);
+    }
 }
 
 void ProfileGarageRenderer::Render(
@@ -254,6 +275,11 @@ void ProfileGarageRenderer::Render(
     if (state.IsColorModalOpen())
     {
         RenderColorModal(renderer, state, assets, showcase, viewSize, mouse);
+    }
+
+    if (state.IsResetModalOpen())
+    {
+        RenderResetModal(renderer, assets, viewSize, mouse);
     }
 
     RenderToast(renderer, state, assets, viewSize);
@@ -311,16 +337,40 @@ void ProfileGarageRenderer::RenderTopHud(
     const Vector2f& mouse,
     Color primary)
 {
+    const bool modalOpen = state.IsAnyModalOpen();
+
     const UIRect backRect = ProfileGarageLayout::GetBackButtonRect(viewSize);
-    const bool backHov = !state.IsColorModalOpen() && backRect.Contains(mouse);
+    const bool backHov = !modalOpen && backRect.Contains(mouse);
 
     DrawReliefPanel(r, backRect, backHov ? Color{34, 48, 72, 245} : Color{20, 28, 44, 240}, backHov ? Colors::White : primary, 2.0f, backHov, false, false);
     const float backOffY = backHov ? -2.0f : 0.0f;
     DrawChevron(r, Vector2f{backRect.Center.X - 6.0f, backRect.Center.Y + backOffY}, 20.0f, false, Colors::White, 3.2f);
     DrawChevron(r, Vector2f{backRect.Center.X + 7.0f, backRect.Center.Y + backOffY}, 20.0f, false, ScaleAlpha(primary, 0.85f), 2.6f);
 
+    const UIRect resetRect = ProfileGarageLayout::GetResetDataButtonRect(viewSize);
+    const bool resetHov = !modalOpen && resetRect.Contains(mouse);
+    const Color resetFill = resetHov ? Color{112, 26, 36, 248} : Color{54, 18, 25, 240};
+    const Color resetBorder = resetHov ? Color{255, 130, 130, 255} : Color{220, 68, 76, 235};
+    DrawReliefPanel(r, resetRect, resetFill, resetBorder, resetHov ? 2.5f : 2.0f, resetHov, false, false);
+    const float resetOffY = resetHov ? -2.0f : 0.0f;
+    DrawWarningTriangleIcon(
+        r,
+        Vector2f{resetRect.Left() + 26.0f, resetRect.Center.Y + resetOffY},
+        21.0f,
+        Color{185, 42, 50, 245},
+        Color{255, 175, 175, 255});
+    if (assets.FontId != 0)
+    {
+        r.DrawTextCentered(
+            "RESET DATA",
+            assets.FontId,
+            23.0f,
+            Transform2D{Vector2f{resetRect.Center.X + 14.0f, resetRect.Center.Y + resetOffY}},
+            resetHov ? Colors::White : Color{255, 206, 206, 255});
+    }
+
     const UIRect nickRect = ProfileGarageLayout::GetNicknameRect(viewSize);
-    const bool nickHov = !state.IsColorModalOpen() && nickRect.Contains(mouse);
+    const bool nickHov = !modalOpen && nickRect.Contains(mouse);
     const bool nickEdit = state.IsEditingNickname();
     const Color nickFill = nickEdit
         ? Color{22, 34, 56, 245}
@@ -376,7 +426,7 @@ void ProfileGarageRenderer::RenderSideRail(
     for (int i = 0; i < ProfileGarageState::kSideButtonCount; ++i)
     {
         const UIRect rect = ProfileGarageLayout::GetSideButtonRect(i, viewSize);
-        const bool hov = !state.IsColorModalOpen() && rect.Contains(mouse);
+        const bool hov = !state.IsAnyModalOpen() && rect.Contains(mouse);
         const bool active = (i == 0 && state.IsColorModalOpen());
         const Color fill = active ? MixColor(Color{24, 34, 52, 245}, accents[i], 0.25f) : (hov ? Color{34, 46, 70, 245} : Color{20, 28, 44, 240});
         const Color border = active ? Colors::White : (hov ? Colors::White : accents[i]);
@@ -492,8 +542,8 @@ void ProfileGarageRenderer::RenderCategoryTabs(
     for (int t = 0; t < ProfileGarageState::kTabCount; ++t)
     {
         const UIRect rect = ProfileGarageLayout::GetTabRect(t, viewSize);
-        const bool active = (!state.IsColorModalOpen() && t == state.GetActiveTab());
-        const bool hov = !state.IsColorModalOpen() && rect.Contains(mouse);
+        const bool active = (!state.IsAnyModalOpen() && t == state.GetActiveTab());
+        const bool hov = !state.IsAnyModalOpen() && rect.Contains(mouse);
 
         const Color fill = active
             ? MixColor(Color{22, 34, 54, 245}, primary, 0.26f)
@@ -530,7 +580,7 @@ void ProfileGarageRenderer::RenderPaginatedDrawer(
     {
         const bool isRight = (side == 1);
         const UIRect arrowRect = ProfileGarageLayout::GetPageArrowRect(isRight, viewSize);
-        const bool hov = canPaginate && !state.IsColorModalOpen() && arrowRect.Contains(mouse);
+        const bool hov = canPaginate && !state.IsAnyModalOpen() && arrowRect.Contains(mouse);
         const Color fill = !canPaginate
             ? Color{15, 20, 30, 175}
             : (hov ? Color{34, 50, 78, 245} : Color{20, 29, 46, 238});
@@ -560,7 +610,7 @@ void ProfileGarageRenderer::RenderPaginatedDrawer(
         const UIRect rect = ProfileGarageLayout::GetSlotRect(s, slotsOnPage, viewSize);
         const bool isEquipped = (item.Id == equippedId);
         const bool isSelected = (globalIdx == state.GetSelectedIndex());
-        const bool isHovered = !state.IsColorModalOpen() && rect.Contains(mouse);
+        const bool isHovered = !state.IsAnyModalOpen() && rect.Contains(mouse);
         const bool isPressed = (s == state.GetPressedSlot());
 
         Color fill = item.Unlocked ? Color{24, 34, 54, 245} : Color{14, 18, 28, 242};
@@ -633,7 +683,7 @@ void ProfileGarageRenderer::RenderPaginatedDrawer(
     {
         const UIRect pill = ProfileGarageLayout::GetPageIndicatorRect(p, pageCount, viewSize);
         const bool active = (p == state.GetCurrentPage());
-        const bool hov = !state.IsColorModalOpen() && UIRect{pill.Center, Vector2f{pill.Size.X + 8.0f, pill.Size.Y + 14.0f}}.Contains(mouse);
+        const bool hov = !state.IsAnyModalOpen() && UIRect{pill.Center, Vector2f{pill.Size.X + 8.0f, pill.Size.Y + 14.0f}}.Contains(mouse);
         const Color fill = active ? pri : (hov ? Color{140, 165, 200, 230} : Color{48, 62, 86, 220});
         r.DrawRectangle(pill.Size.X, pill.Size.Y, Transform2D{pill.Center}, fill);
         r.DrawRectangleOutline(pill.Size.X, pill.Size.Y, Transform2D{pill.Center}, active ? Colors::White : Color{20, 28, 42, 230}, 1.5f);
@@ -753,6 +803,119 @@ void ProfileGarageRenderer::RenderColorModal(
         {
             DrawLockedBadge(r, c, 17.0f);
         }
+    }
+}
+
+void ProfileGarageRenderer::RenderResetModal(
+    Renderer& r,
+    const ProfileRenderAssets& assets,
+    const Vector2f& viewSize,
+    const Vector2f& mouse)
+{
+    const UIRect modal = ProfileGarageLayout::GetResetModalRect(viewSize);
+    const Color dangerRed{238, 72, 78, 255};
+    const Color warmAmber{255, 198, 92, 255};
+
+    // Full-screen safety scrim
+    r.DrawRectangle(viewSize.X, viewSize.Y, Transform2D{Vector2f{0.0f, 0.0f}}, Color{4, 7, 14, 215});
+
+    // Modal frame with destructive crimson border and corner brackets
+    DrawReliefPanel(r, modal, Color{16, 20, 32, 252}, dangerRed, 2.8f, false, false, false);
+    DrawCornerBrackets(r, modal.Center, Vector2f{modal.Size.X - 16.0f, modal.Size.Y - 16.0f}, 20.0f, 2.4f, ScaleAlpha(dangerRed, 0.85f));
+
+    // Header bar with warning icon & title
+    const float headerY = modal.Top() + 48.0f;
+    DrawWarningTriangleIcon(
+        r,
+        Vector2f{modal.Center.X - 188.0f, headerY},
+        30.0f,
+        Color{195, 38, 46, 255},
+        Color{255, 180, 180, 255});
+
+    if (assets.FontId != 0)
+    {
+        r.DrawTextCentered(
+            "RESET ALL SAVE DATA?",
+            assets.FontId,
+            36.0f,
+            Transform2D{Vector2f{modal.Center.X + 18.0f, headerY}},
+            Color{255, 128, 128, 255});
+    }
+
+    const float divY = modal.Top() + 84.0f;
+    r.DrawLine(
+        Vector2f{modal.Left() + 36.0f, divY},
+        Vector2f{modal.Right() - 36.0f, divY},
+        ScaleAlpha(dangerRed, 0.55f),
+        2.0f);
+
+    // Warning body text
+    if (assets.FontId != 0)
+    {
+        r.DrawTextCentered(
+            "THIS WILL PERMANENTLY ERASE ALL LEVELS, HIGH SCORES,",
+            assets.FontId,
+            23.0f,
+            Transform2D{Vector2f{modal.Center.X, divY + 40.0f}},
+            Color{232, 240, 252, 250});
+
+        r.DrawTextCentered(
+            "UNLOCKED COSMETICS, CREDITS, LORE & ACHIEVEMENTS.",
+            assets.FontId,
+            23.0f,
+            Transform2D{Vector2f{modal.Center.X, divY + 72.0f}},
+            Color{232, 240, 252, 250});
+
+        r.DrawTextCentered(
+            "THIS ACTION CANNOT BE UNDONE.",
+            assets.FontId,
+            24.0f,
+            Transform2D{Vector2f{modal.Center.X, divY + 114.0f}},
+            warmAmber);
+    }
+
+    // Cancel button (left)
+    const UIRect cancelRect = ProfileGarageLayout::GetResetModalCancelRect(viewSize);
+    const bool cancelHov = cancelRect.Contains(mouse);
+    DrawReliefPanel(
+        r,
+        cancelRect,
+        cancelHov ? Color{38, 52, 78, 248} : Color{22, 31, 48, 242},
+        cancelHov ? Colors::White : Color{112, 140, 180, 235},
+        cancelHov ? 2.6f : 2.0f,
+        cancelHov,
+        false,
+        false);
+    if (assets.FontId != 0)
+    {
+        r.DrawTextCentered(
+            "CANCEL",
+            assets.FontId,
+            28.0f,
+            Transform2D{Vector2f{cancelRect.Center.X, cancelRect.Center.Y + (cancelHov ? -2.0f : 0.0f)}},
+            Colors::White);
+    }
+
+    // Confirm button (right, destructive crimson)
+    const UIRect confirmRect = ProfileGarageLayout::GetResetModalConfirmRect(viewSize);
+    const bool confirmHov = confirmRect.Contains(mouse);
+    DrawReliefPanel(
+        r,
+        confirmRect,
+        confirmHov ? Color{198, 36, 46, 255} : Color{138, 26, 36, 248},
+        confirmHov ? Colors::White : Color{255, 118, 118, 250},
+        confirmHov ? 2.8f : 2.2f,
+        confirmHov,
+        false,
+        false);
+    if (assets.FontId != 0)
+    {
+        r.DrawTextCentered(
+            "CONFIRM",
+            assets.FontId,
+            28.0f,
+            Transform2D{Vector2f{confirmRect.Center.X, confirmRect.Center.Y + (confirmHov ? -2.0f : 0.0f)}},
+            Colors::White);
     }
 }
 

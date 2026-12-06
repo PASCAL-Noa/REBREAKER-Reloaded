@@ -14,6 +14,7 @@ struct ProfileInputResult
     bool PlayErrorSfx = false;
     bool TriggerDeathBurst = false;
     bool OpenAchievementShowcase = false;
+    bool ResetDataConfirmed = false;
     Vector2f BurstPos{0.0f, 0.0f};
 };
 
@@ -27,6 +28,13 @@ public:
         const Vector2f& mouse);
 
 private:
+    static void HandleResetModal(
+        ProfileGarageState& state,
+        const InputManager& input,
+        const Vector2f& viewSize,
+        const Vector2f& mouse,
+        ProfileInputResult& out);
+
     static void HandleNickname(
         ProfileGarageState& state,
         const InputManager& input,

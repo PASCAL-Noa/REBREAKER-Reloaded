@@ -23,6 +23,7 @@ class ProfileGarageLayout
 {
 public:
     [[nodiscard]] static UIRect GetBackButtonRect(const Vector2f& viewSize);
+    [[nodiscard]] static UIRect GetResetDataButtonRect(const Vector2f& viewSize);
     [[nodiscard]] static UIRect GetNicknameRect(const Vector2f& viewSize);
     [[nodiscard]] static UIRect GetCreditsHudRect(const Vector2f& viewSize);
 
@@ -43,4 +44,8 @@ public:
     [[nodiscard]] static UIRect GetColorChannelRect(int idx, const Vector2f& viewSize);
     [[nodiscard]] static UIRect GetColorPreviewArea(const Vector2f& viewSize);
     [[nodiscard]] static UIRect GetColorSwatchRect(int itemIdx, const Vector2f& viewSize);
+
+    [[nodiscard]] static UIRect GetResetModalRect(const Vector2f& viewSize);
+    [[nodiscard]] static UIRect GetResetModalCancelRect(const Vector2f& viewSize);
+    [[nodiscard]] static UIRect GetResetModalConfirmRect(const Vector2f& viewSize);
 };

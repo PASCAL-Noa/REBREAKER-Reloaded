@@ -7,6 +7,8 @@ add_executable(RebreakerTests
     "${CMAKE_SOURCE_DIR}/Game/source/RogueliteDraft.cpp"
     "${CMAKE_SOURCE_DIR}/Game/source/ProceduralEndlessGenerator.cpp"
     "${CMAKE_SOURCE_DIR}/Game/source/BrickFactory.cpp"
+    "${CMAKE_SOURCE_DIR}/Game/source/LevelManager.cpp"
+    "${CMAKE_SOURCE_DIR}/Game/source/LeaderboardManager.cpp"
     "${CMAKE_SOURCE_DIR}/Game/source/ProfileGarageState.cpp"
     "${CMAKE_SOURCE_DIR}/Game/source/ProfileGarageLayout.cpp"
     "${CMAKE_SOURCE_DIR}/Game/source/IntroSequenceState.cpp"

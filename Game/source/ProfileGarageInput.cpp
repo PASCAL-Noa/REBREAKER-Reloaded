@@ -10,6 +10,11 @@ ProfileInputResult ProfileGarageInput::Process(
     const Vector2f& mouse)
 {
     ProfileInputResult out{};
+    if (state.IsResetModalOpen())
+    {
+        HandleResetModal(state, input, viewSize, mouse, out);
+        return out;
+    }
     if (state.IsEditingNickname())
     {
         HandleNickname(state, input, viewSize, mouse, out);
@@ -22,6 +27,41 @@ ProfileInputResult ProfileGarageInput::Process(
     }
     HandleGarage(state, input, viewSize, mouse, out);
     return out;
+}
+
+void ProfileGarageInput::HandleResetModal(
+    ProfileGarageState& state,
+    const InputManager& input,
+    const Vector2f& viewSize,
+    const Vector2f& mouse,
+    ProfileInputResult& out)
+{
+    if (input.IsKeyPress(KeyCode::Escape))
+    {
+        state.CloseResetModal();
+        out.PlaySwitchSfx = true;
+        return;
+    }
+
+    if (!input.IsMouseButtonPress(MouseButton::Left))
+    {
+        return;
+    }
+
+    if (ProfileGarageLayout::GetResetModalConfirmRect(viewSize).Contains(mouse))
+    {
+        state.ConfirmResetData();
+        out.ResetDataConfirmed = true;
+        return;
+    }
+
+    if (ProfileGarageLayout::GetResetModalCancelRect(viewSize).Contains(mouse) ||
+        !ProfileGarageLayout::GetResetModalRect(viewSize).Contains(mouse))
+    {
+        state.CloseResetModal();
+        out.PlaySwitchSfx = true;
+        return;
+    }
 }
 
 void ProfileGarageInput::ApplyActionFeedback(
@@ -246,6 +286,12 @@ void ProfileGarageInput::HandleGarage(
     if (ProfileGarageLayout::GetBackButtonRect(viewSize).Contains(mouse))
     {
         out.ReturnToMenu = true;
+        return;
+    }
+    if (ProfileGarageLayout::GetResetDataButtonRect(viewSize).Contains(mouse))
+    {
+        state.OpenResetModal();
+        out.PlaySwitchSfx = true;
         return;
     }
     if (ProfileGarageLayout::GetNicknameRect(viewSize).Contains(mouse))

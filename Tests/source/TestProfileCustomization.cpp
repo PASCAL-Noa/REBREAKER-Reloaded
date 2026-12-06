@@ -1,6 +1,10 @@
 #include <doctest/doctest.h>
+#include "Core/AchievementManager.h"
+#include "Core/LoreManager.h"
 #include "Core/ProfileManager.h"
 #include "Core/PlayerPrefs.h"
+#include "LevelManager.h"
+#include "LeaderboardManager.h"
 #include "PowerUps/PowerUpConfig.h"
 #include "Graphics/CosmeticRenderer.h"
 #include "UI/ProfileGarageState.h"
@@ -329,5 +333,158 @@ TEST_SUITE("Profile Customization Garage & Persistence")
         CHECK(left720.Right() < tab0720.Left());
         CHECK(left720.Left() > -view720.X * 0.5f);
         CHECK(right720.Right() < view720.X * 0.5f);
+    }
+
+    TEST_CASE("ProfileGarageLayout places RESET DATA button and confirmation modal cleanly without overlap")
+    {
+        for (const Vector2f view : {Vector2f{1920.0f, 1080.0f}, Vector2f{1280.0f, 720.0f}})
+        {
+            const UIRect back = ProfileGarageLayout::GetBackButtonRect(view);
+            const UIRect resetBtn = ProfileGarageLayout::GetResetDataButtonRect(view);
+            const UIRect nick = ProfileGarageLayout::GetNicknameRect(view);
+            const UIRect credits = ProfileGarageLayout::GetCreditsHudRect(view);
+            const UIRect statsLeft = ProfileGarageLayout::GetProfileStatsLeftRect(view);
+
+            // Clean placement on the top HUD row to the right of Back, never overlapping nickname or stats panel
+            CHECK(resetBtn.Left() > back.Right());
+            CHECK(resetBtn.Right() < nick.Left());
+            CHECK(resetBtn.Right() < credits.Left());
+            CHECK(resetBtn.Bottom() < statsLeft.Top());
+            CHECK(resetBtn.Center.Y == doctest::Approx(back.Center.Y));
+            CHECK(resetBtn.Top() > -view.Y * 0.5f);
+
+            // Reset Confirmation Modal centered with cleanly separated CANCEL / CONFIRM buttons inside modal bounds
+            const UIRect modal = ProfileGarageLayout::GetResetModalRect(view);
+            const UIRect cancelBtn = ProfileGarageLayout::GetResetModalCancelRect(view);
+            const UIRect confirmBtn = ProfileGarageLayout::GetResetModalConfirmRect(view);
+            CHECK(modal.Center.X == doctest::Approx(0.0f));
+            CHECK(modal.Center.Y == doctest::Approx(0.0f));
+            CHECK(cancelBtn.Center.Y == doctest::Approx(confirmBtn.Center.Y));
+            CHECK(cancelBtn.Center.X == doctest::Approx(-confirmBtn.Center.X));
+            CHECK(cancelBtn.Right() < confirmBtn.Left());
+            CHECK(cancelBtn.Left() > modal.Left());
+            CHECK(confirmBtn.Right() < modal.Right());
+            CHECK(confirmBtn.Bottom() < modal.Bottom());
+        }
+    }
+
+    TEST_CASE_FIXTURE(ProfileCustomizationFixture, "ProfileGarageState reset data modal cancels safely and confirming performs full persisted state wipe")
+    {
+        auto& pm = ProfileManager::Get();
+        auto& am = AchievementManager::Get();
+        auto& pum = PowerUpManager::Get();
+        auto& lore = LoreManager::Get();
+
+        // Populate rich progression across every persisted manager
+        pum.AddCoins(4200);
+        pum.SetLevel(PowerUpType::MultiBall, 4);
+        pum.SaveToPrefs();
+
+        pm.SetUsername("PILOT_ZERO");
+        pm.AddLifetimeScore(75000);
+        pm.AddLifetimeCredits(4200);
+        pm.SetUltimateLevel(UltimateAbilityType::PlasmaOrb, 3);
+        pm.SetEquippedUltimate(UltimateAbilityType::DiscoBall);
+        pm.RecordEndlessRun(615.0f, 12, 42000);
+        pm.SetEndlessPerkLevel(EndlessPerkType::StartingLives, 2);
+        REQUIRE(pm.UnlockCosmetic("paddle_steampunk"));
+        pm.EquipCosmetic(CosmeticSlot::PaddleSkin, "paddle_steampunk");
+        pm.EquipCosmetic(CosmeticSlot::PrimaryColor, "color_pri_gold");
+        pm.SaveProfile();
+
+        am.SetTrackingEnabled(true);
+        am.NotifyKonamiCodeActivated();
+        am.NotifyStageCleared(5, 3);
+        REQUIRE(am.GetUnlockedCount() >= 2);
+
+        lore.UnlockLore("lore_ch1");
+        REQUIRE(lore.GetUnlockedCount() >= 1);
+
+        LevelManager lm;
+        lm.UnlockLevel(6);
+        lm.SetHighestClearedLevel(5);
+        lm.SetHighScoreForLevel(1, 18500);
+
+        LeaderboardManager lb;
+        lb.AddEntry("PILOT_ZERO", 75000, 6);
+        REQUIRE(lb.GetEntries().front().Name == "PILOT_ZERO");
+
+        PlayerPrefs::SetInt("HighScore", 75000);
+        PlayerPrefs::SetInt("Story_CompletedChapter", 3);
+        PlayerPrefs::Save();
+
+        ProfileGarageState state;
+        state.Initialize();
+
+        // Step 1: Opening and cancelling modal must leave all player data intact
+        CHECK_FALSE(state.IsResetModalOpen());
+        state.OpenColorModal(0);
+        CHECK(state.IsColorModalOpen());
+        state.OpenResetModal();
+        CHECK(state.IsResetModalOpen());
+        CHECK(state.IsAnyModalOpen());
+        CHECK_FALSE(state.IsColorModalOpen());
+
+        state.CloseResetModal();
+        CHECK_FALSE(state.IsResetModalOpen());
+        CHECK(pm.GetUsername() == "PILOT_ZERO");
+        CHECK(am.GetUnlockedCount() >= 2);
+
+        // Step 2: Confirming reset performs a complete factory wipe & persists to disk
+        state.OpenResetModal();
+        state.ConfirmResetData();
+
+        CHECK_FALSE(state.IsResetModalOpen());
+        CHECK_FALSE(state.GetToastText().empty());
+        CHECK(state.GetNicknameBuffer() == "PLAYER");
+
+        // Verify in-memory state across all managers
+        CHECK(pm.GetUsername() == "PLAYER");
+        CHECK(pm.GetLifetimeScore() == 0u);
+        CHECK(pm.GetLifetimeCredits() == 0u);
+        CHECK(pm.GetEndlessHighScore() == 0u);
+        CHECK(pm.GetEndlessBestWaves() == 0);
+        CHECK(pm.GetEndlessTotalRuns() == 0);
+        CHECK(pm.GetEndlessPerkLevel(EndlessPerkType::StartingLives) == 0);
+        CHECK(pm.GetEquippedUltimate() == UltimateAbilityType::PlasmaOrb);
+        CHECK(pm.GetUltimateLevel(UltimateAbilityType::PlasmaOrb) == 1);
+        CHECK_FALSE(pm.IsCosmeticUnlocked("paddle_steampunk"));
+        CHECK(pm.GetEquippedCosmetic(CosmeticSlot::PaddleSkin) == ProfileManager::GetDefaultCosmeticId(CosmeticSlot::PaddleSkin));
+        CHECK(pm.GetEquippedCosmetic(CosmeticSlot::PrimaryColor) == ProfileManager::GetDefaultCosmeticId(CosmeticSlot::PrimaryColor));
+
+        CHECK(pum.GetCoins() == 0);
+        CHECK(pum.GetPersistedLevel(PowerUpType::MultiBall) == 1);
+
+        CHECK(am.GetUnlockedCount() == 0);
+        CHECK(am.GetCompletionPercentage() == doctest::Approx(0.0f));
+        CHECK(am.GetTotalBricksDestroyed() == 0);
+        CHECK_FALSE(am.IsUnlocked("secret_konami"));
+        CHECK_FALSE(am.HasPendingToast());
+
+        CHECK(lore.GetUnlockedCount() == 0);
+
+        LevelManager lmAfter;
+        lmAfter.LoadFromPrefs();
+        CHECK(lmAfter.GetUnlockedLevel() == 1);
+        CHECK(lmAfter.GetHighestClearedLevel() == 0);
+        CHECK(lmAfter.GetHighScoreForLevel(1) == 0u);
+
+        LeaderboardManager lbAfter;
+        lbAfter.Load();
+        REQUIRE_FALSE(lbAfter.GetEntries().empty());
+        CHECK(lbAfter.GetEntries().front().Name == "---");
+        CHECK(lbAfter.GetEntries().front().Score == 0u);
+
+        CHECK(PlayerPrefs::GetInt("HighScore", 0) == 0);
+        CHECK(PlayerPrefs::GetInt("Story_CompletedChapter", 0) == 0);
+
+        // Verify disk persistence survives a full cold reload from PlayerPrefs & profile.json
+        PlayerPrefs::Load();
+        pm.LoadProfile();
+        CHECK(pm.GetUsername() == "PLAYER");
+        CHECK(pm.GetLifetimeScore() == 0u);
+        CHECK_FALSE(pm.IsCosmeticUnlocked("paddle_steampunk"));
+        CHECK(am.GetUnlockedCount() == 0);
+        CHECK_FALSE(am.IsUnlocked("secret_konami"));
     }
 }
