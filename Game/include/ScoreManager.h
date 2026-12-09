@@ -15,6 +15,7 @@ public:
 
     [[nodiscard]] uint32_t  GetScore() const;
     [[nodiscard]] uint32_t  GetComboMultiplier() const;
+    [[nodiscard]] uint32_t  GetMaxCombo() const;
     [[nodiscard]] uint32_t  GetComboScore() const;
     [[nodiscard]] uint32_t  GetHighScore() const;
     [[nodiscard]] float     GetComboTimer() const;
@@ -28,5 +29,6 @@ private:
     uint32_t    m_highScore = 0;
     uint32_t    m_comboScore = 0;
     uint32_t    m_comboMultiplier = 0;
+    uint32_t    m_maxCombo = 0;
     float   m_comboTimer = 0.0f;
 };

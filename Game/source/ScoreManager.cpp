@@ -25,6 +25,10 @@ void ScoreManager::Update(float dt)
 void ScoreManager::AddScore(uint32_t score)
 {
     m_comboMultiplier++;
+    if (m_comboMultiplier > m_maxCombo)
+    {
+        m_maxCombo = m_comboMultiplier;
+    }
     m_comboScore += score * m_comboMultiplier;
     m_comboTimer = COMBO_DURATION;
 }
@@ -47,10 +51,12 @@ void ScoreManager::Reset()
 {
     BreakCombo();
     m_score = 0;
+    m_maxCombo = 0;
 }
 
 uint32_t ScoreManager::GetScore() const { return m_score; }
 uint32_t ScoreManager::GetComboMultiplier() const { return m_comboMultiplier; }
+uint32_t ScoreManager::GetMaxCombo() const { return m_maxCombo; }
 uint32_t ScoreManager::GetComboScore() const { return m_comboScore; }
 uint32_t ScoreManager::GetHighScore() const { return m_highScore; }
 float ScoreManager::GetComboTimer() const { return m_comboTimer; }

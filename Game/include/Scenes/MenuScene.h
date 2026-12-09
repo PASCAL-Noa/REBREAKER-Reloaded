@@ -222,6 +222,8 @@ private:
     void    CreateMainMenuUI(const GameContext& context);
 
     void    CreateLeaderboardModal(const GameContext& context);
+    void    RefreshLeaderboardModal();
+    void    SetLeaderboardTab(LeaderboardCategory category);
     void    CreateDebugModal(const GameContext& context);
 
     void    CreateWorkshopModal(const GameContext& context);
@@ -245,9 +247,26 @@ private:
     void    OpenDescriptionModal();
     void    CloseDescriptionModal();
 
+    struct LeaderboardRowWidgets
+    {
+        Entity RowBg      = NULL_ENTITY;
+        Entity RankText   = NULL_ENTITY;
+        Entity PlayerText = NULL_ENTITY;
+        Entity Col3Text   = NULL_ENTITY; // Campaign: Stage | Endless: Wave
+        Entity Col4Text   = NULL_ENTITY; // Campaign: Score | Endless: Score
+        Entity Col5Text   = NULL_ENTITY; // Campaign: hidden | Endless: Time / Combo
+    };
+
     Entity  m_mainCanvas = NULL_ENTITY;
     SettingsUIController m_settingsController;
     Entity  m_leaderboardCanvas = NULL_ENTITY;
+    LeaderboardCategory m_leaderboardActiveCategory = LeaderboardCategory::Campaign;
+    Entity  m_leaderboardTitleText = NULL_ENTITY;
+    Entity  m_leaderboardAccentLine = NULL_ENTITY;
+    Entity  m_leaderboardCampaignTabBtn = NULL_ENTITY;
+    Entity  m_leaderboardEndlessTabBtn = NULL_ENTITY;
+    std::array<Entity, 5> m_leaderboardColHeaders{};
+    std::array<LeaderboardRowWidgets, LeaderboardManager::MAX_ENTRIES> m_leaderboardRows{};
     Entity  m_debugCanvas = NULL_ENTITY;
     Entity  m_workshopCanvas = NULL_ENTITY;
     Entity  m_workshopUpgradesCanvas = NULL_ENTITY;

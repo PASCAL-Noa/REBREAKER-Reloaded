@@ -717,15 +717,61 @@ void EndlessScene::HandleBrickCollision(Entity entity, Entity ballEntity, bool i
 
 void EndlessScene::OnGameOverEnter()
 {
-    // Record Endless Run Stats
-    ProfileManager::Get().RecordEndlessRun(m_survivalTime, m_wavesCleared, m_scoreManager.GetScore());
-    AchievementManager::Get().NotifyEndlessRunCompleted(m_survivalTime, m_wavesCleared, m_scoreManager.GetScore());
+    ClearActiveUltimates();
+    ClearVisualMalus();
+    RestoreTemporalAudio(0.05f);
+    if (mp_eventSystem)
+    {
+        mp_eventSystem->StopActiveEvent();
+    }
 
-    GameScene::OnGameOverEnter();
+    // Flush any active combo points into total score before capturing final metrics
+    m_scoreManager.BreakCombo();
+
+    const uint32_t finalScore = m_scoreManager.GetScore();
+    const int highestWave = std::max(1, GetCurrentWave());
+    const float survivalTime = m_survivalTime;
+    const int maxCombo = static_cast<int>(m_scoreManager.GetMaxCombo());
+
+    const uint32_t earnedCredits = ProfileManager::ConvertScoreToCredits(finalScore);
+    PowerUpManager::Get().AddCoins(static_cast<int>(earnedCredits));
+    ProfileManager::Get().AddLifetimeScore(finalScore);
+    ProfileManager::Get().AddLifetimeCredits(earnedCredits);
+
+    // Record Endless Run Stats & Achievements
+    ProfileManager::Get().RecordEndlessRun(survivalTime, m_wavesCleared, finalScore);
+    AchievementManager::Get().NotifyEndlessRunCompleted(survivalTime, m_wavesCleared, finalScore);
+
+    if (mp_context)
+    {
+        if (m_musicEnabled)
+        {
+            mp_context->Audio.FadeToMusic("Resources/audio/music/Game-death.ogg", 0.6f, AudioMixer::kNominalMusicLevel, false);
+        }
+        if (!m_uiController && m_audioEnabled && m_gameOverSfxId != 0)
+        {
+            PlaySfx(m_gameOverSfxId, 100.0f);
+        }
+    }
+
+    if (m_uiController)
+    {
+        m_uiController->SetupEndlessGameOver(finalScore, highestWave, survivalTime, maxCombo);
+    }
+    else
+    {
+        // Always record Endless leaderboard entry even in headless/non-UI contexts
+        m_leaderboard.AddEndlessEntry(ProfileManager::Get().GetUsername(), finalScore, highestWave, survivalTime, maxCombo);
+    }
 }
 
 void EndlessScene::OnGameOverExit()
 {
+    if (m_uiController)
+    {
+        m_uiController->ResetGameOverStaging();
+    }
+
     // Full reset specifically for Endless Mode: restart with a fresh seed, 3 red hearts, wave 1
     m_survivalTime = 0.0f;
     m_wavesCleared = 0;

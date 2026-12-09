@@ -147,7 +147,7 @@ void StoryScene::OnGameOverEnter()
         {
             mp_context->Audio.FadeToMusic("Resources/audio/music/Game-death.ogg", 0.6f, AudioMixer::kNominalMusicLevel, false);
         }
-        if (m_audioEnabled && m_gameOverSfxId != 0)
+        if (!m_uiController && m_audioEnabled && m_gameOverSfxId != 0)
         {
             mp_context->Audio.PlaySfx(m_gameOverSfxId, 100.0f);
         }
@@ -161,6 +161,10 @@ void StoryScene::OnGameOverEnter()
 
 void StoryScene::OnGameOverExit()
 {
+    if (m_uiController)
+    {
+        m_uiController->ResetGameOverStaging();
+    }
     FullReset();
 }
 
