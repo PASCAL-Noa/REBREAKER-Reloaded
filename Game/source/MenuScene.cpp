@@ -480,6 +480,30 @@ void MenuScene::OnUpdate(float dt, GameContext& context)
         }
     }
 
+    if (m_activeModal == m_leaderboardCanvas)
+    {
+        if (context.Input.IsKeyPress(KeyCode::Left) || context.Input.IsKeyPress(KeyCode::A))
+        {
+            if (m_leaderboardActiveCategory != LeaderboardCategory::Campaign)
+            {
+                SetLeaderboardTab(LeaderboardCategory::Campaign);
+            }
+        }
+        else if (context.Input.IsKeyPress(KeyCode::Right) || context.Input.IsKeyPress(KeyCode::D))
+        {
+            if (m_leaderboardActiveCategory != LeaderboardCategory::Endless)
+            {
+                SetLeaderboardTab(LeaderboardCategory::Endless);
+            }
+        }
+        else if (context.Input.IsKeyPress(KeyCode::Tab))
+        {
+            SetLeaderboardTab(m_leaderboardActiveCategory == LeaderboardCategory::Campaign
+                                  ? LeaderboardCategory::Endless
+                                  : LeaderboardCategory::Campaign);
+        }
+    }
+
     // Workshop Upgrades Live Simulation Autopilot & Physics Update
     if (m_activeModal == m_workshopCanvas)
     {
@@ -788,6 +812,11 @@ void MenuScene::OpenModal(Entity modalCanvas)
     if (modalCanvas == m_workshopCanvas)
     {
         OpenWorkshopTab(m_workshopUpgradesCanvas);
+    }
+    if (modalCanvas == m_leaderboardCanvas)
+    {
+        m_leaderboard.Load();
+        RefreshLeaderboardModal();
     }
 }
 
@@ -3853,90 +3882,142 @@ void MenuScene::CreateLeaderboardModal(const GameContext& /*context*/)
 {
     m_leaderboardCanvas = m_registry.CreateEntity();
     m_registry.AddComponent<CanvasComponent>(m_leaderboardCanvas, CanvasComponent{.IsEnabled = false});
+    m_leaderboardActiveCategory = LeaderboardCategory::Campaign;
 
-    // Subtle header accent line
+    // Main translucent backdrop panel
     UIFactory::CreatePanel(m_registry, m_leaderboardCanvas, PanelDescriptor{
-        .Position = {0.0f, -200.0f},
-        .Size = {720.0f, 2.0f},
-        .Tint = Color{255, 200, 50, 180}
+        .Position = {0.0f, 0.0f},
+        .Size = {1140.0f, 560.0f},
+        .Tint = Color{10, 14, 24, 236},
+        .ZOrder = 0
     });
 
-    // Header
-    UIFactory::CreateText(m_registry, m_leaderboardCanvas, TextDescriptor{
+    // Header Title (static label, color shifts with active mode)
+    m_leaderboardTitleText = UIFactory::CreateText(m_registry, m_leaderboardCanvas, TextDescriptor{
         .Text = "LEADERBOARD",
-        .Position = {0.0f, -250.0f},
+        .Position = {0.0f, -228.0f},
         .FontId = m_fontId,
         .FontSize = 46.0f,
-        .Tint = Colors::Gold
+        .Tint = Colors::Gold,
+        .ZOrder = 2
     });
 
-    // Column titles (aligned horizontally)
-    constexpr float colRankX   = -240.0f;
-    constexpr float colPlayerX =    0.0f;
-    constexpr float colScoreX  =  240.0f;
-
-    UIFactory::CreateText(m_registry, m_leaderboardCanvas, TextDescriptor{
-        .Text = "RANK",
-        .Position = {colRankX, -170.0f},
+    // Mode Toggle Tabs
+    m_leaderboardCampaignTabBtn = UIFactory::CreateButton(m_registry, m_leaderboardCanvas, ButtonDescriptor{
+        .Text = "CAMPAIGN",
+        .OnClick = [this]() {
+            SetLeaderboardTab(LeaderboardCategory::Campaign);
+        },
+        .Position = {-180.0f, -166.0f},
+        .Size = {320.0f, 44.0f},
+        .DefaultColor = Color{160, 120, 30, 255},
+        .HoverColor = Color{205, 155, 42, 255},
+        .PressedColor = Color{115, 85, 20, 255},
+        .TextColor = Colors::White,
         .FontId = m_fontId,
-        .FontSize = 32.0f,
-        .Tint = Color{180, 210, 255, 255}
+        .FontSize = 24.0f,
+        .IgnoreMenuNavigation = true,
+        .ZOrder = 3
     });
 
-    UIFactory::CreateText(m_registry, m_leaderboardCanvas, TextDescriptor{
-        .Text = "PLAYER",
-        .Position = {colPlayerX, -170.0f},
+    m_leaderboardEndlessTabBtn = UIFactory::CreateButton(m_registry, m_leaderboardCanvas, ButtonDescriptor{
+        .Text = "ENDLESS",
+        .OnClick = [this]() {
+            SetLeaderboardTab(LeaderboardCategory::Endless);
+        },
+        .Position = {180.0f, -166.0f},
+        .Size = {320.0f, 44.0f},
+        .DefaultColor = Color{28, 38, 60, 235},
+        .HoverColor = Color{46, 62, 96, 255},
+        .PressedColor = Color{20, 26, 42, 255},
+        .TextColor = Color{170, 190, 220, 220},
         .FontId = m_fontId,
-        .FontSize = 32.0f,
-        .Tint = Color{180, 210, 255, 255}
+        .FontSize = 24.0f,
+        .IgnoreMenuNavigation = true,
+        .ZOrder = 3
     });
 
-    UIFactory::CreateText(m_registry, m_leaderboardCanvas, TextDescriptor{
-        .Text = "SCORE",
-        .Position = {colScoreX, -170.0f},
-        .FontId = m_fontId,
-        .FontSize = 32.0f,
-        .Tint = Color{180, 210, 255, 255}
+    // Dynamic accent divider
+    m_leaderboardAccentLine = UIFactory::CreatePanel(m_registry, m_leaderboardCanvas, PanelDescriptor{
+        .Position = {0.0f, -128.0f},
+        .Size = {1040.0f, 3.0f},
+        .Tint = Color{255, 200, 50, 200},
+        .ZOrder = 2
     });
 
-    const auto& entries = m_leaderboard.GetEntries();
-    constexpr float rowStartY = -110.0f;
-    constexpr float rowStepY = 52.0f;
-
-    for (size_t i = 0; i < 5; ++i)
+    // Column Headers (repositioned dynamically per tab in RefreshLeaderboardModal)
+    const char* defaultHeaders[5] = {"RANK", "PLAYER", "STAGE", "SCORE", "TIME / COMBO"};
+    const float defaultColX[5] = {-420.0f, -140.0f, 165.0f, 400.0f, 410.0f};
+    for (size_t c = 0; c < 5; ++c)
     {
-        std::string rankStr = "#" + std::to_string(i + 1);
-        std::string nameStr = (i < entries.size()) ? entries[i].Name : "---";
-        std::string scoreStr = (i < entries.size()) ? std::to_string(entries[i].Score) : "0";
-
-        Color rowColor = (i == 0) ? Colors::Gold : (i == 1 ? Colors::White : Color{180, 185, 200, 255});
-        float rowY = rowStartY + static_cast<float>(i) * rowStepY;
-
-        // Rank column
-        UIFactory::CreateText(m_registry, m_leaderboardCanvas, TextDescriptor{
-            .Text = rankStr,
-            .Position = {colRankX, rowY},
+        m_leaderboardColHeaders[c] = UIFactory::CreateText(m_registry, m_leaderboardCanvas, TextDescriptor{
+            .Text = defaultHeaders[c],
+            .Position = {defaultColX[c], -96.0f},
             .FontId = m_fontId,
-            .FontSize = 30.0f,
-            .Tint = rowColor
+            .FontSize = 23.0f,
+            .Tint = Color{175, 210, 255, 255},
+            .ZOrder = 2
+        });
+    }
+
+    // 5 Ranked Rows with personal-best highlight backdrop panels
+    constexpr float rowStartY = -44.0f;
+    constexpr float rowStepY = 52.0f;
+    for (size_t i = 0; i < LeaderboardManager::MAX_ENTRIES; ++i)
+    {
+        const float rowY = rowStartY + static_cast<float>(i) * rowStepY;
+        auto& row = m_leaderboardRows[i];
+
+        row.RowBg = UIFactory::CreatePanel(m_registry, m_leaderboardCanvas, PanelDescriptor{
+            .Position = {0.0f, rowY},
+            .Size = {1040.0f, 44.0f},
+            .Tint = (i % 2 == 0) ? Color{18, 24, 38, 185} : Color{24, 32, 50, 185},
+            .ZOrder = 1
         });
 
-        // Player column
-        UIFactory::CreateText(m_registry, m_leaderboardCanvas, TextDescriptor{
-            .Text = nameStr,
-            .Position = {colPlayerX, rowY},
+        row.RankText = UIFactory::CreateText(m_registry, m_leaderboardCanvas, TextDescriptor{
+            .Text = "#" + std::to_string(i + 1),
+            .Position = {defaultColX[0], rowY},
             .FontId = m_fontId,
-            .FontSize = 30.0f,
-            .Tint = rowColor
+            .FontSize = 26.0f,
+            .Tint = Colors::White,
+            .ZOrder = 2
         });
 
-        // Score column
-        UIFactory::CreateText(m_registry, m_leaderboardCanvas, TextDescriptor{
-            .Text = scoreStr,
-            .Position = {colScoreX, rowY},
+        row.PlayerText = UIFactory::CreateText(m_registry, m_leaderboardCanvas, TextDescriptor{
+            .Text = "---",
+            .Position = {defaultColX[1], rowY},
             .FontId = m_fontId,
-            .FontSize = 30.0f,
-            .Tint = rowColor
+            .FontSize = 26.0f,
+            .Tint = Colors::White,
+            .ZOrder = 2
+        });
+
+        row.Col3Text = UIFactory::CreateText(m_registry, m_leaderboardCanvas, TextDescriptor{
+            .Text = "---",
+            .Position = {defaultColX[2], rowY},
+            .FontId = m_fontId,
+            .FontSize = 26.0f,
+            .Tint = Colors::White,
+            .ZOrder = 2
+        });
+
+        row.Col4Text = UIFactory::CreateText(m_registry, m_leaderboardCanvas, TextDescriptor{
+            .Text = "0",
+            .Position = {defaultColX[3], rowY},
+            .FontId = m_fontId,
+            .FontSize = 26.0f,
+            .Tint = Colors::White,
+            .ZOrder = 2
+        });
+
+        row.Col5Text = UIFactory::CreateText(m_registry, m_leaderboardCanvas, TextDescriptor{
+            .Text = "",
+            .Position = {defaultColX[4], rowY},
+            .FontId = m_fontId,
+            .FontSize = 22.0f,
+            .Tint = Colors::White,
+            .ZOrder = 2
         });
     }
 
@@ -3946,14 +4027,185 @@ void MenuScene::CreateLeaderboardModal(const GameContext& /*context*/)
         .OnClick = [this]() {
             CloseModals();
         },
-        .Position = {0.0f, 240.0f},
-        .Size = {320.0f, 54.0f},
+        .Position = {0.0f, 228.0f},
+        .Size = {280.0f, 50.0f},
         .DefaultColor = Color{100, 35, 40, 255},
         .HoverColor = Color{140, 50, 60, 255},
         .PressedColor = Color{70, 25, 30, 255},
         .FontId = m_fontId,
-        .FontSize = 32.0f
+        .FontSize = 28.0f,
+        .ZOrder = 3
     });
+
+    RefreshLeaderboardModal();
+}
+
+void MenuScene::SetLeaderboardTab(LeaderboardCategory category)
+{
+    m_leaderboardActiveCategory = category;
+    if (m_clickSfxId != 0 && mp_context)
+    {
+        mp_context->Audio.PlaySfx(m_clickSfxId, 35.0f);
+    }
+    RefreshLeaderboardModal();
+}
+
+void MenuScene::RefreshLeaderboardModal()
+{
+    if (m_leaderboardCanvas == NULL_ENTITY || !m_registry.IsAlive(m_leaderboardCanvas))
+    {
+        return;
+    }
+
+    const bool isEndless = (m_leaderboardActiveCategory == LeaderboardCategory::Endless);
+    const auto& entries = m_leaderboard.GetEntries(m_leaderboardActiveCategory);
+    const std::string activePlayer = ProfileManager::Get().GetUsername();
+    const int playerBestIdx = m_leaderboard.FindPlayerRankIndex(activePlayer, m_leaderboardActiveCategory);
+
+    // 1. Update Header Color & Accent Bar
+    if (m_leaderboardTitleText != NULL_ENTITY && m_registry.HasComponent<TextComponent>(m_leaderboardTitleText))
+    {
+        auto& title = m_registry.GetComponent<TextComponent>(m_leaderboardTitleText);
+        title.Text = "LEADERBOARD";
+        title.Tint = isEndless ? Color{80, 230, 255, 255} : Colors::Gold;
+    }
+
+    if (m_leaderboardAccentLine != NULL_ENTITY && m_registry.HasComponent<PanelComponent>(m_leaderboardAccentLine))
+    {
+        m_registry.GetComponent<PanelComponent>(m_leaderboardAccentLine).Tint =
+            isEndless ? Color{70, 220, 255, 210} : Color{255, 200, 50, 200};
+    }
+
+    // 2. Style Tab Buttons
+    auto styleTab = [this](Entity btn, bool active, Color activeCol, Color activeHover, Color activePress) {
+        if (btn == NULL_ENTITY) return;
+        if (m_registry.HasComponent<ButtonComponent>(btn))
+        {
+            auto& b = m_registry.GetComponent<ButtonComponent>(btn);
+            b.DefaultColor = active ? activeCol : Color{28, 38, 60, 235};
+            b.HoverColor = active ? activeHover : Color{46, 62, 96, 255};
+            b.PressedColor = active ? activePress : Color{20, 26, 42, 255};
+        }
+        if (m_registry.HasComponent<TextComponent>(btn))
+        {
+            m_registry.GetComponent<TextComponent>(btn).Tint = active ? Colors::White : Color{165, 185, 215, 215};
+        }
+    };
+    styleTab(m_leaderboardCampaignTabBtn, !isEndless, Color{160, 120, 30, 255}, Color{205, 155, 42, 255}, Color{115, 85, 20, 255});
+    styleTab(m_leaderboardEndlessTabBtn, isEndless, Color{25, 125, 175, 255}, Color{40, 165, 220, 255}, Color{18, 90, 130, 255});
+
+    // 3. Configure Column Layout & Headers
+    const float colX[5] = {
+        isEndless ? -455.0f : -410.0f,
+        isEndless ? -235.0f : -135.0f,
+        isEndless ?   15.0f :  165.0f,
+        isEndless ?  195.0f :  395.0f,
+        isEndless ?  405.0f :  405.0f
+    };
+    const char* headers[5] = {
+        "RANK",
+        "PLAYER",
+        isEndless ? "WAVE" : "STAGE",
+        "SCORE",
+        "TIME / COMBO"
+    };
+
+    for (size_t c = 0; c < 5; ++c)
+    {
+        Entity hdr = m_leaderboardColHeaders[c];
+        if (hdr == NULL_ENTITY) continue;
+        const bool showCol = (c < 4) || isEndless;
+        if (m_registry.HasComponent<RectTransform>(hdr))
+        {
+            auto& rt = m_registry.GetComponent<RectTransform>(hdr);
+            rt.Position.X = colX[c];
+            rt.IsActive = showCol;
+        }
+        if (m_registry.HasComponent<TextComponent>(hdr))
+        {
+            auto& txt = m_registry.GetComponent<TextComponent>(hdr);
+            txt.Text = headers[c];
+            txt.Tint = isEndless ? Color{135, 230, 255, 255} : Color{255, 225, 135, 255};
+        }
+    }
+
+    // 4. Populate Rows with Personal Best Highlighting
+    for (size_t i = 0; i < LeaderboardManager::MAX_ENTRIES; ++i)
+    {
+        const auto& row = m_leaderboardRows[i];
+        const bool hasEntry = (i < entries.size() && entries[i].Name != "---");
+        const bool isPersonalBest = hasEntry && (static_cast<int>(i) == playerBestIdx);
+
+        if (row.RowBg != NULL_ENTITY && m_registry.HasComponent<PanelComponent>(row.RowBg))
+        {
+            auto& bg = m_registry.GetComponent<PanelComponent>(row.RowBg);
+            if (isPersonalBest)
+            {
+                bg.Tint = isEndless ? Color{22, 84, 112, 235} : Color{92, 72, 22, 230};
+            }
+            else
+            {
+                bg.Tint = (i % 2 == 0) ? Color{18, 24, 38, 185} : Color{24, 32, 50, 185};
+            }
+        }
+
+        Color rowColor = (i == 0) ? Colors::Gold
+                       : (i == 1 ? Color{225, 232, 248, 255}
+                       : (i == 2 ? Color{220, 148, 84, 255} : Color{185, 195, 215, 255}));
+        if (!hasEntry)
+        {
+            rowColor = Color{110, 120, 140, 180};
+        }
+        else if (isPersonalBest)
+        {
+            rowColor = Color{105, 255, 200, 255};
+        }
+
+        auto updateCell = [this](Entity entity, float xPos, const std::string& text, Color tint, float fontSize, bool active = true) {
+            if (entity == NULL_ENTITY) return;
+            if (m_registry.HasComponent<RectTransform>(entity))
+            {
+                auto& rt = m_registry.GetComponent<RectTransform>(entity);
+                rt.Position.X = xPos;
+                rt.IsActive = active;
+            }
+            if (m_registry.HasComponent<TextComponent>(entity))
+            {
+                auto& txt = m_registry.GetComponent<TextComponent>(entity);
+                txt.Text = text;
+                txt.Tint = tint;
+                txt.FontSize = fontSize;
+            }
+        };
+
+        const std::string rankStr = "#" + std::to_string(i + 1);
+        const std::string nameStr = hasEntry ? entries[i].Name : "---";
+        const std::string scoreStr = hasEntry ? std::to_string(entries[i].Score) : "0";
+
+        if (isEndless)
+        {
+            const std::string waveStr = hasEntry ? ("WAVE " + std::to_string(std::max(1, entries[i].WaveReached))) : "---";
+            const std::string metricsStr = hasEntry
+                ? (LeaderboardManager::FormatSurvivalTime(entries[i].SurvivalTime) + "  x" + std::to_string(entries[i].MaxCombo))
+                : "--:--  x0";
+
+            updateCell(row.RankText, colX[0], rankStr, rowColor, 26.0f);
+            updateCell(row.PlayerText, colX[1], nameStr, rowColor, 25.0f);
+            updateCell(row.Col3Text, colX[2], waveStr, hasEntry ? Color{255, 215, 95, 255} : rowColor, 24.0f);
+            updateCell(row.Col4Text, colX[3], scoreStr, rowColor, 26.0f);
+            updateCell(row.Col5Text, colX[4], metricsStr, hasEntry ? Color{150, 235, 255, 255} : rowColor, 21.0f, true);
+        }
+        else
+        {
+            const std::string stageStr = hasEntry ? ("STAGE " + std::to_string(std::max(1, entries[i].Level))) : "---";
+
+            updateCell(row.RankText, colX[0], rankStr, rowColor, 27.0f);
+            updateCell(row.PlayerText, colX[1], nameStr, rowColor, 27.0f);
+            updateCell(row.Col3Text, colX[2], stageStr, rowColor, 25.0f);
+            updateCell(row.Col4Text, colX[3], scoreStr, rowColor, 27.0f);
+            updateCell(row.Col5Text, colX[4], "", rowColor, 21.0f, false);
+        }
+    }
 }
 
 void MenuScene::CreateDebugModal(const GameContext& context)

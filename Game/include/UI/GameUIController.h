@@ -10,11 +10,13 @@
 #include "Core/InputActions.h"
 #include "UI/SettingsUIController.h"
 #include <vector>
+#include <array>
 #include <string>
 #include <memory>
 #include <functional>
 
 class GameScene;
+struct PostProcessParams;
 
 class GameUIController
 {
@@ -32,7 +34,11 @@ public:
 
     // Callbacks from StateMachine actions
     void SetupGameOver(uint32_t finalScore, int finalLevel);
+    void SetupEndlessGameOver(uint32_t finalScore, int highestWave, float survivalTime, int maxCombo);
     void SetupVictory(uint32_t finalScore);
+    void ResetGameOverStaging();
+    [[nodiscard]] bool IsGameOverIntroActive() const noexcept;
+    void ApplyGameOverPostProcess(PostProcessParams& params) const;
 
     // Multi-tier heart HUD (Green, Yellow, Red)
     void UpdateHearts(int lives);
@@ -43,6 +49,7 @@ public:
     // Leaderboard UI
     void RefreshLeaderboardUI();
     void SubmitHighScore(const std::string& name, uint32_t score, int levelNumber);
+    void SubmitEndlessHighScore(const std::string& name, uint32_t score, int highestWave, float survivalTime, int maxCombo);
     [[nodiscard]] bool IsTypingName() const;
     [[nodiscard]] bool HasEnteredPlayerName() const { return !m_enteredPlayerName.empty(); }
     bool TryConfirmNameBeforeProceeding();
@@ -79,7 +86,30 @@ public:
     [[nodiscard]] Entity GetMainUICanvas() const noexcept { return m_uiCanvas; }
 
 private:
+    struct GameOverStatTile
+    {
+        Entity Bg        = NULL_ENTITY;
+        Entity LabelText = NULL_ENTITY;
+        Entity ValueText = NULL_ENTITY;
+    };
+
+    struct GameOverLeaderboardRow
+    {
+        Entity RowBg      = NULL_ENTITY;
+        Entity RankText   = NULL_ENTITY;
+        Entity PlayerText = NULL_ENTITY;
+        Entity Col3Text   = NULL_ENTITY; // Campaign: Stage | Endless: Wave
+        Entity Col4Text   = NULL_ENTITY; // Score
+        Entity Col5Text   = NULL_ENTITY; // Campaign: hidden | Endless: Time / Combo
+    };
+
+    static constexpr float kGameOverVoiceTime      = 0.56f;
+    static constexpr float kGameOverSlideStartTime = 1.12f;
+    static constexpr float kGameOverCardRevealTime = 1.48f;
+
     void SetupSubscriptions();
+    void ConfigureGameOverStatTiles(uint32_t finalScore, uint32_t earnedCredits, int stageOrWave, bool isEndless, bool isVictory, float survivalTime, int maxCombo);
+    void RenderGameOverStaging(GameContext& context);
 
     // UI Builders
     void CreateHUD();
@@ -105,6 +135,9 @@ private:
     uint32_t        m_fireTexId = 0;
     uint32_t        m_bounceSfxId = 0;
     uint32_t        m_scoreRecordedSfxId = 0;
+    uint32_t        m_gameOverVoiceSfxId = 0;
+    uint32_t        m_tvStaticSfxId = 0;
+    uint32_t        m_tvSwitchSfxId = 0;
 
     // Canvases
     Entity          m_uiCanvas = NULL_ENTITY;
@@ -126,16 +159,30 @@ private:
     int             m_powerUpTesterIndex = 0;
 
     // Game Over & Victory widgets
+    Entity          m_gameOverBorderPanel = NULL_ENTITY;
+    Entity          m_gameOverTopAccent = NULL_ENTITY;
+    Entity          m_gameOverTableDivider = NULL_ENTITY;
     Entity          m_gameOverTitleText = NULL_ENTITY;
-    Entity          m_gameOverScoreText = NULL_ENTITY;
     Entity          m_gameOverStatusText = NULL_ENTITY;
     Entity          m_nameInputEntity = NULL_ENTITY;
     Entity          m_submitNameBtn = NULL_ENTITY;
     Entity          m_replayBtn = NULL_ENTITY;
-    Entity          m_gameOverLevelSelectBtn = NULL_ENTITY;
     Entity          m_gameOverMainMenuBtn = NULL_ENTITY;
-    std::vector<Entity> m_leaderboardRowTexts;
+    std::array<GameOverStatTile, 5> m_gameOverStatTiles{};
+    std::array<Entity, 5> m_leaderboardColHeaders{};
+    std::array<GameOverLeaderboardRow, LeaderboardManager::MAX_ENTRIES> m_leaderboardRows{};
     std::string     m_enteredPlayerName = "PLAYER";
+    LeaderboardCategory m_activeLeaderboardCategory = LeaderboardCategory::Campaign;
+    bool            m_isEndlessGameOver = false;
+    bool            m_isVictoryScreen = false;
+    int             m_endlessFinalWave = 1;
+    float           m_endlessFinalSurvivalTime = 0.0f;
+    int             m_endlessFinalMaxCombo = 0;
+
+    // Game Over CRT TV-Break Staging
+    bool            m_gameOverStagingActive = false;
+    bool            m_gameOverVoicePlayed = false;
+    float           m_gameOverAnimTime = 0.0f;
 
     // Level Clear widgets
     Entity          m_levelClearTitleText = NULL_ENTITY;

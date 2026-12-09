@@ -701,6 +701,10 @@ void GameScene::OnUpdate(const float dt, GameContext& context)
     {
         if (context.Input.IsKeyPress(KeyCode::Escape))
         {
+            if (m_uiController && m_uiController->IsGameOverIntroActive())
+            {
+                return;
+            }
             if (m_uiController && !m_uiController->TryConfirmNameBeforeProceeding())
             {
                 return;
@@ -1749,7 +1753,12 @@ PostProcessParams GameScene::GetPostProcessParams() const
 {
     if (mp_context && mp_context->Rules.GetRule(Rule::Graphics::EnableShader))
     {
-        return m_postProcessParams;
+        PostProcessParams params = m_postProcessParams;
+        if (m_uiController)
+        {
+            m_uiController->ApplyGameOverPostProcess(params);
+        }
+        return params;
     }
     return PostProcessParams{};
 }
@@ -2397,7 +2406,7 @@ void GameScene::OnGameOverEnter()
     {
         // Smoothly fade out stage music and fade in game-over stinger
         if (m_musicEnabled) mp_context->Audio.FadeToMusic("Resources/audio/music/Game-death.ogg", 0.6f, AudioMixer::kNominalMusicLevel, false);
-        if (m_audioEnabled && m_gameOverSfxId != 0)
+        if (!m_uiController && m_audioEnabled && m_gameOverSfxId != 0)
         {
             PlaySfx(m_gameOverSfxId, 100.0f);
         }
@@ -2422,6 +2431,10 @@ void GameScene::OnGameOverUpdate()
 
 void GameScene::OnGameOverExit()
 {
+    if (m_uiController)
+    {
+        m_uiController->ResetGameOverStaging();
+    }
     if (mp_context)
     {
         m_playlist.PlayNext(*mp_context, 1.2f);
@@ -2490,7 +2503,7 @@ bool GameScene::IsPaused() const
 
 bool GameScene::IsTypingName()
 {
-    return m_uiController && m_uiController->IsTypingName();
+    return m_uiController && (m_uiController->IsTypingName() || m_uiController->IsGameOverIntroActive());
 }
 
 bool GameScene::TryConfirmNameBeforeProceeding()
