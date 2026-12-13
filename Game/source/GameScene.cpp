@@ -398,7 +398,9 @@ void GameScene::OnInit(GameContext& context)
         else if (isBottomWall)
         {
             int currentState = mp_state_machine ? mp_state_machine->GetCurrentState() : static_cast<int>(SceneState::Playing);
-            if (!context.Rules.GetRule(Rule::Gameplay::Invincible) && currentState == static_cast<int>(SceneState::Playing))
+            if (!context.Rules.GetRule(Rule::Gameplay::Invincible) &&
+                currentState == static_cast<int>(SceneState::Playing) &&
+                !m_registry.IsPendingDestroy(ballEntity))
             {
                 HandleBallBottomCollision(ballEntity);
             }
@@ -861,21 +863,11 @@ void GameScene::OnUpdate(const float dt, GameContext& context)
             }
         }
 
-        // Bottom Barrier: safety check to catch any fast falling balls
-        if (m_bottomBarrierActive && m_bottomBarrierCharges > 0 && mp_ballSystem)
+        // Prune dead balls, enforce bottom barrier safely, catch tunneled out-of-bounds balls,
+        // and guarantee last-ball loss transitions cleanly to HandleDeath().
+        if (m_ballState == BallState::Active && !m_isPaddleExploding)
         {
-            for (Entity b : mp_ballSystem->GetBalls())
-            {
-                if (!m_registry.IsAlive(b) || !m_registry.HasComponent<Transform2D>(b) || !m_registry.HasComponent<RigidBody>(b))
-                    continue;
-
-                auto& bTrans = m_registry.GetComponent<Transform2D>(b);
-                auto& bRb = m_registry.GetComponent<RigidBody>(b);
-                if (bTrans.Position.Y >= 430.0f && bRb.Velocity.Y > 0.0f)
-                {
-                    HandleBallBottomCollision(b);
-                }
-            }
+            SanitizeActiveBallsAndCheckOutOfBounds(context);
         }
 
         if (m_ballState == BallState::Dying)
@@ -2577,13 +2569,16 @@ void GameScene::HandleInput(const float /*dt*/, const GameContext& context)
         context.Rules.SetRule(Rule::Debug::ShowCollider, !debug);
     }
 
-    if (context.Input.IsKeyPress(KeyCode::I))
+    bool testerActive = m_uiController && m_uiController->IsPowerUpTesterActive();
+    const bool cheatsAllowed = testerActive || context.Rules.GetRule(Rule::Gameplay::CheatsUnlocked);
+
+    if (cheatsAllowed && context.Input.IsKeyPress(KeyCode::I))
     {
         const bool invincible = context.Rules.GetRule(Rule::Gameplay::Invincible);
         context.Rules.SetRule(Rule::Gameplay::Invincible, !invincible);
     }
 
-    if (context.Input.IsKeyPress(KeyCode::L))
+    if (cheatsAllowed && context.Input.IsKeyPress(KeyCode::L))
     {
         const bool infLives = context.Rules.GetRule(Rule::Gameplay::InfiniteLives);
         context.Rules.SetRule(Rule::Gameplay::InfiniteLives, !infLives);
@@ -2594,8 +2589,6 @@ void GameScene::HandleInput(const float /*dt*/, const GameContext& context)
         context.Scenes.LoadScene<PreviewScene>();
         return;
     }
-
-    bool testerActive = m_uiController && m_uiController->IsPowerUpTesterActive();
 
     const bool toggleTester = context.Input.IsKeyPress(KeyCode::Tab) ||
                               context.Input.IsKeyPress(KeyCode::T) ||
@@ -2743,7 +2736,13 @@ void GameScene::ResetBallAndPaddle(bool smooth)
     m_magnetDuration = 0.0f;
     m_ghostBallDuration = 0.0f;
     m_ghostBallPendingExpiry = false;
+    m_ghostBallExpiryGraceTimer = 0.0f;
     m_stuckBalls.clear();
+    m_registry.View<BallComponent>([](Entity, BallComponent& bc) {
+        bc.IsGhost = false;
+        bc.IsStuck = false;
+        bc.StuckOffsetX = 0.0f;
+    });
     if (mp_context && m_fireballBurnSfxId != 0)
     {
         mp_context->Audio.StopLoopingSfx(m_fireballBurnSfxId);
@@ -2783,7 +2782,11 @@ void GameScene::ResetBallAndPaddle(bool smooth)
             bc.StuckOffsetX = 0.0f;
         }
         if (m_registry.HasComponent<CircleCollider>(m_ball))
-            m_registry.GetComponent<CircleCollider>(m_ball).Radius = 20.0f;
+        {
+            auto& circle = m_registry.GetComponent<CircleCollider>(m_ball);
+            circle.Radius = 20.0f;
+            circle.IsTrigger = false;
+        }
         if (m_registry.HasComponent<Transform2D>(m_ball))
             m_registry.GetComponent<Transform2D>(m_ball).Scale = Vector2f{1.0f, 1.0f};
         if (m_registry.HasComponent<SpriteComponent>(m_ball))
@@ -2817,8 +2820,18 @@ void GameScene::ResetBallAndPaddle(bool smooth)
     m_ballState = BallState::Spawning;
     ballTransform.Scale = Vector2f{0.0f, 0.0f};
 
-    if (!m_registry.HasComponent<TweenComponent>(m_ball)) {
+    // Cancel any leftover death/spawn tweens so late OnComplete callbacks cannot corrupt m_ballState
+    if (m_registry.HasComponent<TweenComponent>(m_ball))
+    {
+        m_registry.GetComponent<TweenComponent>(m_ball).ActiveTweens.clear();
+    }
+    else
+    {
         m_registry.AddComponent<TweenComponent>(m_ball, TweenComponent{});
+    }
+    if (m_registry.IsAlive(m_paddle) && m_registry.HasComponent<TweenComponent>(m_paddle))
+    {
+        m_registry.GetComponent<TweenComponent>(m_paddle).ActiveTweens.clear();
     }
 
     auto attachAndSpawnBall = [this]() {
@@ -2876,39 +2889,12 @@ void GameScene::HandleDeath()
     TriggerPostProcessFlash(0.035f, 0.85f, Color{220, 20, 20, 255}, 0.35f, Color{190, 25, 25, 255});
 
     m_scoreManager.BreakCombo();
-    mp_context->Events.Publish(BallDeathEvent(m_ball));
-
-    auto& ballRb = m_registry.GetComponent<RigidBody>(m_ball);
-    ballRb.Velocity = Vector2f{0.0f, 0.0f};
-    ballRb.IsKinematic = true;
-
-    if (!m_registry.HasComponent<TweenComponent>(m_ball)) {
-        m_registry.AddComponent<TweenComponent>(m_ball, TweenComponent{});
+    if (mp_context)
+    {
+        mp_context->Events.Publish(BallDeathEvent(m_ball));
     }
 
-    auto& transform = m_registry.GetComponent<Transform2D>(m_ball);
-
-    TweenConfig<Vector2f> scaleTween;
-    scaleTween.Start = transform.Scale;
-    scaleTween.End = Vector2f{0.0f, 0.0f};
-    scaleTween.Duration = 0.5f;
-    scaleTween.Ease = EasingFunctions::EasingType::EaseInBack;
-
-    Entity ballEntity = m_ball;
-    scaleTween.Setter = [this, ballEntity](Vector2f val) {
-        if (m_registry.HasComponent<Transform2D>(ballEntity)) {
-            m_registry.GetComponent<Transform2D>(ballEntity).Scale = val;
-        }
-    };
-
-    scaleTween.OnComplete = [this]() {
-        if (m_registry.HasComponent<Transform2D>(m_ball) && m_registry.HasComponent<SpriteComponent>(m_ball)) {
-            const auto& t = m_registry.GetComponent<Transform2D>(m_ball);
-            const auto& s = m_registry.GetComponent<SpriteComponent>(m_ball);
-            SpawnExplosionParticles(t.Position, s.Tint);
-            SpawnCosmeticExplosion(t.Position, 1.35f);
-        }
-
+    auto finalizeLifeLoss = [this]() {
         bool infiniteLives = mp_context ? mp_context->Rules.GetRule(Rule::Gameplay::InfiniteLives) : false;
 
         if (!infiniteLives)
@@ -2928,6 +2914,57 @@ void GameScene::HandleDeath()
         {
             ResetBallAndPaddle(true);
         }
+    };
+
+    // Guard against dead/missing ball entity (e.g. zero-ball failsafe recovery):
+    // immediately process life decrement instead of stalling in BallState::Dying.
+    if (!m_registry.IsAlive(m_ball) || !m_registry.HasComponent<RigidBody>(m_ball) || !m_registry.HasComponent<Transform2D>(m_ball))
+    {
+        finalizeLifeLoss();
+        return;
+    }
+
+    auto& ballRb = m_registry.GetComponent<RigidBody>(m_ball);
+    ballRb.Velocity = Vector2f{0.0f, 0.0f};
+    ballRb.IsKinematic = true;
+    if (m_registry.HasComponent<CircleCollider>(m_ball))
+    {
+        m_registry.GetComponent<CircleCollider>(m_ball).IsTrigger = true;
+    }
+
+    if (m_registry.HasComponent<TweenComponent>(m_ball))
+    {
+        m_registry.GetComponent<TweenComponent>(m_ball).ActiveTweens.clear();
+    }
+    else
+    {
+        m_registry.AddComponent<TweenComponent>(m_ball, TweenComponent{});
+    }
+
+    auto& transform = m_registry.GetComponent<Transform2D>(m_ball);
+
+    TweenConfig<Vector2f> scaleTween;
+    scaleTween.Start = transform.Scale;
+    scaleTween.End = Vector2f{0.0f, 0.0f};
+    scaleTween.Duration = 0.5f;
+    scaleTween.Ease = EasingFunctions::EasingType::EaseInBack;
+
+    Entity ballEntity = m_ball;
+    scaleTween.Setter = [this, ballEntity](Vector2f val) {
+        if (m_registry.IsAlive(ballEntity) && m_registry.HasComponent<Transform2D>(ballEntity)) {
+            m_registry.GetComponent<Transform2D>(ballEntity).Scale = val;
+        }
+    };
+
+    scaleTween.OnComplete = [this, finalizeLifeLoss]() {
+        if (m_registry.IsAlive(m_ball) && m_registry.HasComponent<Transform2D>(m_ball) && m_registry.HasComponent<SpriteComponent>(m_ball)) {
+            const auto& t = m_registry.GetComponent<Transform2D>(m_ball);
+            const auto& s = m_registry.GetComponent<SpriteComponent>(m_ball);
+            SpawnExplosionParticles(t.Position, s.Tint);
+            SpawnCosmeticExplosion(t.Position, 1.35f);
+        }
+
+        finalizeLifeLoss();
     };
 
     m_registry.GetComponent<TweenComponent>(m_ball).AddTween(scaleTween);
@@ -3531,23 +3568,35 @@ void GameScene::HandlePaddleCollision(Entity ballEntity)
 void GameScene::HandleBallBottomCollision(Entity ballEntity)
 {
     if (m_ballState != BallState::Active) return;
+    if (ballEntity == NULL_ENTITY || !m_registry.IsAlive(ballEntity) || m_registry.IsPendingDestroy(ballEntity)) return;
 
-    // Ghost Ball: immortal ball, cannot lose life under any circumstance!
+    // Ghost Ball: immortal only while the power-up duration or brick-overlap expiry grace is active
+    const bool ghostWindowActive = (m_ghostBallDuration > 0.0f || m_ghostBallPendingExpiry);
     bool isGhost = (m_ghostBallDuration > 0.0f);
-    if (!isGhost && ballEntity != NULL_ENTITY && m_registry.IsAlive(ballEntity) && m_registry.HasComponent<BallComponent>(ballEntity))
+    if (m_registry.HasComponent<BallComponent>(ballEntity))
     {
-        isGhost = m_registry.GetComponent<BallComponent>(ballEntity).IsGhost;
+        auto& bc = m_registry.GetComponent<BallComponent>(ballEntity);
+        if (ghostWindowActive)
+        {
+            isGhost = isGhost || bc.IsGhost;
+        }
+        else if (bc.IsGhost)
+        {
+            // Scrub stale IsGhost flag after the power-up & grace window have ended
+            bc.IsGhost = false;
+        }
     }
     if (isGhost)
     {
-        if (m_registry.IsAlive(ballEntity) && m_registry.HasComponent<RigidBody>(ballEntity) && m_registry.HasComponent<Transform2D>(ballEntity))
+        if (m_registry.HasComponent<RigidBody>(ballEntity) && m_registry.HasComponent<Transform2D>(ballEntity))
         {
             auto& rb = m_registry.GetComponent<RigidBody>(ballEntity);
             auto& trans = m_registry.GetComponent<Transform2D>(ballEntity);
 
+            if (!std::isfinite(trans.Position.X)) trans.Position.X = 0.0f;
             trans.Position.Y = 410.0f;
             float currentSpeed = std::sqrt(rb.Velocity.X * rb.Velocity.X + rb.Velocity.Y * rb.Velocity.Y);
-            if (currentSpeed < 450.0f) currentSpeed = 600.0f;
+            if (!std::isfinite(currentSpeed) || currentSpeed < 450.0f) currentSpeed = 600.0f;
 
             float angleX = trans.Position.X / 800.0f;
             angleX = std::clamp(angleX, -0.6f, 0.6f);
@@ -3565,17 +3614,24 @@ void GameScene::HandleBallBottomCollision(Entity ballEntity)
         }
     }
 
-    // Bottom Barrier: safe deflection and save charge
-    if (m_bottomBarrierActive && m_bottomBarrierCharges > 0)
+    // Bottom Barrier: auto-clear any stale latch, otherwise deflect and consume a charge
+    if (m_bottomBarrierActive && (m_bottomBarrierCharges <= 0 || m_bottomBarrierDuration <= 0.0f))
     {
-        if (m_registry.IsAlive(ballEntity) && m_registry.HasComponent<RigidBody>(ballEntity) && m_registry.HasComponent<Transform2D>(ballEntity))
+        m_bottomBarrierActive = false;
+        m_bottomBarrierCharges = 0;
+        m_bottomBarrierDuration = 0.0f;
+    }
+    if (m_bottomBarrierActive && m_bottomBarrierCharges > 0 && m_bottomBarrierDuration > 0.0f)
+    {
+        if (m_registry.HasComponent<RigidBody>(ballEntity) && m_registry.HasComponent<Transform2D>(ballEntity))
         {
             auto& rb = m_registry.GetComponent<RigidBody>(ballEntity);
             auto& trans = m_registry.GetComponent<Transform2D>(ballEntity);
 
+            if (!std::isfinite(trans.Position.X)) trans.Position.X = 0.0f;
             trans.Position.Y = 415.0f;
             float currentSpeed = std::sqrt(rb.Velocity.X * rb.Velocity.X + rb.Velocity.Y * rb.Velocity.Y);
-            if (currentSpeed < 450.0f) currentSpeed = 600.0f;
+            if (!std::isfinite(currentSpeed) || currentSpeed < 450.0f) currentSpeed = 600.0f;
 
             float angleX = trans.Position.X / 800.0f;
             angleX = std::clamp(angleX, -0.6f, 0.6f);
@@ -3600,12 +3656,19 @@ void GameScene::HandleBallBottomCollision(Entity ballEntity)
         }
     }
 
+    // Remove from sticky paddle tracking if present
+    m_stuckBalls.erase(
+        std::remove_if(m_stuckBalls.begin(), m_stuckBalls.end(),
+            [ballEntity](const StuckBall& sb) { return sb.Ball == ballEntity; }),
+        m_stuckBalls.end());
+
     if (mp_ballSystem)
     {
         mp_ballSystem->UnregisterBall(ballEntity);
+        mp_ballSystem->PruneDeadBalls();
     }
 
-    if (mp_ballSystem && mp_ballSystem->GetBallCount() > 0)
+    if (mp_ballSystem && mp_ballSystem->GetActiveBallCount() > 0)
     {
         if (m_registry.HasComponent<Transform2D>(ballEntity) && m_registry.HasComponent<SpriteComponent>(ballEntity))
         {
@@ -3615,16 +3678,146 @@ void GameScene::HandleBallBottomCollision(Entity ballEntity)
         }
         if (mp_context && m_audioEnabled) PlaySfx(m_despawnSfxId, 80.0f);
 
+        // Freeze the dying extra ball immediately so physics substeps in the same frame cannot bounce it back into play
+        if (m_registry.HasComponent<RigidBody>(ballEntity))
+        {
+            auto& rb = m_registry.GetComponent<RigidBody>(ballEntity);
+            rb.Velocity = Vector2f{0.0f, 0.0f};
+            rb.IsKinematic = true;
+        }
+        if (m_registry.HasComponent<CircleCollider>(ballEntity))
+        {
+            m_registry.GetComponent<CircleCollider>(ballEntity).IsTrigger = true;
+        }
+
         if (ballEntity == m_ball)
         {
-            m_ball = mp_ballSystem->GetBalls().front();
+            m_ball = NULL_ENTITY;
+            for (Entity candidate : mp_ballSystem->GetBalls())
+            {
+                if (m_registry.IsAlive(candidate) && !m_registry.IsPendingDestroy(candidate))
+                {
+                    m_ball = candidate;
+                    break;
+                }
+            }
         }
 
         m_registry.DestroyEntityDeferred(ballEntity);
     }
     else
     {
+        // Point m_ball at the actual last lost ball so HandleDeath() animates and cleans up a valid entity
+        m_ball = ballEntity;
         if (mp_ballSystem) mp_ballSystem->ClearBalls();
+        HandleDeath();
+    }
+}
+
+void GameScene::ClearTemporaryDefenses()
+{
+    m_bottomBarrierDuration = 0.0f;
+    m_bottomBarrierCharges = 0;
+    m_bottomBarrierActive = false;
+
+    m_ghostBallDuration = 0.0f;
+    m_ghostBallPendingExpiry = false;
+    m_ghostBallExpiryGraceTimer = 0.0f;
+
+    m_registry.View<BallComponent>([this](Entity b, BallComponent& bc) {
+        bc.IsGhost = false;
+        if (m_registry.HasComponent<SpriteComponent>(b))
+        {
+            Color restoreColor = Colors::White;
+            if (m_tempoBallDuration > 0.0f) restoreColor = Color{210, 160, 255, 255};
+            if (bc.IsFireBall) restoreColor = Color{255, 120, 20, 255};
+            m_registry.GetComponent<SpriteComponent>(b).Tint = restoreColor;
+        }
+    });
+
+    if (m_registry.IsAlive(m_paddle) && m_registry.HasComponent<PaddleDurabilityComponent>(m_paddle))
+    {
+        auto& dur = m_registry.GetComponent<PaddleDurabilityComponent>(m_paddle);
+        dur.CurrentShield = 0.0f;
+        dur.ShieldDuration = 0.0f;
+        dur.IsShieldActive = false;
+        dur.InvulnerabilityTimer = 0.0f;
+    }
+}
+
+void GameScene::SanitizeActiveBallsAndCheckOutOfBounds(GameContext& context)
+{
+    if (!mp_ballSystem) return;
+
+    mp_ballSystem->PruneDeadBalls();
+
+    // Clear stale bottom-barrier latch if either duration or charges reached zero
+    if (m_bottomBarrierActive && (m_bottomBarrierCharges <= 0 || m_bottomBarrierDuration <= 0.0f))
+    {
+        m_bottomBarrierActive = false;
+        m_bottomBarrierCharges = 0;
+        m_bottomBarrierDuration = 0.0f;
+    }
+
+    // 1. Bottom Barrier safety check using a snapshot copy to avoid iterator invalidation
+    if (m_bottomBarrierActive && m_bottomBarrierCharges > 0 && m_bottomBarrierDuration > 0.0f)
+    {
+        const std::vector<Entity> ballsSnapshot = mp_ballSystem->GetBalls();
+        for (Entity b : ballsSnapshot)
+        {
+            if (m_ballState != BallState::Active) return;
+            if (!m_registry.IsAlive(b) || m_registry.IsPendingDestroy(b)) continue;
+            if (!m_registry.HasComponent<Transform2D>(b) || !m_registry.HasComponent<RigidBody>(b)) continue;
+
+            const auto& bTrans = m_registry.GetComponent<Transform2D>(b);
+            const auto& bRb = m_registry.GetComponent<RigidBody>(b);
+            if (bRb.IsKinematic) continue;
+
+            if (bTrans.Position.Y >= 430.0f && bRb.Velocity.Y > 0.0f)
+            {
+                HandleBallBottomCollision(b);
+            }
+        }
+    }
+
+    // 2. Catch balls that tunneled past m_bottomWall or acquired non-finite positions
+    const std::vector<Entity> oobBalls = mp_ballSystem->CollectOutOfBoundsBalls(10.0f);
+    const bool invincible = context.Rules.GetRule(Rule::Gameplay::Invincible);
+    for (Entity b : oobBalls)
+    {
+        if (m_ballState != BallState::Active) return;
+        if (!m_registry.IsAlive(b) || m_registry.IsPendingDestroy(b)) continue;
+
+        if (invincible)
+        {
+            if (m_registry.HasComponent<Transform2D>(b))
+            {
+                auto& trans = m_registry.GetComponent<Transform2D>(b);
+                if (!std::isfinite(trans.Position.X)) trans.Position.X = 0.0f;
+                trans.Position.Y = 420.0f;
+            }
+            if (m_registry.HasComponent<RigidBody>(b))
+            {
+                auto& rb = m_registry.GetComponent<RigidBody>(b);
+                const float vy = std::isfinite(rb.Velocity.Y) ? std::abs(rb.Velocity.Y) : 600.0f;
+                if (!std::isfinite(rb.Velocity.X)) rb.Velocity.X = 0.0f;
+                rb.Velocity.Y = -std::max(300.0f, vy);
+            }
+        }
+        else
+        {
+            HandleBallBottomCollision(b);
+        }
+    }
+
+    // 3. Zero-ball failsafe: if all active balls vanished while gameplay expects active flight,
+    //    force a clean life loss instead of stalling forever in an invincible soft-lock.
+    mp_ballSystem->PruneDeadBalls();
+    if (m_ballState == BallState::Active && !m_isPaddleExploding && !mp_ballSystem->HasActiveBalls() && !invincible)
+    {
+        m_ghostBallDuration = 0.0f;
+        m_ghostBallPendingExpiry = false;
+        m_ghostBallExpiryGraceTimer = 0.0f;
         HandleDeath();
     }
 }
@@ -4044,9 +4237,52 @@ void GameScene::ApplyPowerUp(PowerUpType type)
     {
         case PowerUpType::MultiBall:
         {
+            // Never spawn flying balls while a death sequence or paddle shatter is active
+            if (m_ballState == BallState::Dying || m_isPaddleExploding) break;
+
             const auto& cfg = PowerUpManager::Get().MultiBall();
             const size_t maxBalls = static_cast<size_t>(cfg.MaxTotalBalls);
-            if (!mp_ballSystem || mp_ballSystem->GetBallCount() >= maxBalls) break;
+            if (!mp_ballSystem) break;
+            mp_ballSystem->PruneDeadBalls();
+            if (mp_ballSystem->GetActiveBallCount() >= maxBalls) break;
+
+            // If triggered during BallState::Spawning (e.g. via draft or falling capsule), cancel spawn tweens
+            // and promote the primary ball cleanly into Active flight so bottom-wall death checks remain active.
+            if (m_ballState == BallState::Spawning)
+            {
+                if (m_registry.IsAlive(m_ball) && m_registry.HasComponent<TweenComponent>(m_ball))
+                {
+                    m_registry.GetComponent<TweenComponent>(m_ball).ActiveTweens.clear();
+                }
+                if (m_registry.IsAlive(m_paddle) && m_registry.HasComponent<TweenComponent>(m_paddle))
+                {
+                    m_registry.GetComponent<TweenComponent>(m_paddle).ActiveTweens.clear();
+                }
+                if (m_registry.IsAlive(m_ball))
+                {
+                    if (m_registry.HasComponent<Transform2D>(m_ball))
+                    {
+                        auto& bTrans = m_registry.GetComponent<Transform2D>(m_ball);
+                        bTrans.Scale = Vector2f{1.0f, 1.0f};
+                        if (m_registry.IsAlive(m_paddle) && m_registry.HasComponent<Transform2D>(m_paddle))
+                        {
+                            const auto& pTrans = m_registry.GetComponent<Transform2D>(m_paddle);
+                            bTrans.Position = Vector2f{pTrans.Position.X, pTrans.Position.Y - 40.0f};
+                        }
+                    }
+                    if (m_registry.HasComponent<RigidBody>(m_ball))
+                    {
+                        auto& rb = m_registry.GetComponent<RigidBody>(m_ball);
+                        rb.IsKinematic = false;
+                        rb.Velocity = Vector2f{0.0f, -640.0f};
+                    }
+                    if (m_registry.HasComponent<CircleCollider>(m_ball))
+                    {
+                        m_registry.GetComponent<CircleCollider>(m_ball).IsTrigger = false;
+                    }
+                }
+                m_ballState = BallState::Active;
+            }
 
             const int ballsToSpawn = cfg.GetBallsToSpawn();
             const float rad = cfg.SplitAngleDeg * 3.14159265f / 180.0f;
@@ -4056,8 +4292,8 @@ void GameScene::ApplyPowerUp(PowerUpType type)
             std::vector<Entity> currentBalls = mp_ballSystem->GetBalls();
             for (Entity existingBall : currentBalls)
             {
-                if (mp_ballSystem->GetBallCount() >= maxBalls) break;
-                if (!m_registry.IsAlive(existingBall) || !m_registry.HasComponent<Transform2D>(existingBall))
+                if (mp_ballSystem->GetActiveBallCount() >= maxBalls) break;
+                if (!m_registry.IsAlive(existingBall) || m_registry.IsPendingDestroy(existingBall) || !m_registry.HasComponent<Transform2D>(existingBall))
                     continue;
 
                 const auto& trans = m_registry.GetComponent<Transform2D>(existingBall);
@@ -4066,13 +4302,13 @@ void GameScene::ApplyPowerUp(PowerUpType type)
                 {
                     vel = m_registry.GetComponent<RigidBody>(existingBall).Velocity;
                 }
-                if (std::abs(vel.X) < 50.0f && std::abs(vel.Y) < 50.0f)
+                if (!std::isfinite(vel.X) || !std::isfinite(vel.Y) || (std::abs(vel.X) < 50.0f && std::abs(vel.Y) < 50.0f))
                 {
                     vel = Vector2f{400.0f, -400.0f};
                 }
 
                 float curSpeed = std::sqrt(vel.X * vel.X + vel.Y * vel.Y);
-                if (curSpeed < 450.0f) curSpeed = 600.0f;
+                if (!std::isfinite(curSpeed) || curSpeed < 450.0f) curSpeed = 600.0f;
 
                 Vector2f vel1{vel.X * cosA - vel.Y * sinA, vel.X * sinA + vel.Y * cosA};
                 Vector2f vel2{vel.X * cosA + vel.Y * sinA, -vel.X * sinA + vel.Y * cosA};
@@ -4080,11 +4316,11 @@ void GameScene::ApplyPowerUp(PowerUpType type)
                 vel2 = vel2.Normalized() * curSpeed;
 
                 CreateBall(trans.Position, vel1);
-                if (ballsToSpawn > 1 && mp_ballSystem->GetBallCount() < maxBalls)
+                if (ballsToSpawn > 1 && mp_ballSystem->GetActiveBallCount() < maxBalls)
                 {
                     CreateBall(trans.Position, vel2);
                 }
-                for (int extra = 2; extra < ballsToSpawn && mp_ballSystem->GetBallCount() < maxBalls; ++extra)
+                for (int extra = 2; extra < ballsToSpawn && mp_ballSystem->GetActiveBallCount() < maxBalls; ++extra)
                 {
                     float extraRad = rad * (extra % 2 == 0 ? (extra/2 + 1) : -(extra/2 + 1));
                     Vector2f velExtra{vel.X * std::cos(extraRad) - vel.Y * std::sin(extraRad),
@@ -4335,10 +4571,11 @@ void GameScene::ApplyPowerUp(PowerUpType type)
             const auto& cfg = PowerUpManager::Get().Ghost();
             m_ghostBallDuration = cfg.GetEffectiveDuration();
             m_ghostBallPendingExpiry = false;
+            m_ghostBallExpiryGraceTimer = 0.0f;
             const auto& balls = mp_ballSystem ? mp_ballSystem->GetBalls() : std::vector<Entity>{};
             for (Entity b : balls)
             {
-                if (!m_registry.IsAlive(b)) continue;
+                if (!m_registry.IsAlive(b) || m_registry.IsPendingDestroy(b)) continue;
                 if (m_registry.HasComponent<BallComponent>(b))
                 {
                     m_registry.GetComponent<BallComponent>(b).IsGhost = true;
@@ -4642,6 +4879,12 @@ void GameScene::UpdatePowerUpTimers(float dt)
             m_bottomBarrierCharges = 0;
         }
     }
+    if (m_bottomBarrierActive && (m_bottomBarrierDuration <= 0.0f || m_bottomBarrierCharges <= 0))
+    {
+        m_bottomBarrierActive = false;
+        m_bottomBarrierDuration = 0.0f;
+        m_bottomBarrierCharges = 0;
+    }
 
     // 7. Magnet Paddle Duration & Ball Attraction
     if (m_magnetDuration > 0.0f)
@@ -4716,7 +4959,7 @@ void GameScene::UpdatePowerUpTimers(float dt)
             {
                 for (Entity b : balls)
                 {
-                    if (!m_registry.IsAlive(b)) continue;
+                    if (!m_registry.IsAlive(b) || m_registry.IsPendingDestroy(b)) continue;
                     if (!m_registry.HasComponent<BallComponent>(b) || !m_registry.GetComponent<BallComponent>(b).IsGhost) continue;
                     if (!m_registry.HasComponent<Transform2D>(b) || !m_registry.HasComponent<CircleCollider>(b)) continue;
 
@@ -4743,21 +4986,16 @@ void GameScene::UpdatePowerUpTimers(float dt)
             {
                 m_ghostBallPendingExpiry = false;
                 m_ghostBallExpiryGraceTimer = 0.0f;
-                for (Entity b : balls)
-                {
-                    if (!m_registry.IsAlive(b)) continue;
-                    if (m_registry.HasComponent<BallComponent>(b))
-                    {
-                        m_registry.GetComponent<BallComponent>(b).IsGhost = false;
-                    }
+                m_registry.View<BallComponent>([this](Entity b, BallComponent& bc) {
+                    bc.IsGhost = false;
                     if (m_registry.HasComponent<SpriteComponent>(b))
                     {
                         Color restoreColor = Colors::White;
                         if (m_tempoBallDuration > 0.0f) restoreColor = Color{210, 160, 255, 255};
-                        if (m_registry.GetComponent<BallComponent>(b).IsFireBall) restoreColor = Color{255, 120, 20, 255};
+                        if (bc.IsFireBall) restoreColor = Color{255, 120, 20, 255};
                         m_registry.GetComponent<SpriteComponent>(b).Tint = restoreColor;
                     }
-                }
+                });
             }
         }
     }

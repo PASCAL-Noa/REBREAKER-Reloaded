@@ -187,6 +187,8 @@ protected:
     void    DetonateBombBrick(Entity bombEntity);
     void    HandlePaddleCollision(Entity ballEntity);
     void    HandleBallBottomCollision(Entity ballEntity);
+    virtual void ClearTemporaryDefenses();
+    void    SanitizeActiveBallsAndCheckOutOfBounds(GameContext& context);
 
     void    ExplodeFireBall(Entity ballEntity, const Vector2f& explosionCenter);
     void    SpawnFireTrailParticle(const Vector2f& position, const Vector2f& ballVelocity, bool isFuseActive);

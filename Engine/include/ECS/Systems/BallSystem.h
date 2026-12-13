@@ -20,10 +20,13 @@ public:
     void   RegisterBall(Entity ball);
     void   UnregisterBall(Entity ball);
     void   ClearBalls(Entity preserveBall = NULL_ENTITY);
-    [[nodiscard]] const std::vector<Entity>& GetBalls() const { return m_balls; }\
-    [[nodiscard]] std::vector<Entity>&       GetBalls() { return m_balls; }\
-    [[nodiscard]] size_t                     GetBallCount() const { return m_balls.size(); }\
+    [[nodiscard]] const std::vector<Entity>& GetBalls() const { return m_balls; }
+    [[nodiscard]] std::vector<Entity>&       GetBalls() { return m_balls; }
+    [[nodiscard]] size_t                     GetBallCount() const { return m_balls.size(); }
+    [[nodiscard]] size_t                     GetActiveBallCount() const;
     [[nodiscard]] bool                       HasActiveBalls() const;
+    void                                     PruneDeadBalls();
+    [[nodiscard]] std::vector<Entity>        CollectOutOfBoundsBalls(float margin = 10.0f) const;
 
     // Trail & Cosmetic Configuration
     void   SetBallTrailCosmetic(TrailCosmeticId cosmetic);
@@ -47,6 +50,7 @@ public:
     void   ResetMinSpeed() { m_customMinSpeed = -1.0f; }
 
     void   SetPlayfieldBounds(float minX, float maxX, float minY, float maxY = 450.0f);
+    [[nodiscard]] float GetBoundMaxY() const noexcept { return m_boundMaxY; }
     void   SetBallRadius(float radius) { m_ballRadius = radius; }
 
     // Dynamic Effects Callbacks
