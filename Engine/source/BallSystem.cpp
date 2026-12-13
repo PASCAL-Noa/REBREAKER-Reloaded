@@ -81,6 +81,10 @@ Entity BallSystem::CreateBall(const Vector2f& position, const Vector2f& velocity
 
 void BallSystem::RegisterBall(Entity ball)
 {
+    if (ball == NULL_ENTITY || !m_registry.IsAlive(ball) || m_registry.IsPendingDestroy(ball))
+    {
+        return;
+    }
     if (std::find(m_balls.begin(), m_balls.end(), ball) == m_balls.end())
     {
         m_balls.push_back(ball);
@@ -118,7 +122,7 @@ void BallSystem::ClearBalls(Entity preserveBall)
         }
     }
     m_balls.clear();
-    if (preserveBall != NULL_ENTITY && m_registry.IsAlive(preserveBall))
+    if (preserveBall != NULL_ENTITY && m_registry.IsAlive(preserveBall) && !m_registry.IsPendingDestroy(preserveBall))
     {
         m_balls.push_back(preserveBall);
         if (m_registry.HasComponent<TrailComponent>(preserveBall))
@@ -132,11 +136,56 @@ void BallSystem::ClearBalls(Entity preserveBall)
     }
 }
 
+void BallSystem::PruneDeadBalls()
+{
+    std::erase_if(m_balls, [this](Entity b) {
+        return b == NULL_ENTITY || !m_registry.IsAlive(b) || m_registry.IsPendingDestroy(b);
+    });
+}
+
+size_t BallSystem::GetActiveBallCount() const
+{
+    return static_cast<size_t>(std::count_if(m_balls.begin(), m_balls.end(), [this](Entity b) {
+        return b != NULL_ENTITY && m_registry.IsAlive(b) && !m_registry.IsPendingDestroy(b);
+    }));
+}
+
 bool BallSystem::HasActiveBalls() const
 {
     return std::any_of(m_balls.begin(), m_balls.end(), [this](Entity b) {
-        return m_registry.IsAlive(b);
+        return b != NULL_ENTITY && m_registry.IsAlive(b) && !m_registry.IsPendingDestroy(b);
     });
+}
+
+std::vector<Entity> BallSystem::CollectOutOfBoundsBalls(float margin) const
+{
+    std::vector<Entity> outOfBounds;
+    const float bottomLimit = m_boundMaxY + margin;
+
+    for (Entity b : m_balls)
+    {
+        if (b == NULL_ENTITY || !m_registry.IsAlive(b) || m_registry.IsPendingDestroy(b))
+        {
+            continue;
+        }
+        if (!m_registry.HasComponent<Transform2D>(b))
+        {
+            continue;
+        }
+        if (m_registry.HasComponent<RigidBody>(b) && m_registry.GetComponent<RigidBody>(b).IsKinematic)
+        {
+            continue;
+        }
+
+        const auto& pos = m_registry.GetComponent<Transform2D>(b).Position;
+        const bool nonFinite = !std::isfinite(pos.X) || !std::isfinite(pos.Y);
+        if (nonFinite || pos.Y > bottomLimit)
+        {
+            outOfBounds.push_back(b);
+        }
+    }
+
+    return outOfBounds;
 }
 
 void BallSystem::RegisterLaser(Entity laser)
@@ -171,7 +220,7 @@ bool BallSystem::IsLaser(Entity entity) const
 
 void BallSystem::UpdateBallPhysics(float /*dt*/)
 {
-    std::erase_if(m_balls, [this](Entity b) { return !m_registry.IsAlive(b); });
+    PruneDeadBalls();
 
     const float minX = m_boundMinX + m_ballRadius;
     const float maxX = m_boundMaxX - m_ballRadius;
@@ -195,19 +244,28 @@ void BallSystem::UpdateBallPhysics(float /*dt*/)
         auto& rb = m_registry.GetComponent<RigidBody>(ballEntity);
         if (rb.IsKinematic) continue;
 
-        // Hard boundary safety clamp & bounce for all active balls
-        if (trans.Position.X < minX)
+        // Guard against corrupted non-finite velocities that could eject a ball out of the arena
+        if (!std::isfinite(rb.Velocity.X) || !std::isfinite(rb.Velocity.Y))
         {
-            trans.Position.X = minX;
-            if (rb.Velocity.X < 0.0f) rb.Velocity.X = std::abs(rb.Velocity.X);
-        }
-        else if (trans.Position.X > maxX)
-        {
-            trans.Position.X = maxX;
-            if (rb.Velocity.X > 0.0f) rb.Velocity.X = -std::abs(rb.Velocity.X);
+            rb.Velocity = Vector2f{300.0f, -400.0f}.Normalized() * minSpeed;
         }
 
-        if (trans.Position.Y < minY)
+        // Hard boundary safety clamp & bounce for all active balls
+        if (std::isfinite(trans.Position.X))
+        {
+            if (trans.Position.X < minX)
+            {
+                trans.Position.X = minX;
+                if (rb.Velocity.X < 0.0f) rb.Velocity.X = std::abs(rb.Velocity.X);
+            }
+            else if (trans.Position.X > maxX)
+            {
+                trans.Position.X = maxX;
+                if (rb.Velocity.X > 0.0f) rb.Velocity.X = -std::abs(rb.Velocity.X);
+            }
+        }
+
+        if (std::isfinite(trans.Position.Y) && trans.Position.Y < minY)
         {
             trans.Position.Y = minY;
             if (rb.Velocity.Y < 0.0f) rb.Velocity.Y = std::abs(rb.Velocity.Y);
@@ -215,17 +273,20 @@ void BallSystem::UpdateBallPhysics(float /*dt*/)
 
         // Enforce minimum & maximum speed
         float speed = std::sqrt(rb.Velocity.X * rb.Velocity.X + rb.Velocity.Y * rb.Velocity.Y);
-        if (speed < 0.1f)
+        if (!std::isfinite(speed) || speed < 0.1f)
         {
             rb.Velocity = Vector2f{300.0f, -400.0f}.Normalized() * minSpeed;
+            speed = minSpeed;
         }
         else if (speed < minSpeed)
         {
             rb.Velocity = (rb.Velocity / speed) * minSpeed;
+            speed = minSpeed;
         }
         else if (speed > maxBallSpeed)
         {
             rb.Velocity = (rb.Velocity / speed) * maxBallSpeed;
+            speed = maxBallSpeed;
         }
 
         // Prevent balls from getting trapped in near-horizontal trajectories
@@ -233,7 +294,7 @@ void BallSystem::UpdateBallPhysics(float /*dt*/)
         {
             rb.Velocity.Y = (rb.Velocity.Y >= 0.0f) ? MIN_VERTICAL_SPEED : -MIN_VERTICAL_SPEED;
             float currentSpd = std::sqrt(rb.Velocity.X * rb.Velocity.X + rb.Velocity.Y * rb.Velocity.Y);
-            if (currentSpd > 0.1f)
+            if (std::isfinite(currentSpd) && currentSpd > 0.1f)
             {
                 rb.Velocity = (rb.Velocity / currentSpd) * speed;
             }

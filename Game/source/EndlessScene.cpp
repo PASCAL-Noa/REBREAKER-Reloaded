@@ -60,9 +60,11 @@ void EndlessScene::OnInit(GameContext& context)
     int scorePerk = ProfileManager::Get().GetEndlessPerkLevel(EndlessPerkType::ScoreMultiplier);
     m_endlessScoreMultiplier = 1.0f + static_cast<float>(scorePerk) * 0.10f;
 
-    // Always restart new games with 3 red hearts
+    // Always restart new games with 3 red hearts and clean temporary defenses
     m_lives = 3;
     context.Events.Publish(LivesChangedEvent(m_lives));
+    ClearTemporaryDefenses();
+    ResetPaddleDurability(0.0f);
 
     int shieldPerk = ProfileManager::Get().GetEndlessPerkLevel(EndlessPerkType::ShieldRecovery);
     if (shieldPerk > 0)
@@ -88,11 +90,17 @@ void EndlessScene::OnInit(GameContext& context)
         mp_paddleSystem->SetLaunchSpeed(700.0f);
     }
 
-    // 5. Calibrate Dynamic Event System for Endless progression
+    // 5. Calibrate Dynamic Event System & sanitize leaked debug/editor rules for Endless progression
     if (!context.Rules.GetRule(Rule::Gameplay::ManualOverride))
     {
         context.Rules.SetRule(Rule::Gameplay::ArenaEventsEnabled, true);
         context.Rules.SetRule(Rule::Gameplay::HazardZonesEnabled, true);
+        context.Rules.SetRule(Rule::Gameplay::InfiniteLives, false);
+        context.Rules.SetRule(Rule::Gameplay::InfiniteUltimate, false);
+    }
+    if (!context.Rules.GetRule(Rule::Gameplay::CheatsUnlocked))
+    {
+        context.Rules.SetRule(Rule::Gameplay::Invincible, false);
     }
     if (mp_eventSystem)
     {
@@ -112,6 +120,9 @@ void EndlessScene::OnInit(GameContext& context)
     m_nextMinuteDraftTime = 60.0f;
     m_draftActive = false;
     m_activeDraftType = DraftType::PeriodicSupply;
+    m_midWaveHazardSpawned = false;
+    m_overdriveCapacitorActive = false;
+    m_shieldSiphonActive = false;
 
     // 7. Reconfigure State Machine specifically for Endless Mode:
     // Endless mode runs continuously: NO LevelCleared or Victory transitions!
@@ -482,16 +493,26 @@ void EndlessScene::OnUpdate(float dt, GameContext& context)
     // 2. Base GameScene Update (handles physics, balls, paddle, collisions during active gameplay)
     GameScene::OnUpdate(dt, context);
 
-    // 3. Anti-AFK Check: Only advance wave survival timer if ball is in flight
+    // Re-check active scene state and lethal/death transitions after base update:
+    // never open a Draft, advance waves, or mutate ball pacing when Game Over or ball death is in progress.
+    const int postUpdateState = mp_state_machine ? mp_state_machine->GetCurrentState() : static_cast<int>(SceneState::Playing);
+    if (postUpdateState != static_cast<int>(SceneState::Playing) || m_lives <= 0 || IsGameOver() || m_isPaddleExploding)
+    {
+        return;
+    }
+
+    // 3. Anti-AFK & Ball Lifecycle Guard: Only advance wave survival timer, wave clears,
+    //    and periodic drafts when balls are genuinely active in flight (not Attached, Spawning, or Dying).
     const bool isBallAttached = (mp_paddleSystem && mp_paddleSystem->IsBallAttached());
-    if (!isBallAttached)
+    const bool isPlayableFlight = (m_ballState == BallState::Active && !isBallAttached && m_lives > 0 && !m_isPaddleExploding);
+    if (isPlayableFlight)
     {
         m_survivalTime += dt;
         m_endlessGenerator.Update(dt, m_registry, context);
         AchievementManager::Get().NotifyEndlessProgress(m_survivalTime, m_wavesCleared);
     }
 
-    // 3. Wave Clear Banner Animation
+    // 4. Wave Clear Banner Animation
     if (m_waveClearBannerActive)
     {
         m_waveClearBannerTimer -= dt;
@@ -501,12 +522,12 @@ void EndlessScene::OnUpdate(float dt, GameContext& context)
         }
     }
 
-    // 4. Emergency Defense Burn (Triggered automatically or when danger is critical)
+    // 5. Emergency Defense Burn (Triggered automatically or when danger is critical)
     if (m_emergencyBurnCooldown > 0.0f)
     {
         m_emergencyBurnCooldown -= dt;
     }
-    if (m_endlessGenerator.IsDangerActive() && m_emergencyBurnCooldown <= 0.0f)
+    if (isPlayableFlight && m_endlessGenerator.IsDangerActive() && m_emergencyBurnCooldown <= 0.0f)
     {
         if (m_endlessGenerator.CheckEmergencyBurn(m_registry, 300.0f))
         {
@@ -516,8 +537,8 @@ void EndlessScene::OnUpdate(float dt, GameContext& context)
         }
     }
 
-    // 5. Dynamic Intra-Wave Hazard Injection at 50% wave progress
-    if (m_endlessGenerator.GetWaveTimeProgress() >= 0.5f && !m_midWaveHazardSpawned)
+    // 6. Dynamic Intra-Wave Hazard Injection at 50% wave progress
+    if (isPlayableFlight && m_endlessGenerator.GetWaveTimeProgress() >= 0.5f && !m_midWaveHazardSpawned)
     {
         m_midWaveHazardSpawned = true;
         float spawnX = static_cast<float>((m_wavesCleared * 137) % 600) - 300.0f;
@@ -525,42 +546,47 @@ void EndlessScene::OnUpdate(float dt, GameContext& context)
         TriggerPostProcessFlash(0.02f, 0.35f, Color{0, 200, 255, 255}, 0.15f, Color{100, 230, 255, 255});
     }
 
-    // 6. Continuous Dynamic Ball Pacing:
-    // Prevent slow sluggish balls and boring idle loops during Endless play
-    m_registry.View<RigidBody, BallComponent>([](Entity, RigidBody& rb, BallComponent&) {
-        float speedSq = rb.Velocity.X * rb.Velocity.X + rb.Velocity.Y * rb.Velocity.Y;
-        if (speedSq < 600.0f * 600.0f && speedSq > 1.0f)
-        {
-            float speed = std::sqrt(speedSq);
-            rb.Velocity = (rb.Velocity / speed) * 640.0f;
-        }
-    });
-
-    // Climax Rush in final 15% of wave time:
-    // Extra acceleration for high-tension climax sprint
-    if (m_endlessGenerator.IsWaveClimaxActive())
+    // 7. Continuous Dynamic Ball Pacing:
+    // Prevent slow sluggish balls and boring idle loops during Endless play (skip kinematic/stuck balls)
+    if (isPlayableFlight)
     {
-        m_registry.View<RigidBody, BallComponent>([](Entity, RigidBody& rb, BallComponent&) {
+        m_registry.View<RigidBody, BallComponent>([](Entity, RigidBody& rb, BallComponent& bc) {
+            if (rb.IsKinematic || bc.IsStuck) return;
             float speedSq = rb.Velocity.X * rb.Velocity.X + rb.Velocity.Y * rb.Velocity.Y;
-            if (speedSq < 720.0f * 720.0f && speedSq > 1.0f)
+            if (speedSq < 600.0f * 600.0f && speedSq > 1.0f)
             {
                 float speed = std::sqrt(speedSq);
-                rb.Velocity = (rb.Velocity / speed) * 740.0f;
+                rb.Velocity = (rb.Velocity / speed) * 640.0f;
             }
         });
+
+        // Climax Rush in final 15% of wave time:
+        // Extra acceleration for high-tension climax sprint
+        if (m_endlessGenerator.IsWaveClimaxActive())
+        {
+            m_registry.View<RigidBody, BallComponent>([](Entity, RigidBody& rb, BallComponent& bc) {
+                if (rb.IsKinematic || bc.IsStuck) return;
+                float speedSq = rb.Velocity.X * rb.Velocity.X + rb.Velocity.Y * rb.Velocity.Y;
+                if (speedSq < 720.0f * 720.0f && speedSq > 1.0f)
+                {
+                    float speed = std::sqrt(speedSq);
+                    rb.Velocity = (rb.Velocity / speed) * 740.0f;
+                }
+            });
+        }
+
+        // 8. Check Wave Progression (Quotas & Grid clears)
+        CheckWaveClear(context);
+
+        // 9. Check Periodic 1-Minute Survival Supply Draft
+        if (m_survivalTime >= m_nextMinuteDraftTime && !m_draftActive)
+        {
+            m_nextMinuteDraftTime += 60.0f;
+            TriggerDraft(DraftType::PeriodicSupply);
+        }
     }
 
-    // 7. Check Wave Progression (Quotas & Grid clears)
-    CheckWaveClear(context);
-
-    // 8. Check Periodic 1-Minute Survival Supply Draft
-    if (m_survivalTime >= m_nextMinuteDraftTime && !m_draftActive)
-    {
-        m_nextMinuteDraftTime += 60.0f;
-        TriggerDraft(DraftType::PeriodicSupply);
-    }
-
-    // 9. Dynamic Event Scaling with Wave Level
+    // 10. Dynamic Event Scaling with Wave Level
     if (mp_eventSystem)
     {
         float minInterval = std::max(16.0f, 35.0f - static_cast<float>(m_wavesCleared) * 1.5f);
@@ -571,7 +597,7 @@ void EndlessScene::OnUpdate(float dt, GameContext& context)
 
 void EndlessScene::CheckWaveClear(GameContext& context)
 {
-    if (m_endlessGenerator.IsWaveTimeElapsed() && !m_draftActive)
+    if (m_endlessGenerator.IsWaveTimeElapsed() && !m_draftActive && m_ballState == BallState::Active && m_lives > 0 && !m_isPaddleExploding)
     {
         ++m_wavesCleared;
         AchievementManager::Get().NotifyEndlessProgress(m_survivalTime, m_wavesCleared);
@@ -596,8 +622,9 @@ void EndlessScene::CheckWaveClear(GameContext& context)
         });
         m_registry.ProcessDeferredCommands();
 
-        // 1. CLEAR OLD HAZARD ZONES! (Guarantees zones never accumulate)
+        // 1. Clear old hazard zones & reset temporary shields/barriers/invulnerability across wave transitions
         ClearHazardZones();
+        ClearTemporaryDefenses();
 
         // 2. Advance to next procedural wave
         m_endlessGenerator.AdvanceWave(m_registry, m_brickTexId);
@@ -612,7 +639,7 @@ void EndlessScene::CheckWaveClear(GameContext& context)
             SpawnHazardZone(hazard.Position, hazard.Size, hazard.Effect, 2.0f);
         }
 
-        // Periodic Shield Recovery perk check
+        // Periodic Shield Recovery perk check (applied after ClearTemporaryDefenses so the new wave starts fresh)
         int shieldPerk = ProfileManager::Get().GetEndlessPerkLevel(EndlessPerkType::ShieldRecovery);
         if (shieldPerk > 0)
         {
@@ -746,7 +773,7 @@ void EndlessScene::OnGameOverEnter()
     {
         if (m_musicEnabled)
         {
-            mp_context->Audio.FadeToMusic("Resources/audio/music/Game-death.ogg", 0.6f, AudioMixer::kNominalMusicLevel, false);
+            mp_context->Audio.FadeToMusic("Resources/audio/music/Game-death.ogg", 0.6f, AudioMixer::kNominalMusicLevel, true);
         }
         if (!m_uiController && m_audioEnabled && m_gameOverSfxId != 0)
         {
@@ -788,6 +815,9 @@ void EndlessScene::OnGameOverExit()
     m_lightningRodActive = false;
     m_plasmaFieldActive = false;
     m_magneticTetherActive = false;
+    m_overdriveCapacitorActive = false;
+    m_shieldSiphonActive = false;
+    m_midWaveHazardSpawned = false;
     m_paddleWidthMultiplier = 1.0f;
     m_paddleSpeedMultiplier = 1.0f;
 
@@ -801,9 +831,21 @@ void EndlessScene::OnGameOverExit()
     });
     m_registry.ProcessDeferredCommands();
     ClearHazardZones();
+    ClearTemporaryDefenses();
+    ResetPaddleDurability(0.0f);
 
     if (mp_context)
     {
+        if (!mp_context->Rules.GetRule(Rule::Gameplay::ManualOverride))
+        {
+            mp_context->Rules.SetRule(Rule::Gameplay::InfiniteLives, false);
+            mp_context->Rules.SetRule(Rule::Gameplay::InfiniteUltimate, false);
+        }
+        if (!mp_context->Rules.GetRule(Rule::Gameplay::CheatsUnlocked))
+        {
+            mp_context->Rules.SetRule(Rule::Gameplay::Invincible, false);
+        }
+
         m_brickCount = m_endlessGenerator.Generate(m_registry, *mp_context, m_brickTexId);
         ApplyWaveTheme(1);
         mp_context->Events.Publish(LivesChangedEvent(3));
@@ -812,12 +854,6 @@ void EndlessScene::OnGameOverExit()
         {
             m_playlist.PlayNext(*mp_context, 1.0f);
         }
-    }
-
-    int shieldPerk = ProfileManager::Get().GetEndlessPerkLevel(EndlessPerkType::ShieldRecovery);
-    if (shieldPerk > 0)
-    {
-        ApplyPowerUp(PowerUpType::BottomBarrier);
     }
 
     if (mp_eventSystem)
@@ -835,6 +871,14 @@ void EndlessScene::OnGameOverExit()
     ClearVisualMalus();
     RestoreTemporalAudio(0.1f);
     ResetBallAndPaddle(true);
+
+    // Apply ShieldRecovery perk AFTER ResetBallAndPaddle so the starting barrier is preserved
+    int shieldPerk = ProfileManager::Get().GetEndlessPerkLevel(EndlessPerkType::ShieldRecovery);
+    if (shieldPerk > 0)
+    {
+        ApplyPowerUp(PowerUpType::BottomBarrier);
+    }
+
     StartCountdown();
 }
 
