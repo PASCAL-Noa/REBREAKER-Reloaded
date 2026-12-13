@@ -2396,8 +2396,8 @@ void GameScene::OnGameOverEnter()
 
     if (mp_context)
     {
-        // Smoothly fade out stage music and fade in game-over stinger
-        if (m_musicEnabled) mp_context->Audio.FadeToMusic("Resources/audio/music/Game-death.ogg", 0.6f, AudioMixer::kNominalMusicLevel, false);
+        // Smoothly fade out stage music and loop game-over music until leaving the screen
+        if (m_musicEnabled) mp_context->Audio.FadeToMusic("Resources/audio/music/Game-death.ogg", 0.6f, AudioMixer::kNominalMusicLevel, true);
         if (!m_uiController && m_audioEnabled && m_gameOverSfxId != 0)
         {
             PlaySfx(m_gameOverSfxId, 100.0f);

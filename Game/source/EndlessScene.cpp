@@ -773,7 +773,7 @@ void EndlessScene::OnGameOverEnter()
     {
         if (m_musicEnabled)
         {
-            mp_context->Audio.FadeToMusic("Resources/audio/music/Game-death.ogg", 0.6f, AudioMixer::kNominalMusicLevel, false);
+            mp_context->Audio.FadeToMusic("Resources/audio/music/Game-death.ogg", 0.6f, AudioMixer::kNominalMusicLevel, true);
         }
         if (!m_uiController && m_audioEnabled && m_gameOverSfxId != 0)
         {
