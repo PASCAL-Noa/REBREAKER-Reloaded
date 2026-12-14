@@ -6,6 +6,11 @@
 #include "Core/ProfileManager.h"
 #include "Core/PlayerPrefs.h"
 #include "Story/StoryData.h"
+#include "Story/StoryCampaignManager.h"
+#include "Story/StoryResultsState.h"
+#include "Story/Boss/BossStateMachine.h"
+#include "Story/Boss/BossArchetypes.h"
+#include "Story/Boss/PlasmaBossArena.h"
 #include <filesystem>
 
 struct StoryModeFixture
@@ -25,6 +30,7 @@ struct StoryModeFixture
         PlayerPrefs::DeleteAll();
         LoreManager::Get().ResetToDefaults();
         ProfileManager::Get().ResetToDefaults();
+        StoryCampaignManager::Get().ResetToDefaults();
     }
 
     ~StoryModeFixture()
@@ -39,6 +45,11 @@ struct StoryModeFixture
             std::filesystem::remove(backupPath, ec);
             PlayerPrefs::Load();
             ProfileManager::Get().ResetToDefaults();
+            StoryCampaignManager::Get().LoadFromPrefs();
+        }
+        else
+        {
+            StoryCampaignManager::Get().ResetToDefaults();
         }
     }
 };
@@ -319,5 +330,660 @@ TEST_SUITE("Story Mode, Paddle Durability & Multi-Phase Boss Encounter")
         PlayerPrefs::Load();
         CHECK(PlayerPrefs::GetBool("Cosmetic_Unlocked_paddle_obsidian", false));
         CHECK(PlayerPrefs::GetInt("Economy_LifetimeCredits", 0) == 2000);
+    }
+
+    TEST_CASE("Story Overhaul: Distinct chapter themes, soundtracks, and 9-node campaign graph")
+    {
+        const auto& themes = StoryData::GetChapterThemes();
+        REQUIRE(themes.size() == 3);
+
+        // Distinct thematic identities & stage music
+        CHECK(themes[0].SectorName != themes[1].SectorName);
+        CHECK(themes[1].SectorName != themes[2].SectorName);
+        CHECK(themes[0].StageMusicPath != themes[1].StageMusicPath);
+        CHECK(themes[1].StageMusicPath != themes[2].StageMusicPath);
+        CHECK(themes[0].StageMusicPath != themes[0].BossMusicPath);
+        CHECK(themes[1].StageMusicPath != themes[1].BossMusicPath);
+        CHECK(themes[2].StageMusicPath != themes[2].BossMusicPath);
+
+        // Chapter 3 uses dark-lit spotlight arena lighting
+        CHECK(themes[2].PaddleLightIntensity > 1.0f);
+        CHECK(themes[2].VisualTheme.AmbientLight.r < 100);
+
+        const auto& nodes = StoryData::GetCampaignNodes();
+        REQUIRE(nodes.size() == 9);
+
+        // Verify 3 distinct boss encounters (nodes 2, 5, 8)
+        CHECK(nodes[2].IsBossNode);
+        CHECK(nodes[2].BossType == BossArchetype::SentinelWarden);
+        CHECK(nodes[2].BossMaxHealth > 0.0f);
+
+        CHECK(nodes[5].IsBossNode);
+        CHECK(nodes[5].BossType == BossArchetype::PyroCore);
+        CHECK(nodes[5].BossMaxHealth > nodes[2].BossMaxHealth);
+
+        CHECK(nodes[8].IsBossNode);
+        CHECK(nodes[8].BossType == BossArchetype::OmegaArchitect);
+        CHECK(nodes[8].BossMaxHealth > nodes[5].BossMaxHealth);
+        CHECK(nodes[8].UnlockedCosmeticId == "paddle_obsidian");
+
+        for (size_t i = 0; i < nodes.size(); ++i)
+        {
+            CHECK(nodes[i].NodeIndex == static_cast<int>(i));
+            CHECK_FALSE(nodes[i].NodeId.empty());
+            CHECK_FALSE(nodes[i].Code.empty());
+            CHECK_FALSE(nodes[i].Name.empty());
+            CHECK_FALSE(nodes[i].Briefing.empty());
+            CHECK_FALSE(nodes[i].MusicPath.empty());
+            CHECK(nodes[i].MapNormalizedPos.X >= 0.0f);
+            CHECK(nodes[i].MapNormalizedPos.X <= 1.0f);
+            CHECK(nodes[i].MapNormalizedPos.Y >= 0.0f);
+            CHECK(nodes[i].MapNormalizedPos.Y <= 1.0f);
+        }
+    }
+
+    TEST_CASE_FIXTURE(StoryModeFixture, "Story Overhaul: Sequential node unlocks, star ratings, persistence, and reset")
+    {
+        auto& mgr = StoryCampaignManager::Get();
+        REQUIRE(mgr.GetNodeCount() == 9);
+        CHECK(mgr.GetMaxStars() == 27);
+
+        // Initial state: only node 0 is available
+        CHECK(mgr.GetNodeStatus(0) == StoryNodeStatus::Available);
+        CHECK(mgr.GetNodeStatus(1) == StoryNodeStatus::Locked);
+        CHECK(mgr.GetTotalClearedCount() == 0);
+        CHECK(mgr.GetTotalStars() == 0);
+
+        // Star calculation thresholds
+        CHECK(StoryCampaignManager::CalculateStars(3, 0.90f) == 3);
+        CHECK(StoryCampaignManager::CalculateStars(2, 0.50f) == 2);
+        CHECK(StoryCampaignManager::CalculateStars(1, 0.15f) == 1);
+
+        // Complete node 0 -> unlocks node 1
+        CHECK(mgr.CompleteNode(0, 4200, 2));
+        CHECK(mgr.GetNodeStatus(0) == StoryNodeStatus::Cleared);
+        CHECK(mgr.GetNodeStars(0) == 2);
+        CHECK(mgr.GetNodeBestScore(0) == 4200);
+        CHECK(mgr.GetNodeStatus(1) == StoryNodeStatus::Available);
+        CHECK(mgr.GetNodeStatus(2) == StoryNodeStatus::Locked);
+        CHECK(mgr.ConsumeRecentlyUnlockedNode() == 1);
+        CHECK(mgr.ConsumeRecentlyUnlockedNode() == -1);
+
+        // Replaying node 0 with lower score keeps higher best score and improves stars
+        CHECK_FALSE(mgr.CompleteNode(0, 3000, 3));
+        CHECK(mgr.GetNodeStars(0) == 3);
+        CHECK(mgr.GetNodeBestScore(0) == 4200);
+
+        // Complete nodes 1 and 2 to clear Chapter 1 and unlock Chapter 2 (node 3)
+        CHECK(mgr.CompleteNode(1, 5100, 3));
+        CHECK(mgr.CompleteNode(2, 9500, 2));
+        CHECK(mgr.GetChapterClearedCount(0) == 3);
+        CHECK(mgr.GetChapterClearedCount(1) == 0);
+        CHECK(mgr.IsNodeUnlocked(3));
+        CHECK(mgr.GetTotalClearedCount() == 3);
+        CHECK(mgr.GetTotalStars() == 8);
+
+        // Verify persistence across reload
+        PlayerPrefs::Load();
+        mgr.LoadFromPrefs();
+        CHECK(mgr.GetNodeStatus(0) == StoryNodeStatus::Cleared);
+        CHECK(mgr.GetNodeStars(0) == 3);
+        CHECK(mgr.GetNodeBestScore(0) == 4200);
+        CHECK(mgr.GetNodeStatus(2) == StoryNodeStatus::Cleared);
+        CHECK(mgr.GetNodeStatus(3) == StoryNodeStatus::Available);
+        CHECK(mgr.GetNodeStatus(4) == StoryNodeStatus::Locked);
+
+        // Reset restores factory state
+        mgr.ResetToDefaults();
+        CHECK(mgr.GetTotalClearedCount() == 0);
+        CHECK(mgr.GetTotalStars() == 0);
+        CHECK(mgr.GetNodeStatus(0) == StoryNodeStatus::Available);
+        CHECK(mgr.GetNodeStatus(1) == StoryNodeStatus::Locked);
+    }
+
+    TEST_CASE("Story Overhaul: Boss shield barrier damping and phase transition flags")
+    {
+        BossComponent sentinel{};
+        sentinel.Archetype = BossArchetype::SentinelWarden;
+        sentinel.MaxHealth = 300.0f;
+        sentinel.CurrentHealth = 300.0f;
+        sentinel.ShieldBarrierActive = true;
+
+        // While shield barrier is active, weak-point multiplier is damped to 1.15x
+        sentinel.TakeDamage(20.0f, true);
+        CHECK(sentinel.CurrentHealth == doctest::Approx(300.0f - 23.0f));
+        CHECK(sentinel.Phase == BossPhase::Phase1);
+
+        // Breaking shield restores full 2.5x weak-point multiplier
+        sentinel.ShieldBarrierActive = false;
+        sentinel.TakeDamage(40.0f, true); // 100 damage -> 177 HP (59% -> Phase 2)
+        CHECK(sentinel.CurrentHealth == doctest::Approx(177.0f));
+        CHECK(sentinel.Phase == BossPhase::Phase2);
+        CHECK(sentinel.PhaseTransitionPending);
+        CHECK(sentinel.PhaseBannerTimer > 0.0f);
+        CHECK_FALSE(sentinel.PhaseBannerText.empty());
+
+        sentinel.PhaseTransitionPending = false;
+        sentinel.TakeDamage(40.0f, true); // 100 damage -> 77 HP (25.6% -> Phase 3)
+        CHECK(sentinel.Phase == BossPhase::Phase3);
+        CHECK(sentinel.PhaseTransitionPending);
+    }
+
+    TEST_CASE("Story UI/UX: Star conditions catalog and detailed star evaluation")
+    {
+        const auto& nodes = StoryData::GetCampaignNodes();
+        REQUIRE(nodes.size() == 9);
+
+        const auto stageConds = StoryData::GetStarConditionsForNode(nodes[0]);
+        CHECK(stageConds[0].StarIndex == 1);
+        CHECK(stageConds[1].StarIndex == 2);
+        CHECK(stageConds[2].StarIndex == 3);
+        CHECK_FALSE(stageConds[0].Title.empty());
+        CHECK_FALSE(stageConds[0].Description.empty());
+        CHECK_FALSE(stageConds[1].Description.empty());
+        CHECK_FALSE(stageConds[2].Description.empty());
+
+        const auto bossConds = StoryData::GetStarConditionsForNode(nodes[2]);
+        CHECK(bossConds[0].Title != stageConds[0].Title);
+        CHECK(bossConds[0].Description.find(nodes[2].Name) != std::string::npos);
+
+        // 3-star evaluation
+        const auto eval3 = StoryCampaignManager::EvaluateStars(3, 0.85f);
+        CHECK(eval3.EarnedStars == 3);
+        CHECK(eval3.ConditionsMet[0]);
+        CHECK(eval3.ConditionsMet[1]);
+        CHECK(eval3.ConditionsMet[2]);
+
+        // 2-star evaluation
+        const auto eval2 = StoryCampaignManager::EvaluateStars(2, 0.50f);
+        CHECK(eval2.EarnedStars == 2);
+        CHECK(eval2.ConditionsMet[0]);
+        CHECK(eval2.ConditionsMet[1]);
+        CHECK_FALSE(eval2.ConditionsMet[2]);
+
+        // 1-star evaluation
+        const auto eval1 = StoryCampaignManager::EvaluateStars(1, 0.90f);
+        CHECK(eval1.EarnedStars == 1);
+        CHECK(eval1.ConditionsMet[0]);
+        CHECK_FALSE(eval1.ConditionsMet[1]);
+        CHECK_FALSE(eval1.ConditionsMet[2]);
+    }
+
+    TEST_CASE("Story UI/UX: Results screen progressive animations, SFX events, fast-forward, and no auto-advance")
+    {
+        const auto& nodes = StoryData::GetCampaignNodes();
+        StoryResultsSnapshot snap{};
+        snap.NodeIndex = 0;
+        snap.NodeCode = nodes[0].Code;
+        snap.NodeName = nodes[0].Name;
+        snap.SectorName = "SECTOR ZERO";
+        snap.RunScore = 8400;
+        snap.PreviousBestScore = 5000;
+        snap.IsNewBestScore = true;
+        snap.RemainingLives = 3;
+        snap.DurabilityRatio = 0.82f;
+        snap.MaxCombo = 12;
+        snap.ClearTimeSeconds = 74.0f;
+        snap.CurrencyReward = 250;
+        snap.StarEval = StoryCampaignManager::EvaluateStars(3, 0.82f);
+        snap.StarConditions = StoryData::GetStarConditionsForNode(nodes[0]);
+
+        StoryResultsState state;
+        state.Begin(snap);
+        CHECK(state.IsActive());
+        CHECK(state.GetDisplayedScore() == 0);
+        CHECK_FALSE(state.IsRevealComplete());
+        CHECK_FALSE(state.IsContinueRequested());
+        CHECK_FALSE(state.IsBackRequested());
+
+        bool sawRevealSfx = false;
+        int scoreTickCount = 0;
+        bool sawScoreComplete = false;
+        int objectivesValidated = 0;
+        int starsEarnedCount = 0;
+        bool sawAllStarsFanfare = false;
+
+        // Simulate 4.5 seconds in small steps (well past reveal duration)
+        for (int step = 0; step < 90; ++step)
+        {
+            const auto ev = state.Update(0.05f);
+            if (ev.PlayRevealSfx) sawRevealSfx = true;
+            if (ev.PlayScoreTickSfx) scoreTickCount++;
+            if (ev.PlayScoreCompleteSfx) sawScoreComplete = true;
+            if (ev.ObjectiveValidatedIndex >= 0) objectivesValidated++;
+            if (ev.StarEarnedIndex >= 0) starsEarnedCount++;
+            if (ev.PlayAllStarsFanfare) sawAllStarsFanfare = true;
+        }
+
+        CHECK(sawRevealSfx);
+        CHECK(scoreTickCount > 0);
+        CHECK(sawScoreComplete);
+        CHECK(objectivesValidated == 3);
+        CHECK(starsEarnedCount == 3);
+        CHECK(sawAllStarsFanfare);
+        CHECK(state.GetDisplayedScore() == 8400);
+        CHECK(state.ShouldShowNewBestBadge());
+        CHECK(state.IsRevealComplete());
+        CHECK(state.GetStarFillProgress(0) == doctest::Approx(1.0f));
+        CHECK(state.GetStarFillProgress(1) == doctest::Approx(1.0f));
+        CHECK(state.GetStarFillProgress(2) == doctest::Approx(1.0f));
+
+        // Critical: results screen must NEVER auto-advance without explicit user interaction
+        CHECK_FALSE(state.IsContinueRequested());
+        CHECK_FALSE(state.IsBackRequested());
+
+        // Fast-forward on a fresh 2-star run completes immediately without requesting Continue
+        snap.RunScore = 3200;
+        snap.StarEval = StoryCampaignManager::EvaluateStars(2, 0.45f);
+        state.Begin(snap);
+        state.Update(0.10f);
+        CHECK(state.GetDisplayedScore() < 3200);
+        state.FastForwardReveal();
+        CHECK(state.IsRevealComplete());
+        CHECK(state.GetDisplayedScore() == 3200);
+        CHECK(state.GetStarFillProgress(0) == doctest::Approx(1.0f));
+        CHECK(state.GetStarFillProgress(1) == doctest::Approx(1.0f));
+        CHECK(state.GetStarFillProgress(2) == doctest::Approx(0.0f));
+        CHECK_FALSE(state.IsContinueRequested());
+
+        // Explicit Continue & formatting checks
+        state.RequestContinue();
+        CHECK(state.IsContinueRequested());
+        CHECK(StoryResultsState::FormatScore(12450) == "12,450");
+        CHECK(StoryResultsState::FormatDuration(74.0f) == "01:14");
+    }
+
+    TEST_CASE_FIXTURE(StoryModeFixture, "Story Progression & Workshop: Plasma Level 1 unlock persistence and 100% map metrics")
+    {
+        auto& pm = ProfileManager::Get();
+        auto& cm = StoryCampaignManager::Get();
+
+        // Plasma Orb Level 1 starts locked in Workshop until Plasma Boss (1-B) is defeated
+        CHECK_FALSE(pm.IsUltimateUnlocked(UltimateAbilityType::PlasmaOrb));
+        CHECK(pm.IsUltimateUnlocked(UltimateAbilityType::DiscoBall));
+        CHECK(pm.IsUltimateUnlocked(UltimateAbilityType::PowerUpRain));
+
+        // Defeating Plasma Boss permanently unlocks Plasma Level 1 and persists across reload
+        const auto& nodes = StoryData::GetCampaignNodes();
+        CHECK(nodes[2].UnlockedUltimateIndex == static_cast<int>(UltimateAbilityType::PlasmaOrb));
+        CHECK(nodes[2].MusicPath == "Resources/audio/music/plasma_ultimate.wav");
+
+        pm.UnlockUltimate(UltimateAbilityType::PlasmaOrb);
+        CHECK(pm.IsUltimateUnlocked(UltimateAbilityType::PlasmaOrb));
+        CHECK(pm.GetUltimateLevel(UltimateAbilityType::PlasmaOrb) == 1);
+
+        PlayerPrefs::Load();
+        CHECK(pm.IsUltimateUnlocked(UltimateAbilityType::PlasmaOrb));
+
+        // Map progression helpers: last cleared, 100% node & chapter completion
+        cm.CompleteNode(0, 4000, 3);
+        CHECK(cm.IsNodePerfect(0));
+        CHECK(cm.GetLastClearedNodeIndex() == 0);
+        CHECK(cm.ConsumeRecentlyClearedNode() == 0);
+        CHECK(cm.ConsumeRecentlyClearedNode() == -1);
+        CHECK_FALSE(cm.IsChapterPerfect(0));
+
+        cm.CompleteNode(1, 5000, 3);
+        cm.CompleteNode(2, 9000, 3);
+        CHECK(cm.IsChapterPerfect(0));
+        CHECK(cm.GetChapterStars(0) == 9);
+        CHECK(cm.GetLastClearedNodeIndex() == 2);
+        CHECK(cm.GetCampaignCompletionRatio() == doctest::Approx(9.0f / 27.0f));
+
+        // Persistence across reload preserves lastCleared
+        PlayerPrefs::Load();
+        cm.LoadFromPrefs();
+        CHECK(cm.GetLastClearedNodeIndex() == 2);
+        CHECK(cm.IsChapterPerfect(0));
+
+        // Reset restores Plasma lock & story progress
+        pm.ResetToDefaults();
+        cm.ResetToDefaults();
+        CHECK_FALSE(pm.IsUltimateUnlocked(UltimateAbilityType::PlasmaOrb));
+        CHECK(cm.GetLastClearedNodeIndex() == -1);
+    }
+
+    TEST_CASE("Boss State Machine: Space Dreadnought Plasma Boss 3-phase flow, attacks, events & capped power-up damage")
+    {
+        BossStateMachine fsm;
+        BossCombatContext ctx{};
+        ctx.CombatActive = true;
+        BossArchetypeFactory::BuildBoss(fsm, BossArchetype::PlasmaCore, Vector2f{0.0f, -235.0f}, 420.0f, ctx);
+
+        CHECK(fsm.GetRuntime().UsesSpaceDreadnoughtMode);
+        CHECK(fsm.GetRuntime().MusicPath == "Resources/audio/music/plasma_ultimate.wav");
+
+        // 1. Intro state is strictly INVINCIBLE -> both ball and power-up impacts deal 0 damage
+        CHECK(fsm.GetCurrentStateId() == BossBehaviorState::Intro);
+        CHECK(fsm.IsInvincible());
+        const auto invHit = fsm.ApplyBallImpact(1u, true, 22.0f, ctx);
+        CHECK(invHit.WasInvincible);
+        CHECK_FALSE(invHit.Accepted);
+        const auto invPowerHit = fsm.ApplyPowerUpDamage(101u, 9999.0f, Vector2f{0.0f, -235.0f}, ctx);
+        CHECK(invPowerHit.WasInvincible);
+        CHECK_FALSE(invPowerHit.Accepted);
+        CHECK(fsm.GetRuntime().CurrentHealth == doctest::Approx(420.0f));
+
+        // 2. Phase 1 — Discovery: Normal Plasma Shots + Dive Charge + Gravity + TRUE Workshop Plasma Ball Ultimate
+        bool sawIdle = false;
+        bool sawTelegraph = false;
+        bool sawNormalAttack = false;
+        bool sawPlasmaUltimate = false;
+        bool sawUltimateFlash = false;
+        bool sawProjectiles = false;
+        bool sawWorkshopPlasmaOrbs = false;
+        bool sawVulnerable = false;
+        bool sawChargeIntoPaddleCorridor = false;
+        for (int i = 0; i < 540; ++i)
+        {
+            BossCombatContext stepCtx{};
+            stepCtx.Dt = 0.05f;
+            stepCtx.CombatActive = true;
+            stepCtx.PaddlePosition = Vector2f{55.0f, 300.0f};
+            fsm.Update(stepCtx);
+            const auto sid = fsm.GetCurrentStateId();
+            if (sid == BossBehaviorState::Idle) sawIdle = true;
+            if (sid == BossBehaviorState::Telegraph) sawTelegraph = true;
+            if (sid == BossBehaviorState::Attack) sawNormalAttack = true;
+            if (sid == BossBehaviorState::PlasmaAttack) sawPlasmaUltimate = true;
+            if (stepCtx.TriggerPlasmaUltimateFlash) sawUltimateFlash = true;
+            if (!stepCtx.ProjectilesToSpawn.empty()) sawProjectiles = true;
+            if (!stepCtx.UltimatePlasmaOrbsToSpawn.empty())
+            {
+                sawWorkshopPlasmaOrbs = true;
+                CHECK(stepCtx.UltimatePlasmaOrbsToSpawn.size() == 3);
+                CHECK(stepCtx.UltimatePlasmaOrbsToSpawn[0].Generation == 2);
+                CHECK(stepCtx.UltimatePlasmaOrbsToSpawn[0].ChildCount == 2);
+                CHECK(stepCtx.UltimatePlasmaOrbsToSpawn[0].Scale == doctest::Approx(1.5f));
+                CHECK(stepCtx.UltimatePlasmaOrbsToSpawn[0].Velocity.Y > 0.0f); // Aimed toward paddle!
+            }
+            if (stepCtx.CheckShipChargePaddleHit && fsm.GetRuntime().CurrentPosition.Y >= 275.0f)
+            {
+                sawChargeIntoPaddleCorridor = true;
+            }
+            if (fsm.IsVulnerableWindow() && sawPlasmaUltimate && sawChargeIntoPaddleCorridor)
+            {
+                sawVulnerable = true;
+                break;
+            }
+        }
+        CHECK(sawIdle);
+        CHECK(sawTelegraph);
+        CHECK(sawNormalAttack);
+        CHECK(sawPlasmaUltimate);
+        CHECK(sawUltimateFlash);
+        CHECK(sawProjectiles);
+        CHECK(sawWorkshopPlasmaOrbs);
+        CHECK(sawChargeIntoPaddleCorridor);
+        CHECK(sawVulnerable);
+
+        // 3. Per-ball impact deduplication prevents multi-frame pass-through instant kills!
+        BossCombatContext hitCtx{};
+        const auto firstHit = fsm.ApplyBallImpact(42u, true, 22.0f, hitCtx);
+        CHECK(firstHit.Accepted);
+        CHECK(firstHit.DamageDealt > 0.0f);
+        const float hpAfterFirst = fsm.GetRuntime().CurrentHealth;
+
+        const auto dupHit = fsm.ApplyBallImpact(42u, true, 22.0f, hitCtx);
+        CHECK(dupHit.WasDeduplicated);
+        CHECK_FALSE(dupHit.Accepted);
+        CHECK(fsm.GetRuntime().CurrentHealth == doctest::Approx(hpAfterFirst));
+
+        // 4. Power-up damage works tactically, is strictly capped, and CANNOT one-shot or skip a phase!
+        const auto nukeAttempt = fsm.ApplyPowerUpDamage(500u, 9999.0f, Vector2f{0.0f, -235.0f}, hitCtx);
+        CHECK(nukeAttempt.Accepted);
+        CHECK(nukeAttempt.WasPowerUp);
+        CHECK(nukeAttempt.DamageDealt <= BossStateMachine::kMaxSinglePowerUpDamage + 0.01f);
+        CHECK(fsm.GetRuntime().Phase == BossPhase::Phase1);
+        CHECK(fsm.GetRuntime().CurrentHealth > 300.0f);
+
+        // 5. Drive Phase 1 -> Phase 2 (<= 66% HP) -> PhaseTransition (Invincible)
+        for (int hit = 0; hit < 14 && fsm.GetRuntime().Phase == BossPhase::Phase1; ++hit)
+        {
+            BossCombatContext stepCtx{};
+            stepCtx.Dt = 0.30f;
+            stepCtx.CombatActive = true;
+            fsm.Update(stepCtx);
+            fsm.ApplyBallImpact(100u + static_cast<uint32_t>(hit), true, 26.0f, stepCtx);
+        }
+        CHECK(fsm.GetRuntime().Phase == BossPhase::Phase2);
+        CHECK(fsm.GetCurrentStateId() == BossBehaviorState::PhaseTransition);
+        CHECK(fsm.IsInvincible());
+
+        // 6. Phase 2 — Pressure: Verify ALL signature Space Boss states & boss-triggered events!
+        bool sawGravityField = false;
+        bool sawGravityExpel = false;
+        bool sawGravityShift = false;
+        bool sawPaddleCharge = false;
+        bool sawDiveNearPaddle = false;
+        bool sawMeteorShower = false;
+        bool sawBossMeteorsSpawned = false;
+        for (int i = 0; i < 650; ++i)
+        {
+            BossCombatContext stepCtx{};
+            stepCtx.Dt = 0.05f;
+            stepCtx.CombatActive = true;
+            stepCtx.PaddlePosition = Vector2f{-80.0f, 300.0f};
+            fsm.Update(stepCtx);
+
+            const auto sid = fsm.GetCurrentStateId();
+            if (sid == BossBehaviorState::GravityField) sawGravityField = true;
+            if (stepCtx.TriggerGravityExpel) sawGravityExpel = true;
+            if (sid == BossBehaviorState::GravityShift || fsm.GetRuntime().IsGravityShiftActive()) sawGravityShift = true;
+            if (sid == BossBehaviorState::PaddleCharge) sawPaddleCharge = true;
+            if (stepCtx.CheckShipChargePaddleHit && fsm.GetRuntime().CurrentPosition.Y > 180.0f) sawDiveNearPaddle = true;
+            if (sid == BossBehaviorState::MeteorShower) sawMeteorShower = true;
+            if (!stepCtx.MeteorsToSpawn.empty()) sawBossMeteorsSpawned = true;
+        }
+        CHECK(sawGravityField);
+        CHECK(sawGravityExpel);
+        CHECK(sawGravityShift);
+        CHECK(sawPaddleCharge);
+        CHECK(sawDiveNearPaddle);
+        CHECK(sawMeteorShower);
+        CHECK(sawBossMeteorsSpawned);
+
+        // 7. Drive Phase 2 -> Phase 3 (<= 33% HP) -> PhaseTransition -> Phase 3 Overload -> Defeated!
+        for (int hit = 0; hit < 16 && fsm.GetRuntime().Phase == BossPhase::Phase2; ++hit)
+        {
+            BossCombatContext stepCtx{};
+            stepCtx.Dt = 0.30f;
+            stepCtx.CombatActive = true;
+            fsm.Update(stepCtx);
+            if (!fsm.IsInvincible())
+            {
+                fsm.ApplyBallImpact(200u + static_cast<uint32_t>(hit), true, 26.0f, stepCtx);
+            }
+        }
+        CHECK(fsm.GetRuntime().Phase == BossPhase::Phase3);
+        CHECK(fsm.GetCurrentStateId() == BossBehaviorState::PhaseTransition);
+
+        // Finish PhaseTransition then deplete remaining Phase 3 HP cleanly to trigger Defeated destruction
+        for (int step = 0; step < 80 && !fsm.GetRuntime().IsDefeated(); ++step)
+        {
+            BossCombatContext stepCtx{};
+            stepCtx.Dt = 0.25f;
+            stepCtx.CombatActive = true;
+            fsm.Update(stepCtx);
+            if (!fsm.IsInvincible())
+            {
+                fsm.ApplyBallImpact(300u + static_cast<uint32_t>(step), true, 28.0f, stepCtx);
+            }
+        }
+        CHECK(fsm.GetCurrentStateId() == BossBehaviorState::Defeated);
+
+        for (int i = 0; i < 100 && !fsm.GetRuntime().DefeatCinematicComplete; ++i)
+        {
+            BossCombatContext stepCtx{};
+            stepCtx.Dt = 0.05f;
+            stepCtx.CombatActive = true;
+            fsm.Update(stepCtx);
+        }
+        CHECK(fsm.GetRuntime().DefeatCinematicComplete);
+        CHECK(fsm.GetRuntime().IsDefeated());
+    }
+
+    TEST_CASE("Plasma Boss Arena: Real gravity physics, space bumpers, meteors, ball cap & power-up spawner")
+    {
+        PlasmaBossArena arena;
+        PlasmaArenaConfig cfg{};
+        arena.Initialize(cfg, 4242u);
+        CHECK(arena.GetMaxSimultaneousBalls() == 0); // Unlimited by default (no boss ball cap)
+        CHECK(arena.GetBumpers().size() >= 6);
+        CHECK(arena.GetRelayGates().size() >= 2);
+
+        // 0. Dynamic Arena Formations & Space-Flight Parallax Travel
+        {
+            BossRuntime rt{};
+            const Vector2f initialBumperPos = arena.GetBumpers()[0].Position;
+            arena.TriggerFormationShift(1);
+            CHECK(arena.GetCurrentFormationIndex() == 1);
+            for (int i = 0; i < 40; ++i)
+            {
+                arena.UpdateVisuals(0.05f, rt);
+            }
+            CHECK(arena.GetParallaxTravelDistance() > 150.0f);
+            CHECK((arena.GetBumpers()[0].Position - initialBumperPos).Length() > 40.0f);
+            arena.TriggerFormationShift(0);
+            for (int i = 0; i < 40; ++i) arena.UpdateVisuals(0.05f, rt);
+        }
+
+        // 1. Interactive Space Bumper reflection + impulse + SFX + bonus score
+        {
+            const auto& bumper = arena.GetBumpers()[0];
+            std::vector<BallPhysicsProxy> balls = {
+                BallPhysicsProxy{1u, bumper.Position + Vector2f{0.0f, bumper.Radius + 10.0f}, Vector2f{0.0f, -480.0f}, 16.0f, false}
+            };
+            PlasmaArenaStepResult res{};
+            arena.ResolveBallBumperCollisions(balls, res);
+            CHECK(balls[0].Modified);
+            CHECK(balls[0].Velocity.Y > 0.0f); // Reflected cleanly away from bumper
+            CHECK(res.PlayBumperHitSfx);
+            CHECK(res.BonusScore > 0);
+        }
+
+        // 2. Attack 2 Gravitational Field: Pulls ball inward during attract, then violently expels outward!
+        {
+            BossRuntime rt{};
+            rt.CurrentPosition = Vector2f{0.0f, -235.0f};
+            rt.GravityFieldActive = true;
+            rt.GravityFieldExpelling = false;
+            rt.GravityFieldRadius = 420.0f;
+            rt.GravityFieldStrength = 560.0f;
+
+            std::vector<BallPhysicsProxy> balls = {
+                BallPhysicsProxy{2u, Vector2f{140.0f, -40.0f}, Vector2f{120.0f, 480.0f}, 16.0f, false}
+            };
+            const float initialVy = balls[0].Velocity.Y;
+            arena.ApplyBossGravityToBalls(0.15f, rt, false, 760.0f, balls);
+            CHECK(balls[0].Modified);
+            CHECK(balls[0].Velocity.Y < initialVy); // Visibly pulled upward toward boss!
+
+            // Violent expulsion blasts ball away from boss at high speed
+            rt.GravityFieldExpelling = true;
+            arena.ApplyBossGravityToBalls(0.016f, rt, true, 760.0f, balls);
+            CHECK(balls[0].Velocity.Y > 250.0f);
+            CHECK(balls[0].Velocity.Length() >= 600.0f);
+        }
+
+        // 3. Environmental Event Gravity Shift: Real velocity alteration for Up & Down gravity modes
+        {
+            BossRuntime rt{};
+            rt.ActiveGravityDir = BossGravityDirection::Up;
+            rt.ActiveGravityForce = BossRuntime::GravityForceForDirection(BossGravityDirection::Up, BossPhase::Phase2);
+            rt.GravityShiftTimer = 5.0f;
+
+            std::vector<BallPhysicsProxy> balls = {
+                BallPhysicsProxy{3u, Vector2f{0.0f, 0.0f}, Vector2f{180.0f, 420.0f}, 16.0f, false}
+            };
+            arena.ApplyBossGravityToBalls(0.20f, rt, false, 700.0f, balls);
+            CHECK(balls[0].Modified);
+            CHECK(balls[0].Velocity.Y < 400.0f); // Upward gravity accelerated ball upward!
+
+            rt.ActiveGravityDir = BossGravityDirection::Down;
+            rt.ActiveGravityForce = BossRuntime::GravityForceForDirection(BossGravityDirection::Down, BossPhase::Phase2);
+            const float vyBeforeDown = balls[0].Velocity.Y;
+            arena.ApplyBossGravityToBalls(0.20f, rt, false, 700.0f, balls);
+            CHECK(balls[0].Velocity.Y > vyBeforeDown); // Downward gravity accelerated ball downward!
+        }
+
+        // 4. Boss-Controlled Meteors: deflect/shatter on ball impact AND damage paddle if unblocked
+        {
+            arena.SpawnMeteors({
+                BossMeteorSpawn{Vector2f{0.0f, 0.0f}, Vector2f{0.0f, 240.0f}, 24.0f, 22.0f},
+                BossMeteorSpawn{Vector2f{200.0f, 290.0f}, Vector2f{0.0f, 240.0f}, 24.0f, 22.0f}
+            });
+            CHECK(arena.GetActiveMeteorCount() == 2);
+
+            std::vector<BallPhysicsProxy> balls = {
+                BallPhysicsProxy{4u, Vector2f{0.0f, 26.0f}, Vector2f{0.0f, -500.0f}, 16.0f, false}
+            };
+            PlasmaArenaStepResult res{};
+            arena.UpdateMeteorsAndCollisions(0.016f, balls, Vector2f{200.0f, 300.0f}, Vector2f{60.0f, 12.0f}, true,
+                                             1, 0.8f, BossPhase::Phase2, res);
+            CHECK(res.ShatteredMeteors == 1);
+            CHECK(balls[0].Modified);
+            CHECK(res.PaddleHitByMeteor);
+            CHECK(res.MeteorPaddleDamage >= 22.0f);
+            CHECK(arena.GetActiveMeteorCount() == 0);
+        }
+
+        // 5. Generous Strategic Power-Up Spawner works freely without boss ball cap
+        {
+            int spawnedCount = 0;
+            for (int step = 0; step < 300; ++step)
+            {
+                PlasmaArenaStepResult res{};
+                arena.UpdatePowerUpSpawner(0.25f, BossPhase::Phase2, 5, 0.8f, res);
+                if (res.HasPowerUpSpawn)
+                {
+                    spawnedCount++;
+                    CHECK(res.PlayPowerUpSpawnSfx);
+                }
+            }
+            CHECK(spawnedCount >= 8);
+        }
+    }
+
+    TEST_CASE("Story UI/UX: Recap staggered rewards emit per-reward visual & audio events")
+    {
+        StoryResultsSnapshot snap{};
+        snap.NodeIndex = 2;
+        snap.NodeCode = "1-B";
+        snap.NodeName = "PLASMA BOSS";
+        snap.RunScore = 9500;
+        snap.PreviousBestScore = 6000;
+        snap.IsNewBestScore = true;
+        snap.PreviousStars = 1;
+        snap.StarEval = StoryCampaignManager::EvaluateStars(3, 0.90f);
+        snap.Rewards = {
+            StoryRewardItem{"+500 CREDITS", Color{255, 220, 96, 255}, false},
+            StoryRewardItem{"WORKSHOP UNLOCK: PLASMA LVL 1", Color{72, 232, 255, 255}, true}
+        };
+
+        StoryResultsState state;
+        state.Begin(snap);
+        CHECK(state.GetSnapshot().ScoreImprovement == 3500);
+        CHECK(state.GetSnapshot().IsNewStarRecord);
+
+        int rewardsRevealed = 0;
+        bool sawSpecialReward = false;
+        bool sawNewRecordSfx = false;
+        for (int i = 0; i < 120; ++i)
+        {
+            const auto ev = state.Update(0.05f);
+            if (ev.PlayNewRecordSfx) sawNewRecordSfx = true;
+            if (ev.RewardRevealedIndex >= 0)
+            {
+                rewardsRevealed++;
+                if (ev.RewardIsSpecial) sawSpecialReward = true;
+            }
+        }
+        CHECK(sawNewRecordSfx);
+        CHECK(rewardsRevealed == 2);
+        CHECK(sawSpecialReward);
+        CHECK(state.ShouldShowNewStarRecordBadge());
+        CHECK(state.IsRevealComplete());
+        CHECK_FALSE(state.IsContinueRequested());
     }
 }

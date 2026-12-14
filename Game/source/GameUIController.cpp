@@ -158,7 +158,7 @@ void GameUIController::ShowState(GameUIState state)
 
     if (m_levelClearCanvas != NULL_ENTITY && m_registry.HasComponent<CanvasComponent>(m_levelClearCanvas))
     {
-        bool isLevelClear = (state == GameUIState::LevelTransition);
+        bool isLevelClear = !m_disableLevelClearUI && (state == GameUIState::LevelTransition);
         m_registry.GetComponent<CanvasComponent>(m_levelClearCanvas).IsEnabled = isLevelClear;
         if (isLevelClear)
         {
@@ -381,7 +381,7 @@ void GameUIController::OnUpdate(float dt)
         }
     }
 
-    if (m_currentState == GameUIState::LevelTransition)
+    if (m_currentState == GameUIState::LevelTransition && !m_disableLevelClearUI)
     {
         if (m_levelClearTimerText != NULL_ENTITY && m_registry.HasComponent<TextComponent>(m_levelClearTimerText))
         {

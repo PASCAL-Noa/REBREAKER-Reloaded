@@ -321,6 +321,17 @@ void ProfileManager::LoadProfile()
                 }
             }
         }
+        if (data.contains("ultimateUnlocks") && data["ultimateUnlocks"].is_array())
+        {
+            const auto& arr = data["ultimateUnlocks"];
+            for (size_t i = 0; i < arr.size() && i < static_cast<size_t>(UltimateAbilityType::Count); ++i)
+            {
+                if (arr[i].is_boolean())
+                {
+                    PlayerPrefs::SetBool("Profile_UltimateUnlocked_" + std::to_string(i), arr[i].get<bool>());
+                }
+            }
+        }
         if (data.contains("endlessStats") && data["endlessStats"].is_object())
         {
             const auto& es = data["endlessStats"];
@@ -426,11 +437,15 @@ void ProfileManager::SaveProfile() const
     data["equippedUltimate"] = static_cast<int>(GetEquippedUltimate());
 
     json ultLevels = json::array();
+    json ultUnlocks = json::array();
     for (int i = 0; i < static_cast<int>(UltimateAbilityType::Count); ++i)
     {
-        ultLevels.push_back(GetUltimateLevel(static_cast<UltimateAbilityType>(i)));
+        auto uType = static_cast<UltimateAbilityType>(i);
+        ultLevels.push_back(GetUltimateLevel(uType));
+        ultUnlocks.push_back(IsUltimateUnlocked(uType));
     }
     data["ultimateLevels"] = ultLevels;
+    data["ultimateUnlocks"] = ultUnlocks;
 
     data["endlessStats"] = {
         {"highScore",  GetEndlessHighScore()},
@@ -574,6 +589,29 @@ void ProfileManager::SetEquippedUltimate(UltimateAbilityType type)
         val = 0;
     }
     PlayerPrefs::SetInt("Profile_EquippedUltimate", val);
+    PlayerPrefs::Save();
+    SaveProfile();
+}
+
+bool ProfileManager::IsUltimateUnlocked(UltimateAbilityType type) const
+{
+    const int idx = static_cast<int>(type);
+    const std::string key = "Profile_UltimateUnlocked_" + std::to_string(idx);
+    // Plasma Orb Level 1 is unlocked permanently by defeating the Chapter 1 Plasma Boss (1-B)
+    const bool defaultUnlocked = (type != UltimateAbilityType::PlasmaOrb);
+    return PlayerPrefs::GetBool(key, defaultUnlocked);
+}
+
+void ProfileManager::UnlockUltimate(UltimateAbilityType type)
+{
+    const int idx = static_cast<int>(type);
+    const std::string key = "Profile_UltimateUnlocked_" + std::to_string(idx);
+    const std::string lvlKey = "Profile_UltimateLevel_" + std::to_string(idx);
+    PlayerPrefs::SetBool(key, true);
+    if (PlayerPrefs::GetInt(lvlKey, 0) < 1)
+    {
+        PlayerPrefs::SetInt(lvlKey, 1);
+    }
     PlayerPrefs::Save();
     SaveProfile();
 }
@@ -1198,6 +1236,8 @@ void ProfileManager::ResetToDefaults()
     for (int i = 0; i < static_cast<int>(UltimateAbilityType::Count); ++i)
     {
         PlayerPrefs::SetInt("Profile_UltimateLevel_" + std::to_string(i), 1);
+        const bool defaultUnlocked = (static_cast<UltimateAbilityType>(i) != UltimateAbilityType::PlasmaOrb);
+        PlayerPrefs::SetBool("Profile_UltimateUnlocked_" + std::to_string(i), defaultUnlocked);
     }
 
     PlayerPrefs::SetString(GetSlotPrefsKey(CosmeticSlot::PrimaryColor),   GetDefaultCosmeticId(CosmeticSlot::PrimaryColor));

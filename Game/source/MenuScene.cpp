@@ -2,6 +2,7 @@
 #include "Scenes/IntroScene.h"
 #include "Scenes/GameScene.h"
 #include "Scenes/StoryScene.h"
+#include "Scenes/StoryMapScene.h"
 #include "Scenes/EndlessScene.h"
 #include "Scenes/CustomGameScene.h"
 #include "Scenes/PreviewScene.h"
@@ -2293,7 +2294,7 @@ void MenuScene::LaunchChannel(int channelIndex, GameContext& context)
     switch (ch.Type)
     {
     case ChannelType::Campaign:
-        context.Scenes.LoadSceneWithTransition<StoryScene>(SceneTransitionType::StaticSnow, 0.65f);
+        context.Scenes.LoadSceneWithTransition<StoryMapScene>(SceneTransitionType::StaticSnow, 0.65f);
         break;
     case ChannelType::LevelSelect:
         context.Scenes.LoadSceneWithTransition<LevelSelectScene>(SceneTransitionType::StaticSnow, 0.65f);
@@ -4937,6 +4938,11 @@ void MenuScene::CreateWorkshopModal(const GameContext& /*context*/)
             .Text = "UPGRADE",
             .OnClick = [this, cardIdx, ultType]() {
                 if (m_showDescriptionModal) return;
+                if (!ProfileManager::Get().IsUltimateUnlocked(ultType))
+                {
+                    if (m_bounceSfxId != 0 && mp_context) mp_context->Audio.PlaySfx(m_bounceSfxId, 14.0f, 0.55f);
+                    return;
+                }
                 if (ProfileManager::Get().CanUpgradeUltimate(ultType))
                 {
                     ProfileManager::Get().UpgradeUltimate(ultType);
@@ -4968,6 +4974,11 @@ void MenuScene::CreateWorkshopModal(const GameContext& /*context*/)
             .Text = "EQUIP ULTIMATE",
             .OnClick = [this, ultType]() {
                 if (m_showDescriptionModal) return;
+                if (!ProfileManager::Get().IsUltimateUnlocked(ultType))
+                {
+                    if (m_bounceSfxId != 0 && mp_context) mp_context->Audio.PlaySfx(m_bounceSfxId, 14.0f, 0.55f);
+                    return;
+                }
                 ProfileManager::Get().SetEquippedUltimate(ultType);
                 m_lastInspectedUltimate = ultType;
                 m_lastEquippedUltimate = ultType;
@@ -5456,27 +5467,42 @@ void MenuScene::RefreshWorkshopUI()
             }
         }
 
+        const bool isUltUnlocked = ProfileManager::Get().IsUltimateUnlocked(card.Type);
+
         // CurTierText
         if (m_registry.HasComponent<TextComponent>(card.CurTierText))
         {
-            m_registry.GetComponent<TextComponent>(card.CurTierText).Text =
-                "CURRENT LEVEL (" + std::to_string(curLvl) + "): " + ProfileManager::GetUltimateTierInfo(card.Type, curLvl);
+            auto& curT = m_registry.GetComponent<TextComponent>(card.CurTierText);
+            if (!isUltUnlocked)
+            {
+                curT.Text = "LOCKED: Defeat the Plasma Boss (1-B) in Story Mode to unlock Level 1";
+            }
+            else
+            {
+                curT.Text = "CURRENT LEVEL (" + std::to_string(curLvl) + "): " + ProfileManager::GetUltimateTierInfo(card.Type, curLvl);
+            }
         }
 
         // NextTierText
         if (m_registry.HasComponent<TextComponent>(card.NextTierText))
         {
-            std::string status = (card.InspectedLevel == curLvl) ? " [CURRENT]" : ((card.InspectedLevel < curLvl) ? " [UNLOCKED]" : " [LOCKED]");
+            std::string status = !isUltUnlocked ? " [LOCKED]"
+                : ((card.InspectedLevel == curLvl) ? " [CURRENT]" : ((card.InspectedLevel < curLvl) ? " [UNLOCKED]" : " [LOCKED]"));
             auto& nextT = m_registry.GetComponent<TextComponent>(card.NextTierText);
             nextT.Text = "VIEWING LEVEL (" + std::to_string(card.InspectedLevel) + status + "): " + ProfileManager::GetUltimateTierInfo(card.Type, card.InspectedLevel);
-            nextT.Tint = (card.InspectedLevel <= curLvl) ? Colors::Gold : Color{255, 175, 100, 255};
+            nextT.Tint = (isUltUnlocked && card.InspectedLevel <= curLvl) ? Colors::Gold : Color{255, 175, 100, 255};
         }
 
         // CostText
         if (m_registry.HasComponent<TextComponent>(card.CostText))
         {
             auto& costT = m_registry.GetComponent<TextComponent>(card.CostText);
-            if (curLvl >= maxLvl)
+            if (!isUltUnlocked)
+            {
+                costT.Text = "STORY REWARD: DEFEAT PLASMA BOSS (STAGE 1-B)";
+                costT.Tint = Color{255, 145, 105, 255};
+            }
+            else if (curLvl >= maxLvl)
             {
                 costT.Text = "ALL TIERS UNLOCKED (MAX LEVEL)";
                 costT.Tint = Colors::Gold;
@@ -5495,7 +5521,14 @@ void MenuScene::RefreshWorkshopUI()
             auto& btnText = m_registry.GetComponent<TextComponent>(card.UpgradeBtn);
             auto& btnComp = m_registry.GetComponent<ButtonComponent>(card.UpgradeBtn);
 
-            if (curLvl >= maxLvl)
+            if (!isUltUnlocked)
+            {
+                btnText.Text = "LOCKED (DEFEAT PLASMA BOSS)";
+                btnText.Tint = Color{180, 188, 210, 230};
+                btnComp.DefaultColor = Color{42, 46, 62, 255};
+                btnComp.HoverColor = Color{52, 56, 74, 255};
+            }
+            else if (curLvl >= maxLvl)
             {
                 btnText.Text = "[ MAXIMUM LEVEL REACHED ]";
                 btnText.Tint = Colors::Gold;
@@ -5527,7 +5560,14 @@ void MenuScene::RefreshWorkshopUI()
         {
             auto& textComp = m_registry.GetComponent<TextComponent>(card.EquipBtn);
             auto& btnComp = m_registry.GetComponent<ButtonComponent>(card.EquipBtn);
-            if (card.Type == equipped)
+            if (!isUltUnlocked)
+            {
+                textComp.Text = "LOCKED";
+                textComp.Tint = Color{150, 160, 185, 220};
+                btnComp.DefaultColor = Color{35, 40, 54, 255};
+                btnComp.HoverColor = Color{44, 50, 66, 255};
+            }
+            else if (card.Type == equipped)
             {
                 textComp.Text = "[ EQUIPPED & ACTIVE ]";
                 textComp.Tint = Colors::Gold;

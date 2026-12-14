@@ -75,6 +75,9 @@ public:
     [[nodiscard]] bool    CanUnpause() const;
     [[nodiscard]] bool    IsPaused() const;
     virtual void          RenderSceneSpecificHUD(GameContext& context) { (void)context; }
+    virtual bool          RenderCustomArenaBackground(GameContext& context, const Color& bgColor, const Vector2f& camPos, const Vector2f& paddlePos) { (void)context; (void)bgColor; (void)camPos; (void)paddlePos; return false; }
+    [[nodiscard]] virtual int GetMaxSimultaneousBalls() const { return 0; }
+    [[nodiscard]] virtual bool IsBottomBallLossProtected() const { return false; }
     virtual void          FullReset();
 
     // Level Management & Progression
@@ -88,7 +91,8 @@ public:
     virtual void StartLevelTransition();
     virtual void UpdateLevelTransition();
     virtual void CompleteLevelTransition();
-    [[nodiscard]] bool                IsLevelTransitionComplete() const;
+    [[nodiscard]] virtual bool        IsLevelTransitionComplete() const;
+    [[nodiscard]] virtual bool        UsesLevelTransitionOnFinalStage() const { return false; }
     [[nodiscard]] float               GetTransitionTimer() const { return m_levelTransitionTimer; }
     void    SetTransitionTimer(float timer) { m_levelTransitionTimer = timer; }
 
@@ -226,6 +230,9 @@ protected:
     virtual void OnPaddleShattered(GameContext& context) { (void)context; }
     virtual void OnPaddleRespawned(GameContext& context) { (void)context; }
     virtual void OnLifeLost(GameContext& context) { (void)context; }
+    virtual void OnFireBallExploded(const Vector2f& center, float radius) { (void)center; (void)radius; }
+    virtual void OnStormStrikePath(const std::vector<Vector2f>& nodes, float strikeRadius, int damage) { (void)nodes; (void)strikeRadius; (void)damage; }
+    virtual void OnPowerUpCollected(PowerUpType type) { (void)type; }
     [[nodiscard]] bool IsBallDying() const noexcept { return m_ballState == BallState::Dying; }
     [[nodiscard]] bool IsBallAttached() const noexcept { return m_ballState == BallState::Attached; }
 

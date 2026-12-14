@@ -14,6 +14,11 @@ add_executable(RebreakerTests
     "${CMAKE_SOURCE_DIR}/Game/source/IntroSequenceState.cpp"
     "${CMAKE_SOURCE_DIR}/Game/source/SaveIndicatorOverlay.cpp"
     "${CMAKE_SOURCE_DIR}/Game/source/ScoreManager.cpp"
+    "${CMAKE_SOURCE_DIR}/Game/source/StoryCampaignManager.cpp"
+    "${CMAKE_SOURCE_DIR}/Game/source/StoryResultsState.cpp"
+    "${CMAKE_SOURCE_DIR}/Game/source/Story/Boss/BossStateMachine.cpp"
+    "${CMAKE_SOURCE_DIR}/Game/source/Story/Boss/BossArchetypes.cpp"
+    "${CMAKE_SOURCE_DIR}/Game/source/Story/Boss/PlasmaBossArena.cpp"
 )
 
 target_include_directories(RebreakerTests PRIVATE "${CMAKE_SOURCE_DIR}/Game/include")

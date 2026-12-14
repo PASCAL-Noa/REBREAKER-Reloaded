@@ -67,6 +67,7 @@ public:
     [[nodiscard]] bool HasQuitOverride() const noexcept { return static_cast<bool>(m_onQuitOverride); }
     void TriggerQuitOverride() { if (m_onQuitOverride) m_onQuitOverride(); }
     void SetDisableGameOverUI(bool disable) noexcept { m_disableGameOverUI = disable; }
+    void SetDisableLevelClearUI(bool disable) noexcept { m_disableLevelClearUI = disable; }
 
     // Text feedback
     void SpawnComboText(const Vector2f& worldPos, int comboMultiplier, const Camera2D& camera);
@@ -212,4 +213,5 @@ private:
     ScopedSubscription m_livesSub;
     std::function<void()> m_onQuitOverride;
     bool m_disableGameOverUI = false;
+    bool m_disableLevelClearUI = false;
 };
