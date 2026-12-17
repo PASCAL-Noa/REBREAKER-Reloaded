@@ -86,6 +86,8 @@ struct StoryNode
     int           UnlockedUltimateIndex = -1; // >= 0 unlocks UltimateAbilityType Lv.1 in Workshop
     Vector2f      MapNormalizedPos{0.5f, 0.5f};
     std::string   MusicPath;
+    int           TotalWaves = 1;      // Multi-phase wave count (1..3)
+    int           SubBiome = 0;        // Zone 1 progression: 0=Neon City, 1=Orbital Ascent, 2=Deep Space, 3=Boss
 };
 
 struct StoryStarCondition
@@ -387,66 +389,117 @@ public:
         static const std::vector<StoryNode> nodes = []() {
             const auto& themes = GetChapterThemes();
             std::vector<StoryNode> list;
-            list.reserve(9);
+            list.reserve(16);
 
-            // Chapter 1: Sector Zero
+            const std::string z1OrbitalMusic = "Resources/audio/music/z1_ascent_orbital.wav";
+            const std::string z1SpaceMusic = "Resources/audio/music/z1_deep_space_approach.wav";
+
+            // =========================================================================
+            // Chapter 1: Sector Zero — 10 Progressive Stages (Neon City -> Orbital Ascent -> Deep Space -> Plasma Boss)
+            // =========================================================================
+            // Act I: Neon Perimeter (1-1 to 1-3)
             list.push_back(StoryNode{
                 0, 0, 1, "ch1_s1", "1-1", "PERIMETER GATE",
-                "Breach the outer cyber lattice and neutralize the first automated sentry.",
-                false, BossArchetype::PlasmaCore, 0.0f, 250, "", "", -1,
-                Vector2f{0.10f, 0.56f}, themes[0].StageMusicPath
+                "Breach the outer neon lattice and neutralize the first automated sentry.",
+                false, BossArchetype::PlasmaCore, 0.0f, 200, "", "", -1,
+                Vector2f{0.07f, 0.78f}, themes[0].StageMusicPath, 1, 0
             });
             list.push_back(StoryNode{
                 1, 0, 2, "ch1_s2", "1-2", "FIREWALL CORRIDOR",
-                "Shatter twin armored pylons under crossfire from dual perimeter turrets.",
-                false, BossArchetype::PlasmaCore, 0.0f, 350, "", "", -1,
-                Vector2f{0.20f, 0.34f}, themes[0].StageMusicPath
+                "Two-phase breach: shatter twin armored pylons, then intercept patrol drone bricks.",
+                false, BossArchetype::PlasmaCore, 0.0f, 250, "", "", -1,
+                Vector2f{0.19f, 0.78f}, themes[0].StageMusicPath, 2, 0
             });
             list.push_back(StoryNode{
-                2, 0, 3, "ch1_boss", "1-B", "PLASMA BOSS",
+                2, 0, 3, "ch1_s3", "1-3", "RELAY OUTPOST",
+                "Bank shots off orbital bumpers and detonate unstable plasma cells across 2 waves.",
+                false, BossArchetype::PlasmaCore, 0.0f, 300, "", "", -1,
+                Vector2f{0.31f, 0.78f}, themes[0].StageMusicPath, 2, 0
+            });
+            // Act II: Orbital Ascent (1-4 to 1-6)
+            list.push_back(StoryNode{
+                3, 0, 4, "ch1_s4", "1-4", "SKYLINE ELEVATOR",
+                "Ascend into the upper atmosphere through a squadron of patrolling drone bricks.",
+                false, BossArchetype::PlasmaCore, 0.0f, 325, "", "", -1,
+                Vector2f{0.43f, 0.78f}, z1OrbitalMusic, 2, 1
+            });
+            list.push_back(StoryNode{
+                4, 0, 5, "ch1_s5", "1-5", "STRATO-TURRET ARRAY",
+                "Navigate heavy plasma turret crossfire and chain-detonate orbital plasma cells.",
+                false, BossArchetype::PlasmaCore, 0.0f, 360, "", "", -1,
+                Vector2f{0.43f, 0.52f}, z1OrbitalMusic, 2, 1
+            });
+            list.push_back(StoryNode{
+                5, 0, 6, "ch1_s6", "1-6", "ORBITAL RING GATE",
+                "Three-phase assault on the orbital megastructure: Shield Wall, Drone Wing, and Plasma Core.",
+                false, BossArchetype::PlasmaCore, 0.0f, 400, "", "", -1,
+                Vector2f{0.25f, 0.52f}, z1OrbitalMusic, 3, 1
+            });
+            // Act III: Deep Space Approach (1-7 to 1-9)
+            list.push_back(StoryNode{
+                6, 0, 7, "ch1_s7", "1-7", "ASTEROID DRIFT",
+                "Enter deep space: deflect off dual orbital bumpers while dodging fast patrol drones.",
+                false, BossArchetype::PlasmaCore, 0.0f, 440, "", "", -1,
+                Vector2f{0.08f, 0.52f}, z1SpaceMusic, 2, 2
+            });
+            list.push_back(StoryNode{
+                7, 0, 8, "ch1_s8", "1-8", "PLASMA CONDUIT",
+                "Three escalating waves of volatile plasma cells, fortified turrets, and shifting drones.",
+                false, BossArchetype::PlasmaCore, 0.0f, 480, "", "", -1,
+                Vector2f{0.14f, 0.27f}, z1SpaceMusic, 3, 2
+            });
+            list.push_back(StoryNode{
+                8, 0, 9, "ch1_s9", "1-9", "DREADNOUGHT VANGUARD",
+                "Final three-phase escort fleet guarding the Plasma Boss. Break every formation!",
+                false, BossArchetype::PlasmaCore, 0.0f, 520, "", "", -1,
+                Vector2f{0.30f, 0.27f}, z1SpaceMusic, 3, 2
+            });
+            // Stage 10: Chapter 1 Boss
+            list.push_back(StoryNode{
+                9, 0, 10, "ch1_boss", "1-B", "PLASMA BOSS",
                 "Hostile Plasma Dreadnought in deep space. Master bumpers, gravity fields, meteors, and exposed core windows.",
-                true, BossArchetype::PlasmaCore, 350.0f, 500, "lore_ch1", "", 0,
-                Vector2f{0.31f, 0.52f}, themes[0].BossMusicPath
+                true, BossArchetype::PlasmaCore, 350.0f, 650, "lore_ch1", "", 0,
+                Vector2f{0.45f, 0.27f}, themes[0].BossMusicPath, 1, 3
             });
 
             // Chapter 2: Magma Foundry
             list.push_back(StoryNode{
-                3, 1, 1, "ch2_s1", "2-1", "CORRUPTED CONDUIT",
+                10, 1, 1, "ch2_s1", "2-1", "CORRUPTED CONDUIT",
                 "Navigate molten hazard zones and crack the diamond foundry array.",
                 false, BossArchetype::PyroCore, 0.0f, 400, "", "", -1,
-                Vector2f{0.42f, 0.34f}, themes[1].StageMusicPath
+                Vector2f{0.60f, 0.34f}, themes[1].StageMusicPath, 1, 0
             });
             list.push_back(StoryNode{
-                4, 1, 2, "ch2_s2", "2-2", "SLAG REACTOR",
+                11, 1, 2, "ch2_s2", "2-2", "SLAG REACTOR",
                 "Trigger explosive bomb chains to collapse the fortified furnace bunker.",
                 false, BossArchetype::PyroCore, 0.0f, 500, "", "", -1,
-                Vector2f{0.52f, 0.58f}, themes[1].StageMusicPath
+                Vector2f{0.65f, 0.62f}, themes[1].StageMusicPath, 1, 0
             });
             list.push_back(StoryNode{
-                5, 1, 3, "ch2_boss", "2-B", "PYRO-CORE V2",
+                12, 1, 3, "ch2_boss", "2-B", "PYRO-CORE V2",
                 "Thermal Crusher boss. Dodge staggered magma beams and punish its cooling vents.",
                 true, BossArchetype::PyroCore, 420.0f, 750, "lore_ch2", "", -1,
-                Vector2f{0.63f, 0.38f}, themes[1].BossMusicPath
+                Vector2f{0.71f, 0.38f}, themes[1].BossMusicPath, 1, 0
             });
 
             // Chapter 3: Void Nexus
             list.push_back(StoryNode{
-                6, 2, 1, "ch3_s1", "3-1", "ABYSSAL RELAY",
+                13, 2, 1, "ch3_s1", "3-1", "ABYSSAL RELAY",
                 "Track targets through the pitch-dark nexus using your paddle spotlight.",
                 false, BossArchetype::OmegaArchitect, 0.0f, 600, "", "", -1,
-                Vector2f{0.73f, 0.58f}, themes[2].StageMusicPath
+                Vector2f{0.81f, 0.62f}, themes[2].StageMusicPath, 1, 0
             });
             list.push_back(StoryNode{
-                7, 2, 2, "ch3_s2", "3-2", "SINGULARITY SPIRE",
+                14, 2, 2, "ch3_s2", "3-2", "SINGULARITY SPIRE",
                 "Dismantle twin void bastions while weathering distortion anomalies.",
                 false, BossArchetype::OmegaArchitect, 0.0f, 750, "", "", -1,
-                Vector2f{0.82f, 0.34f}, themes[2].StageMusicPath
+                Vector2f{0.86f, 0.34f}, themes[2].StageMusicPath, 1, 0
             });
             list.push_back(StoryNode{
-                8, 2, 3, "ch3_boss", "3-B", "OMEGA-01",
+                15, 2, 3, "ch3_boss", "3-B", "OMEGA-01",
                 "Final Boss. Survive all three phases and rupture the Nexus Architect's core.",
                 true, BossArchetype::OmegaArchitect, 500.0f, 2000, "lore_ch3", "paddle_obsidian", -1,
-                Vector2f{0.91f, 0.50f}, themes[2].BossMusicPath
+                Vector2f{0.93f, 0.50f}, themes[2].BossMusicPath, 1, 0
             });
 
             return list;

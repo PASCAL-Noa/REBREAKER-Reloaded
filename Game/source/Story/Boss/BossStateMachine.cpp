@@ -114,6 +114,18 @@ void BossStateMachine::Update(BossCombatContext& ctx)
         m_runtime.CannonRecoil = std::max(0.0f, m_runtime.CannonRecoil - dt * 5.0f);
     if (m_runtime.PlasmaUltimateBeamTimer > 0.0f)
         m_runtime.PlasmaUltimateBeamTimer = std::max(0.0f, m_runtime.PlasmaUltimateBeamTimer - dt);
+    if (m_runtime.EmergencyShieldTimer > 0.0f)
+        m_runtime.EmergencyShieldTimer = std::max(0.0f, m_runtime.EmergencyShieldTimer - dt);
+    if (m_runtime.RegenFlashTimer > 0.0f)
+        m_runtime.RegenFlashTimer = std::max(0.0f, m_runtime.RegenFlashTimer - dt);
+    if (m_runtime.BurstDamageDecayTimer > 0.0f)
+    {
+        m_runtime.BurstDamageDecayTimer = std::max(0.0f, m_runtime.BurstDamageDecayTimer - dt);
+        if (m_runtime.BurstDamageDecayTimer <= 0.0f)
+        {
+            m_runtime.BurstDamageAccum = 0.0f;
+        }
+    }
 
     if (std::abs(m_runtime.FlinchOffset) > 0.05f)
         m_runtime.FlinchOffset *= std::max(0.0f, 1.0f - dt * 12.0f);
@@ -257,6 +269,26 @@ BossDamageResult BossStateMachine::ApplyResolvedDamage(float rawDamage, bool isW
         TransitionTo(BossBehaviorState::PhaseTransition, ctx);
     }
 
+    // Anti-Burst Emergency Shield: if the Plasma Boss takes rapid chained damage (e.g. Lv.5 Storm / chain burst),
+    // it automatically engages a temporary invincibility shield so it cannot be melted effortlessly!
+    if (m_runtime.UsesSpaceDreadnoughtMode && m_runtime.CurrentHealth > 0.0f && m_runtime.EmergencyShieldTimer <= 0.0f)
+    {
+        m_runtime.BurstDamageAccum += res.DamageDealt;
+        m_runtime.BurstDamageDecayTimer = 2.2f;
+        if (m_runtime.BurstDamageAccum >= 52.0f)
+        {
+            m_runtime.BurstDamageAccum = 0.0f;
+            m_runtime.EmergencyShieldTimer = 2.8f;
+            m_runtime.InvincibleFlashTimer = 0.45f;
+            m_runtime.ArenaLightColor = Color{95, 240, 255, 255};
+            m_runtime.ArenaLightFlash = 0.90f;
+            EmitAudioCue(ctx, BossAudioCueType::PhaseShift, 82.0f, 1.25f, 0.12f);
+            ctx.VisualFeedbacks.push_back(BossVisualFeedback{
+                m_runtime.CurrentPosition, Color{95, 240, 255, 255}, 290.0f, 26, true
+            });
+        }
+    }
+
     return res;
 }
 
@@ -354,6 +386,7 @@ BossBehaviorState BossStateMachine::GetCurrentStateId() const noexcept
 
 bool BossStateMachine::IsInvincible() const noexcept
 {
+    if (m_runtime.EmergencyShieldTimer > 0.0f) return true;
     return m_currentState ? m_currentState->IsInvincible(m_runtime) : true;
 }
 

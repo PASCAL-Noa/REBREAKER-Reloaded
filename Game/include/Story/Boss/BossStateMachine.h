@@ -314,13 +314,18 @@ struct BossRuntime
     float    DamageFlashTimer = 0.0f;
     float    CoreHitFlashTimer = 0.0f;
     float    InvincibleFlashTimer = 0.0f;
+    float    RegenFlashTimer = 0.0f;
+    bool     HostileBumpersActive = false;
     float    FlinchOffset = 0.0f;
     float    TelegraphRatio = 0.0f;
     Vector2f LastImpactPosition{0.0f, -235.0f};
 
-    // Shield tracking (for Pyro/Omega shield bricks)
-    bool ShieldBarrierActive = false;
-    int  ActiveShieldBricks = 0;
+    // Shield tracking (for Pyro/Omega shield bricks + Plasma Boss Anti-Burst Emergency Shield!)
+    bool  ShieldBarrierActive = false;
+    int   ActiveShieldBricks = 0;
+    float BurstDamageAccum = 0.0f;
+    float BurstDamageDecayTimer = 0.0f;
+    float EmergencyShieldTimer = 0.0f;
 
     // Survival phase (legacy optional support)
     float SurvivalTimer = 0.0f;

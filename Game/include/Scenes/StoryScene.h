@@ -118,6 +118,9 @@ private:
     void InitChapters();
     void SetupNodePlayfield(int nodeIndex);
     void BuildStageLayout(const StoryNode& node, const StoryChapterTheme& theme);
+    void BuildStageWave(const StoryNode& node, const StoryChapterTheme& theme, int waveIndex);
+    void UpdateZone1Mechanics(float dt, GameContext& context);
+    void RenderZone1Obstacles(GameContext& context) const;
     void ApplyStoryNodeAudio(const StoryNode& node);
     void StartChapterDialogue(bool isIntro);
     void CompleteChapter();
@@ -168,6 +171,28 @@ private:
         float  ShootTimer = 2.0f;
         float  Cooldown = 2.5f;
         Color  BaseTint{255, 45, 55, 255};
+    };
+
+    struct PatrolDroneBrick
+    {
+        Entity EntityId = NULL_ENTITY;
+        float  BaseX = 0.0f;
+        float  Amplitude = 120.0f;
+        float  Speed = 1.6f;
+        float  Phase = 0.0f;
+    };
+
+    struct StageOrbitalBumper
+    {
+        Vector2f Position{0.0f, 40.0f};
+        Vector2f BasePosition{0.0f, 40.0f};
+        float    Radius = 32.0f;
+        float    FlashTimer = 0.0f;
+        float    HitCooldown = 0.0f;
+        float    MoveAmpX = 0.0f;
+        float    MoveSpeed = 0.0f;
+        float    MovePhase = 0.0f;
+        Color    Accent{85, 236, 255, 255};
     };
 
     struct AmbientSpark
@@ -225,16 +250,26 @@ private:
     bool                        m_returningToMap = false;
     float                       m_stageElapsedTime = 0.0f;
 
-    // Thematic ambience & adaptive audio state
+    // Thematic ambience & per-stage jukebox playlist state
     float                     m_storyAnimTime = 0.0f;
     float                     m_stageBannerTimer = 0.0f;
     std::string               m_activeMusicPath;
     float                     m_activeMusicPitch = 1.0f;
+    std::vector<std::string>  m_stagePlaylist;
+    size_t                    m_stagePlaylistIndex = 0;
+    float                     m_stageTrackElapsed = 0.0f;
+    float                     m_stageTrackDuration = 60.0f;
     std::vector<AmbientSpark> m_ambientSparks;
 
-    // Turret and Triangle Projectiles State
+    // Turret, Zone 1 Multi-Wave, Patrol Drones, Plasma Cells & Orbital Bumpers
     std::vector<TurretBrick>        m_turretBricks;
     std::vector<TriangleProjectile> m_triangleProjectiles;
+    std::vector<PatrolDroneBrick>   m_patrolDrones;
+    std::vector<Entity>             m_plasmaCellBricks;
+    std::vector<StageOrbitalBumper> m_stageBumpers;
+    int                             m_stageCurrentWave = 1;
+    int                             m_stageTotalWaves = 1;
+    float                           m_waveTransitionTimer = 0.0f;
 
     // Boss Ultimate Workshop Plasma Ball (true splitting plasma orb fired by the boss!)
     struct BossOrbTrailPoint
@@ -279,6 +314,26 @@ private:
     uint32_t m_plasmaShipCannonTexId = 0;
     uint32_t m_plasmaShipCoreTexId = 0;
     uint32_t m_plasmaBossOrbTexId = 0;
+
+    // Bespoke Story Mode UI sprite assets (Resources/sprite/ui/story/)
+    uint32_t m_uiRecapFrameTexId = 0;
+    uint32_t m_uiBtnPrimaryTexId = 0;
+    uint32_t m_uiBtnPrimaryHoverTexId = 0;
+    uint32_t m_uiBtnSecondaryTexId = 0;
+    uint32_t m_uiBtnSecondaryHoverTexId = 0;
+    uint32_t m_uiStarFilledTexId = 0;
+    uint32_t m_uiStarEmptyTexId = 0;
+
+    // Zone 1 Dedicated Animated Mob-Brick, Obstacle, Backdrop & SFX Assets
+    std::array<uint32_t, 4> m_z1DroneFrames{};
+    std::array<uint32_t, 4> m_z1PlasmaCellFrames{};
+    uint32_t                m_z1BumperTexId = 0;
+    uint32_t                m_z1BgHorizonTexId = 0;
+    uint32_t                m_z1BgOrbitalRingTexId = 0;
+    uint32_t                m_z1WaveAdvanceSfxId = 0;
+    uint32_t                m_z1DroneHitSfxId = 0;
+    uint32_t                m_z1PlasmaCellSfxId = 0;
+    uint32_t                m_z1BumperSfxId = 0;
 
     // Fonts & Audio SFX
     uint32_t m_bodyFontId = 0;

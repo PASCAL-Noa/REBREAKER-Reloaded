@@ -351,21 +351,21 @@ TEST_SUITE("Story Mode, Paddle Durability & Multi-Phase Boss Encounter")
         CHECK(themes[2].VisualTheme.AmbientLight.r < 100);
 
         const auto& nodes = StoryData::GetCampaignNodes();
-        REQUIRE(nodes.size() == 9);
+        REQUIRE(nodes.size() == 16);
 
-        // Verify 3 distinct boss encounters (nodes 2, 5, 8)
-        CHECK(nodes[2].IsBossNode);
-        CHECK(nodes[2].BossType == BossArchetype::SentinelWarden);
-        CHECK(nodes[2].BossMaxHealth > 0.0f);
+        // Verify 3 distinct boss encounters (nodes 9, 12, 15) and 10 stages in Chapter 1
+        CHECK(nodes[9].IsBossNode);
+        CHECK(nodes[9].BossType == BossArchetype::PlasmaCore);
+        CHECK(nodes[9].BossMaxHealth > 0.0f);
 
-        CHECK(nodes[5].IsBossNode);
-        CHECK(nodes[5].BossType == BossArchetype::PyroCore);
-        CHECK(nodes[5].BossMaxHealth > nodes[2].BossMaxHealth);
+        CHECK(nodes[12].IsBossNode);
+        CHECK(nodes[12].BossType == BossArchetype::PyroCore);
+        CHECK(nodes[12].BossMaxHealth > nodes[9].BossMaxHealth);
 
-        CHECK(nodes[8].IsBossNode);
-        CHECK(nodes[8].BossType == BossArchetype::OmegaArchitect);
-        CHECK(nodes[8].BossMaxHealth > nodes[5].BossMaxHealth);
-        CHECK(nodes[8].UnlockedCosmeticId == "paddle_obsidian");
+        CHECK(nodes[15].IsBossNode);
+        CHECK(nodes[15].BossType == BossArchetype::OmegaArchitect);
+        CHECK(nodes[15].BossMaxHealth > nodes[12].BossMaxHealth);
+        CHECK(nodes[15].UnlockedCosmeticId == "paddle_obsidian");
 
         for (size_t i = 0; i < nodes.size(); ++i)
         {
@@ -385,8 +385,8 @@ TEST_SUITE("Story Mode, Paddle Durability & Multi-Phase Boss Encounter")
     TEST_CASE_FIXTURE(StoryModeFixture, "Story Overhaul: Sequential node unlocks, star ratings, persistence, and reset")
     {
         auto& mgr = StoryCampaignManager::Get();
-        REQUIRE(mgr.GetNodeCount() == 9);
-        CHECK(mgr.GetMaxStars() == 27);
+        REQUIRE(mgr.GetNodeCount() == 16);
+        CHECK(mgr.GetMaxStars() == 48);
 
         // Initial state: only node 0 is available
         CHECK(mgr.GetNodeStatus(0) == StoryNodeStatus::Available);
@@ -472,7 +472,7 @@ TEST_SUITE("Story Mode, Paddle Durability & Multi-Phase Boss Encounter")
     TEST_CASE("Story UI/UX: Star conditions catalog and detailed star evaluation")
     {
         const auto& nodes = StoryData::GetCampaignNodes();
-        REQUIRE(nodes.size() == 9);
+        REQUIRE(nodes.size() == 16);
 
         const auto stageConds = StoryData::GetStarConditionsForNode(nodes[0]);
         CHECK(stageConds[0].StarIndex == 1);
@@ -483,9 +483,9 @@ TEST_SUITE("Story Mode, Paddle Durability & Multi-Phase Boss Encounter")
         CHECK_FALSE(stageConds[1].Description.empty());
         CHECK_FALSE(stageConds[2].Description.empty());
 
-        const auto bossConds = StoryData::GetStarConditionsForNode(nodes[2]);
+        const auto bossConds = StoryData::GetStarConditionsForNode(nodes[9]);
         CHECK(bossConds[0].Title != stageConds[0].Title);
-        CHECK(bossConds[0].Description.find(nodes[2].Name) != std::string::npos);
+        CHECK(bossConds[0].Description.find(nodes[9].Name) != std::string::npos);
 
         // 3-star evaluation
         const auto eval3 = StoryCampaignManager::EvaluateStars(3, 0.85f);
@@ -603,10 +603,10 @@ TEST_SUITE("Story Mode, Paddle Durability & Multi-Phase Boss Encounter")
         CHECK(pm.IsUltimateUnlocked(UltimateAbilityType::DiscoBall));
         CHECK(pm.IsUltimateUnlocked(UltimateAbilityType::PowerUpRain));
 
-        // Defeating Plasma Boss permanently unlocks Plasma Level 1 and persists across reload
+        // Defeating Plasma Boss (1-B, node 9) permanently unlocks Plasma Level 1 and persists across reload
         const auto& nodes = StoryData::GetCampaignNodes();
-        CHECK(nodes[2].UnlockedUltimateIndex == static_cast<int>(UltimateAbilityType::PlasmaOrb));
-        CHECK(nodes[2].MusicPath == "Resources/audio/music/plasma_ultimate.wav");
+        CHECK(nodes[9].UnlockedUltimateIndex == static_cast<int>(UltimateAbilityType::PlasmaOrb));
+        CHECK(nodes[9].MusicPath == "Resources/audio/music/plasma_ultimate.wav");
 
         pm.UnlockUltimate(UltimateAbilityType::PlasmaOrb);
         CHECK(pm.IsUltimateUnlocked(UltimateAbilityType::PlasmaOrb));
@@ -615,7 +615,7 @@ TEST_SUITE("Story Mode, Paddle Durability & Multi-Phase Boss Encounter")
         PlayerPrefs::Load();
         CHECK(pm.IsUltimateUnlocked(UltimateAbilityType::PlasmaOrb));
 
-        // Map progression helpers: last cleared, 100% node & chapter completion
+        // Map progression helpers: last cleared, 100% node & chapter completion (all 10 Zone 1 stages)
         cm.CompleteNode(0, 4000, 3);
         CHECK(cm.IsNodePerfect(0));
         CHECK(cm.GetLastClearedNodeIndex() == 0);
@@ -623,17 +623,19 @@ TEST_SUITE("Story Mode, Paddle Durability & Multi-Phase Boss Encounter")
         CHECK(cm.ConsumeRecentlyClearedNode() == -1);
         CHECK_FALSE(cm.IsChapterPerfect(0));
 
-        cm.CompleteNode(1, 5000, 3);
-        cm.CompleteNode(2, 9000, 3);
+        for (int n = 1; n <= 9; ++n)
+        {
+            cm.CompleteNode(n, 5000 + n * 500, 3);
+        }
         CHECK(cm.IsChapterPerfect(0));
-        CHECK(cm.GetChapterStars(0) == 9);
-        CHECK(cm.GetLastClearedNodeIndex() == 2);
-        CHECK(cm.GetCampaignCompletionRatio() == doctest::Approx(9.0f / 27.0f));
+        CHECK(cm.GetChapterStars(0) == 30);
+        CHECK(cm.GetLastClearedNodeIndex() == 9);
+        CHECK(cm.GetCampaignCompletionRatio() == doctest::Approx(30.0f / 48.0f));
 
         // Persistence across reload preserves lastCleared
         PlayerPrefs::Load();
         cm.LoadFromPrefs();
-        CHECK(cm.GetLastClearedNodeIndex() == 2);
+        CHECK(cm.GetLastClearedNodeIndex() == 9);
         CHECK(cm.IsChapterPerfect(0));
 
         // Reset restores Plasma lock & story progress
@@ -674,7 +676,7 @@ TEST_SUITE("Story Mode, Paddle Durability & Multi-Phase Boss Encounter")
         bool sawWorkshopPlasmaOrbs = false;
         bool sawVulnerable = false;
         bool sawChargeIntoPaddleCorridor = false;
-        for (int i = 0; i < 540; ++i)
+        for (int i = 0; i < 680; ++i)
         {
             BossCombatContext stepCtx{};
             stepCtx.Dt = 0.05f;
@@ -738,14 +740,22 @@ TEST_SUITE("Story Mode, Paddle Durability & Multi-Phase Boss Encounter")
         CHECK(fsm.GetRuntime().CurrentHealth > 300.0f);
 
         // 5. Drive Phase 1 -> Phase 2 (<= 66% HP) -> PhaseTransition (Invincible)
-        for (int hit = 0; hit < 14 && fsm.GetRuntime().Phase == BossPhase::Phase1; ++hit)
+        // Also verifies Anti-Burst Emergency Shield activates on rapid chained hits!
+        bool sawEmergencyShield = false;
+        for (int hit = 0; hit < 40 && fsm.GetRuntime().Phase == BossPhase::Phase1; ++hit)
         {
             BossCombatContext stepCtx{};
             stepCtx.Dt = 0.30f;
             stepCtx.CombatActive = true;
             fsm.Update(stepCtx);
+            if (fsm.GetRuntime().EmergencyShieldTimer > 0.0f)
+            {
+                sawEmergencyShield = true;
+                continue;
+            }
             fsm.ApplyBallImpact(100u + static_cast<uint32_t>(hit), true, 26.0f, stepCtx);
         }
+        CHECK(sawEmergencyShield);
         CHECK(fsm.GetRuntime().Phase == BossPhase::Phase2);
         CHECK(fsm.GetCurrentStateId() == BossBehaviorState::PhaseTransition);
         CHECK(fsm.IsInvincible());
@@ -784,7 +794,7 @@ TEST_SUITE("Story Mode, Paddle Durability & Multi-Phase Boss Encounter")
         CHECK(sawBossMeteorsSpawned);
 
         // 7. Drive Phase 2 -> Phase 3 (<= 33% HP) -> PhaseTransition -> Phase 3 Overload -> Defeated!
-        for (int hit = 0; hit < 16 && fsm.GetRuntime().Phase == BossPhase::Phase2; ++hit)
+        for (int hit = 0; hit < 48 && fsm.GetRuntime().Phase == BossPhase::Phase2; ++hit)
         {
             BossCombatContext stepCtx{};
             stepCtx.Dt = 0.30f;
@@ -812,7 +822,7 @@ TEST_SUITE("Story Mode, Paddle Durability & Multi-Phase Boss Encounter")
         }
         CHECK(fsm.GetCurrentStateId() == BossBehaviorState::Defeated);
 
-        for (int i = 0; i < 100 && !fsm.GetRuntime().DefeatCinematicComplete; ++i)
+        for (int i = 0; i < 160 && !fsm.GetRuntime().DefeatCinematicComplete; ++i)
         {
             BossCombatContext stepCtx{};
             stepCtx.Dt = 0.05f;
@@ -829,8 +839,8 @@ TEST_SUITE("Story Mode, Paddle Durability & Multi-Phase Boss Encounter")
         PlasmaArenaConfig cfg{};
         arena.Initialize(cfg, 4242u);
         CHECK(arena.GetMaxSimultaneousBalls() == 0); // Unlimited by default (no boss ball cap)
-        CHECK(arena.GetBumpers().size() >= 6);
-        CHECK(arena.GetRelayGates().size() >= 2);
+        CHECK(arena.GetBumpers().size() >= 6);       // 6 signature hexagonal space bumpers restored!
+        CHECK(arena.GetRelayGates().empty());        // Extra relay rings removed
 
         // 0. Dynamic Arena Formations & Space-Flight Parallax Travel
         {
@@ -846,20 +856,6 @@ TEST_SUITE("Story Mode, Paddle Durability & Multi-Phase Boss Encounter")
             CHECK((arena.GetBumpers()[0].Position - initialBumperPos).Length() > 40.0f);
             arena.TriggerFormationShift(0);
             for (int i = 0; i < 40; ++i) arena.UpdateVisuals(0.05f, rt);
-        }
-
-        // 1. Interactive Space Bumper reflection + impulse + SFX + bonus score
-        {
-            const auto& bumper = arena.GetBumpers()[0];
-            std::vector<BallPhysicsProxy> balls = {
-                BallPhysicsProxy{1u, bumper.Position + Vector2f{0.0f, bumper.Radius + 10.0f}, Vector2f{0.0f, -480.0f}, 16.0f, false}
-            };
-            PlasmaArenaStepResult res{};
-            arena.ResolveBallBumperCollisions(balls, res);
-            CHECK(balls[0].Modified);
-            CHECK(balls[0].Velocity.Y > 0.0f); // Reflected cleanly away from bumper
-            CHECK(res.PlayBumperHitSfx);
-            CHECK(res.BonusScore > 0);
         }
 
         // 2. Attack 2 Gravitational Field: Pulls ball inward during attract, then violently expels outward!

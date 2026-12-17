@@ -281,41 +281,44 @@ private:
     {
         if (rt.Phase == BossPhase::Phase1)
         {
-            // Phase 1 — Discovery: Normal Plasma Bolts, Dive Charge, Gravity Field, rare Workshop Plasma Ball ULTIMATE, Invincible
+            // Phase 1 — Discovery: Frequent Dive Charges, Normal Plasma Bolts, Gravity Field, Workshop Plasma Ball ULTIMATE
             static constexpr BossBehaviorState kP1[] = {
                 BossBehaviorState::Attack,       // Normal Plasma Bolts
-                BossBehaviorState::PaddleCharge, // Dive Charge
+                BossBehaviorState::PaddleCharge, // Dive Charge #1
                 BossBehaviorState::GravityField, // Gravitational Field
+                BossBehaviorState::PaddleCharge, // Dive Charge #2
                 BossBehaviorState::PlasmaAttack, // TRUE Workshop Plasma Ball ULTIMATE!
                 BossBehaviorState::Invincible
             };
-            return kP1[static_cast<size_t>(rt.PatternStep) % 5];
+            return kP1[static_cast<size_t>(rt.PatternStep) % 6];
         }
         if (rt.Phase == BossPhase::Phase2)
         {
-            // Phase 2 — Pressure: Normal Bolts, Gravity, Shifts, Dive Charge, Meteors, rare Workshop Plasma Ball ULTIMATE
+            // Phase 2 — Pressure: Frequent Dive Charges, Gravity Field/Shifts, Meteors, Workshop Plasma Ball ULTIMATE
             static constexpr BossBehaviorState kP2[] = {
                 BossBehaviorState::Attack,
+                BossBehaviorState::PaddleCharge, // Dive Charge #1
                 BossBehaviorState::GravityField,
                 BossBehaviorState::GravityShift,
-                BossBehaviorState::PaddleCharge,
+                BossBehaviorState::PaddleCharge, // Dive Charge #2
                 BossBehaviorState::MeteorShower,
                 BossBehaviorState::PlasmaAttack, // TRUE Workshop Plasma Ball ULTIMATE!
                 BossBehaviorState::Invincible
             };
-            return kP2[static_cast<size_t>(rt.PatternStep) % 7];
+            return kP2[static_cast<size_t>(rt.PatternStep) % 8];
         }
-        // Phase 3 — Overload: Fast mix of Normal Bolts, Shifts, Dive, Meteors, Gravity, and climactic Workshop Plasma Ball ULTIMATE
+        // Phase 3 — Overload: Aggressive frequent Dive Charges with deployed scythe arms + full arsenal
         static constexpr BossBehaviorState kP3[] = {
+            BossBehaviorState::PaddleCharge, // Dive Charge #1
             BossBehaviorState::GravityShift,
             BossBehaviorState::Attack,
-            BossBehaviorState::PaddleCharge,
-            BossBehaviorState::MeteorShower,
             BossBehaviorState::GravityField,
+            BossBehaviorState::PaddleCharge, // Dive Charge #2
+            BossBehaviorState::MeteorShower,
             BossBehaviorState::PlasmaAttack, // TRUE Workshop Plasma Ball ULTIMATE!
             BossBehaviorState::Invincible
         };
-        return kP3[static_cast<size_t>(rt.PatternStep) % 7];
+        return kP3[static_cast<size_t>(rt.PatternStep) % 8];
     }
 
     Vector2f m_startPos{0.0f, -235.0f};
@@ -1004,8 +1007,9 @@ public:
 
     void OnEnter(BossRuntime& rt, BossCombatContext& ctx) override
     {
-        rt.CurrentHealth = 0.0f;
-        rt.Phase = BossPhase::Defeated;
+        // Lock Boss at 1 HP (Invincible) during the Final Stand so the player can still lose balls/lives!
+        rt.CurrentHealth = 1.0f;
+        rt.Phase = BossPhase::Phase3;
         rt.MainBodyVisible = true;
         rt.GravityFieldActive = false;
         rt.GravityFieldExpelling = false;
@@ -1015,44 +1019,104 @@ public:
         rt.ActiveGravityForce = Vector2f{0.0f, 0.0f};
         rt.GravityShiftTimer = 0.0f;
         rt.MeteorAlertActive = false;
+        rt.HostileBumpersActive = true;
+        rt.SubStage = 0;
 
         rt.DefeatTimer = 0.0f;
-        rt.DefeatDuration = 3.1f;
+        // Fast & complete Final Stand: 0..3.4s ALL 6 Hostile Bumpers dive & explode -> 3.4..4.15s Final Charge -> 4.15..6.8s Crash & Victory!
+        rt.DefeatDuration = 6.8f;
         rt.DefeatExplosionIndex = 0;
         rt.DefeatCinematicComplete = false;
         rt.LeftWingDetachOffset = 0.0f;
         rt.RightWingDetachOffset = 0.0f;
-        rt.PhaseBannerText = "PLASMA DREADNOUGHT DESTROYED";
-        rt.PhaseBannerTimer = 2.8f;
+        rt.PhaseBannerText = "FINAL OVERLOAD";
+        rt.PhaseBannerTimer = 2.0f;
 
         ctx.HasMusicPitchChange = true;
-        ctx.MusicPitchTarget = 0.86f;
-        ctx.AudioCues.push_back(BossAudioCue{BossAudioCueType::ShipDestruction, 90.0f, 1.0f});
+        ctx.MusicPitchTarget = 1.14f;
+        ctx.AudioCues.push_back(BossAudioCue{BossAudioCueType::PhaseShift, 88.0f, 0.85f});
     }
 
     void OnUpdate(BossRuntime& rt, BossCombatContext& ctx, BossStateMachine& fsm) override
     {
+        // Wait until the ball is launched (CombatActive) before advancing the 1-HP Final Stand!
+        if (rt.CurrentHealth > 0.0f && !ctx.CombatActive)
+        {
+            return;
+        }
         rt.DefeatTimer += ctx.Dt;
 
-        // Dreadnought shudders, wings rip outward, cascading reactor explosions
-        const float progress = std::clamp(rt.DefeatTimer / rt.DefeatDuration, 0.0f, 1.0f);
-        rt.ShipTiltDeg = std::sin(rt.DefeatTimer * 28.0f) * (6.0f + progress * 12.0f);
-        rt.LeftWingDetachOffset = progress * progress * 95.0f;
-        rt.RightWingDetachOffset = progress * progress * 95.0f;
-        rt.ThrusterFlare = std::max(0.0f, 1.2f * (1.0f - progress));
+        // Phase A (0.0s .. 3.4s): Boss locked at 1 HP until ALL 6 Hostile Bumpers have dived & exploded on the floor/paddle!
+        if (rt.DefeatTimer < 3.4f)
+        {
+            rt.CurrentHealth = 1.0f;
+            rt.ShipTiltDeg = std::sin(rt.DefeatTimer * 24.0f) * 7.0f;
+            rt.CurrentPosition.X += (ctx.PaddlePosition.X - rt.CurrentPosition.X) * std::min(1.0f, ctx.Dt * 1.8f);
+            rt.CurrentPosition.Y = rt.BasePosition.Y - 12.0f + std::sin(rt.DefeatTimer * 9.0f) * 6.0f;
+            rt.ChargeLaneX = std::clamp(ctx.PaddlePosition.X, -520.0f, 520.0f);
+            rt.ArenaLightColor = Color{255, 55, 85, 255};
+            rt.ArenaLightFlash = 0.35f + 0.25f * std::sin(rt.DefeatTimer * 16.0f);
+            return;
+        }
 
-        const int targetExplosions = static_cast<int>(rt.DefeatTimer / 0.25f);
+        // Phase B (3.4s .. 4.15s): All 6 bumpers exploded -> Boss attempts one LAST DESPERATE CHARGE into the floor!
+        if (rt.DefeatTimer < 4.15f)
+        {
+            rt.CurrentHealth = 1.0f;
+            if (rt.SubStage == 0)
+            {
+                rt.SubStage = 1;
+                rt.ChargeTelegraphActive = true;
+                rt.IsChargingDive = true;
+                rt.ChargeLaneX = std::clamp(ctx.PaddlePosition.X, -520.0f, 520.0f);
+                rt.ThrusterFlare = 3.2f;
+                ctx.AudioCues.push_back(BossAudioCue{BossAudioCueType::ShipCharge, 94.0f, 0.78f});
+            }
+            const float t = std::clamp((rt.DefeatTimer - 3.4f) / 0.75f, 0.0f, 1.0f);
+            rt.CurrentPosition.X = rt.ChargeLaneX;
+            rt.CurrentPosition.Y = rt.BasePosition.Y + (405.0f - rt.BasePosition.Y) * (t * t);
+            rt.ShipTiltDeg = std::sin(rt.DefeatTimer * 44.0f) * 11.0f;
+            ctx.CheckShipChargePaddleHit = true;
+            ctx.ShipChargeDamage = 28.0f;
+            return;
+        }
+
+        // Phase C (4.15s .. 6.8s): CRASHED INTO THE TRUE ARENA FLOOR (Y=450) -> Boss hits 0 HP & explodes!
+        if (rt.SubStage < 2)
+        {
+            rt.SubStage = 2;
+            rt.CurrentHealth = 0.0f;
+            rt.Phase = BossPhase::Defeated;
+            rt.ChargeTelegraphActive = false;
+            rt.IsChargingDive = false;
+            rt.HostileBumpersActive = false;
+            rt.CurrentPosition.Y = 405.0f;
+            rt.ArenaLightColor = Color{255, 95, 195, 255};
+            rt.ArenaLightFlash = 1.0f;
+            ctx.VisualFeedbacks.push_back(BossVisualFeedback{Vector2f{rt.CurrentPosition.X, 442.0f}, Color{255, 110, 215, 255}, 520.0f, 44, true});
+            ctx.HasMusicPitchChange = true;
+            ctx.MusicPitchTarget = 0.82f;
+            ctx.AudioCues.push_back(BossAudioCue{BossAudioCueType::ShipDestruction, 96.0f, 1.0f});
+        }
+
+        const float crashProg = std::clamp((rt.DefeatTimer - 4.15f) / (rt.DefeatDuration - 4.15f), 0.0f, 1.0f);
+        rt.ShipTiltDeg = std::sin(rt.DefeatTimer * 32.0f) * (8.0f + crashProg * 16.0f);
+        rt.LeftWingDetachOffset = crashProg * crashProg * 130.0f;
+        rt.RightWingDetachOffset = crashProg * crashProg * 130.0f;
+        rt.ThrusterFlare = std::max(0.0f, 1.4f * (1.0f - crashProg));
+
+        const int targetExplosions = static_cast<int>((rt.DefeatTimer - 4.15f) / 0.22f);
         if (targetExplosions > rt.DefeatExplosionIndex && rt.DefeatExplosionIndex < 11)
         {
             rt.DefeatExplosionIndex++;
             const float angle = static_cast<float>(rt.DefeatExplosionIndex) * 2.15f;
-            const float dist = 30.0f + static_cast<float>((rt.DefeatExplosionIndex * 41) % 120);
+            const float dist = 30.0f + static_cast<float>((rt.DefeatExplosionIndex * 41) % 130);
             const Vector2f expPos = rt.CurrentPosition + Vector2f{std::cos(angle) * dist, std::sin(angle) * (dist * 0.45f)};
             const Color expCol = (rt.DefeatExplosionIndex % 3 == 0)
                                      ? Color{255, 224, 92, 255}
                                      : ((rt.DefeatExplosionIndex % 2 == 0) ? rt.PrimaryColor : rt.AccentColor);
-            ctx.VisualFeedbacks.push_back(BossVisualFeedback{expPos, expCol, 340.0f, 28, (rt.DefeatExplosionIndex % 3 == 0)});
-            fsm.EmitAudioCue(ctx, BossAudioCueType::SelfDestructBoom, 72.0f, 0.80f + static_cast<float>(rt.DefeatExplosionIndex) * 0.04f, 0.16f);
+            ctx.VisualFeedbacks.push_back(BossVisualFeedback{expPos, expCol, 380.0f, 32, true});
+            fsm.EmitAudioCue(ctx, BossAudioCueType::SelfDestructBoom, 76.0f, 0.78f + static_cast<float>(rt.DefeatExplosionIndex) * 0.04f, 0.14f);
         }
 
         if (rt.DefeatTimer >= rt.DefeatDuration && !rt.DefeatCinematicComplete)
@@ -1061,8 +1125,8 @@ public:
             rt.MainBodyVisible = false;
             rt.ArenaLightFlash = 1.0f;
             rt.ArenaLightColor = Color{255, 240, 255, 255};
-            ctx.AudioCues.push_back(BossAudioCue{BossAudioCueType::DefeatClimax, 94.0f, 1.0f});
-            ctx.VisualFeedbacks.push_back(BossVisualFeedback{rt.CurrentPosition, Color{255, 255, 255, 255}, 680.0f, 64, true});
+            ctx.AudioCues.push_back(BossAudioCue{BossAudioCueType::DefeatClimax, 96.0f, 1.0f});
+            ctx.VisualFeedbacks.push_back(BossVisualFeedback{rt.CurrentPosition, Color{255, 255, 255, 255}, 720.0f, 68, true});
         }
     }
 };

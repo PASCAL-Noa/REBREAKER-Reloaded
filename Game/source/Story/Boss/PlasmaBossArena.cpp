@@ -138,7 +138,7 @@ void PlasmaBossArena::Initialize(const PlasmaArenaConfig& config, uint32_t seed)
         d.Tint = (i % 2 == 0) ? Color{105, 232, 255, 175} : Color{220, 115, 255, 160};
     }
 
-    // 5. Interactive Space Bumpers (6 dynamic bumpers that shift formations & recoil on impact!)
+    // 5. Interactive Space Bumpers (6 dynamic hexagonal bumpers that shift formations & recoil on impact!)
     m_bumpers.clear();
     for (int i = 0; i < 6; ++i)
     {
@@ -152,10 +152,8 @@ void PlasmaBossArena::Initialize(const PlasmaArenaConfig& config, uint32_t seed)
         m_bumpers.push_back(b);
     }
 
-    // 6. Strategic Plasma Accelerator Relay Gates (also shift dynamically with arena formations!)
+    // 6. Relay Gates removed (keep the 6 signature hexagonal space bumpers clean and unobstructed)
     m_relayGates.clear();
-    m_relayGates.push_back(SpaceRelayGate{Vector2f{-150.0f, 24.0f}, Vector2f{-150.0f, 24.0f}, 35.0f, 0.0f, 2.1f, 0.0f, 0.0f, 0.0f});
-    m_relayGates.push_back(SpaceRelayGate{Vector2f{ 150.0f, 24.0f}, Vector2f{ 150.0f, 24.0f}, 35.0f, 0.0f, 2.1f, 0.0f, 180.0f, 2.4f});
 
     ApplyFormationTargets(0, true);
     ResetCombatTransientState();
@@ -200,6 +198,11 @@ void PlasmaBossArena::ResetCombatTransientState()
         b.HitCooldown = 0.0f;
         b.HitFlashTimer = 0.0f;
         b.RecoilOffset = Vector2f{0.0f, 0.0f};
+        b.IsHostile = false;
+        b.KamikazeLaunched = false;
+        b.KamikazeExploded = false;
+        b.KamikazeTimer = 0.0f;
+        b.KamikazeVel = Vector2f{0.0f, 0.0f};
     }
     for (auto& g : m_relayGates)
     {
@@ -450,6 +453,7 @@ void PlasmaBossArena::UpdateVisuals(float dt, const BossRuntime& bossRt)
     const Vector2f gravNudge = bossRt.IsGravityShiftActive() ? (bossRt.ActiveGravityForce.Normalized() * 14.0f) : Vector2f{0.0f, 0.0f};
     for (auto& b : m_bumpers)
     {
+        if (b.IsHostile) continue;
         if (b.HitCooldown > 0.0f) b.HitCooldown = std::max(0.0f, b.HitCooldown - dt);
         if (b.HitFlashTimer > 0.0f) b.HitFlashTimer = std::max(0.0f, b.HitFlashTimer - dt);
         b.PulsePhase += dt * 3.6f;
@@ -586,6 +590,23 @@ void PlasmaBossArena::ApplyBossGravityToBalls(float dt, const BossRuntime& bossR
             ball.Modified = true;
             EmitBurst(ball.Position, Color{105, 240, 255, 255}, 8, 90.0f, 210.0f);
         }
+
+        // Violently expel all surviving captured orbital bricks outward across the arena!
+        for (auto& fb : m_fallingBricks)
+        {
+            if (!fb.Alive) continue;
+            Vector2f away = fb.Position - bossCenter;
+            float dist = away.Length();
+            if (dist < 10.0f)
+            {
+                away = Vector2f{RandRange(m_rng, -1.0f, 1.0f), 1.0f};
+                dist = away.Length();
+            }
+            Vector2f dir = away / dist;
+            dir.Y = std::abs(dir.Y) + 0.45f;
+            fb.Velocity = dir.Normalized() * RandRange(m_rng, 380.0f, 520.0f);
+            EmitBurst(fb.Position, fb.BorderColor, 8, 90.0f, 200.0f);
+        }
     }
 
     // 2. Continuous Gravitational Field Attraction (visibly captures & swirls balls toward the boss!)
@@ -625,6 +646,29 @@ void PlasmaBossArena::ApplyBossGravityToBalls(float dt, const BossRuntime& bossR
                 ball.Velocity = (dir * 0.75f + tangent * 0.25f).Normalized() * 210.0f;
             }
             ball.Modified = true;
+        }
+
+        // Pull all off-screen / active orbital bricks INTO the boss's swirling gravity field!
+        for (auto& fb : m_fallingBricks)
+        {
+            if (!fb.Alive) continue;
+            const Vector2f toBoss = bossCenter - fb.Position;
+            const float dist = toBoss.Length();
+            if (dist > 10.0f)
+            {
+                const Vector2f dir = toBoss / dist;
+                const Vector2f tangent{-dir.Y, dir.X};
+                fb.Velocity *= std::max(0.0f, 1.0f - dt * 2.4f);
+                if (dist > 130.0f)
+                {
+                    fb.Velocity += (dir * 920.0f + tangent * 220.0f) * dt;
+                }
+                else
+                {
+                    // Swirl tightly around the boss so the player can break them before expulsion!
+                    fb.Velocity += (tangent * 540.0f + dir * 160.0f) * dt;
+                }
+            }
         }
     }
 
@@ -934,6 +978,150 @@ void PlasmaBossArena::SpawnFallingSpaceBricks(int count)
     }
 }
 
+void PlasmaBossArena::SpawnFallingSpaceBricksRadial(const Vector2f& origin, int count)
+{
+    const int clamped = std::clamp(count, 1, 10);
+    const Color borderPalette[3] = {
+        Color{95, 235, 255, 248},
+        Color{225, 100, 255, 248},
+        Color{135, 175, 255, 248}
+    };
+    const Color fillPalette[3] = {
+        Color{26, 28, 72, 232},
+        Color{46, 22, 76, 232},
+        Color{24, 34, 78, 232}
+    };
+
+    for (int i = 0; i < clamped; ++i)
+    {
+        FallingSpaceBrick fb{};
+        // Spawn from OUTSIDE the screen edges (left, top, right) and sling them across the arena!
+        const int edge = i % 3;
+        if (edge == 0)
+        {
+            fb.Position = Vector2f{-880.0f - RandRange(m_rng, 0.0f, 80.0f), RandRange(m_rng, -360.0f, -60.0f)};
+        }
+        else if (edge == 1)
+        {
+            fb.Position = Vector2f{RandRange(m_rng, -620.0f, 620.0f), -510.0f - RandRange(m_rng, 0.0f, 80.0f)};
+        }
+        else
+        {
+            fb.Position = Vector2f{880.0f + RandRange(m_rng, 0.0f, 80.0f), RandRange(m_rng, -360.0f, -60.0f)};
+        }
+        const Vector2f target{
+            std::clamp(origin.X + RandRange(m_rng, -480.0f, 480.0f), -580.0f, 580.0f),
+            RandRange(m_rng, 180.0f, 380.0f)
+        };
+        const Vector2f dir = (target - fb.Position).Normalized();
+        const float speed = RandRange(m_rng, 340.0f, 470.0f);
+        fb.Velocity = dir * speed;
+        fb.Width = RandRange(m_rng, 54.0f, 72.0f);
+        fb.Height = RandRange(m_rng, 22.0f, 28.0f);
+        fb.CollisionRadius = fb.Width * 0.40f;
+        fb.RotationDeg = RandRange(m_rng, 0.0f, 360.0f);
+        const float spinMag = RandRange(m_rng, 110.0f, 240.0f);
+        fb.SpinSpeed = (i % 2 == 0) ? spinMag : -spinMag;
+        fb.FillColor = fillPalette[static_cast<size_t>(i) % 3];
+        fb.BorderColor = borderPalette[static_cast<size_t>(i) % 3];
+        fb.Alive = true;
+        m_fallingBricks.push_back(fb);
+    }
+}
+
+void PlasmaBossArena::UpdateHostileBumpers(float dt, const Vector2f& paddlePos, const Vector2f& paddleHalfSize,
+                                           bool paddleCanTakeHit, PlasmaArenaStepResult& outResult)
+{
+    for (size_t i = 0; i < m_bumpers.size(); ++i)
+    {
+        auto& b = m_bumpers[i];
+        if (b.KamikazeExploded) continue;
+
+        if (!b.IsHostile)
+        {
+            b.IsHostile = true;
+            b.KamikazeLaunched = false;
+            // Fast 1-by-1 stagger (0.36s apart) so all 6 dive & explode within ~2.6s!
+            b.KamikazeTimer = 0.40f + static_cast<float>(i) * 0.34f;
+            b.PrimaryColor = Color{255, 58, 88, 255};
+            b.AccentColor = Color{255, 195, 78, 255};
+            const float topX = -520.0f + static_cast<float>(i) * 208.0f;
+            b.TargetPosition = Vector2f{topX, -305.0f};
+        }
+
+        b.KamikazeTimer -= dt;
+        if (!b.KamikazeLaunched)
+        {
+            // Rise quickly to top formation, shudder intensely & spin faster as launch approaches!
+            b.Position += (b.TargetPosition - b.Position) * std::min(1.0f, dt * 8.5f);
+            b.KamikazeTarget = paddlePos;
+            b.HitFlashTimer = 0.24f;
+            if (b.KamikazeTimer < 0.45f)
+            {
+                b.RecoilOffset = Vector2f{std::sin(m_time * 68.0f + static_cast<float>(i)) * 5.0f,
+                                          std::cos(m_time * 54.0f) * 4.0f};
+                b.OrientationDeg += 260.0f * dt;
+            }
+            if (b.KamikazeTimer <= 0.0f)
+            {
+                b.RecoilOffset = Vector2f{0.0f, 0.0f};
+                b.KamikazeLaunched = true;
+                Vector2f dir = (paddlePos - b.Position).Normalized();
+                if (dir.Y < 0.62f)
+                {
+                    dir.Y = 0.62f;
+                    dir = dir.Normalized();
+                }
+                b.KamikazeVel = dir * 1020.0f;
+                EmitShockwave(b.Position, 10.0f, 88.0f, 0.26f, Color{255, 65, 95, 250}, 4.0f);
+            }
+        }
+        else
+        {
+            b.Position += b.KamikazeVel * dt;
+            b.OrientationDeg += 420.0f * dt;
+
+            // Bounce cleanly off left/right arena walls so kamikaze bumpers always reach the real floor!
+            if (b.Position.X - b.Radius < -785.0f)
+            {
+                b.Position.X = -785.0f + b.Radius;
+                b.KamikazeVel.X = std::abs(b.KamikazeVel.X);
+            }
+            else if (b.Position.X + b.Radius > 785.0f)
+            {
+                b.Position.X = 785.0f - b.Radius;
+                b.KamikazeVel.X = -std::abs(b.KamikazeVel.X);
+            }
+
+            // Hit paddle -> explode & damage!
+            if (paddleCanTakeHit)
+            {
+                const float closestX = std::clamp(b.Position.X, paddlePos.X - paddleHalfSize.X, paddlePos.X + paddleHalfSize.X);
+                const float closestY = std::clamp(b.Position.Y, paddlePos.Y - paddleHalfSize.Y, paddlePos.Y + paddleHalfSize.Y);
+                const float dx = b.Position.X - closestX;
+                const float dy = b.Position.Y - closestY;
+                if (dx * dx + dy * dy <= b.Radius * b.Radius)
+                {
+                    b.KamikazeExploded = true;
+                    outResult.PaddleHitByMeteor = true;
+                    outResult.MeteorPaddleDamage += 20.0f;
+                    outResult.MeteorPaddleHitPos = b.Position;
+                    EmitBurst(b.Position, Color{255, 75, 95, 255}, 28, 130.0f, 340.0f);
+                    EmitShockwave(b.Position, 14.0f, 115.0f, 0.36f, Color{255, 85, 110, 250}, 4.5f);
+                    continue;
+                }
+            }
+            // Hit TRUE arena bottom floor (Y = 450)!
+            if (b.Position.Y + b.Radius >= 445.0f)
+            {
+                b.KamikazeExploded = true;
+                EmitBurst(Vector2f{b.Position.X, 445.0f}, Color{255, 95, 110, 255}, 26, 110.0f, 320.0f);
+                EmitShockwave(Vector2f{b.Position.X, 445.0f}, 12.0f, 105.0f, 0.36f, Color{255, 85, 110, 245}, 4.2f);
+            }
+        }
+    }
+}
+
 PowerUpType PlasmaBossArena::RollStrategicPowerUp(BossPhase phase, int activeBallCount, float paddleDurabilityRatio)
 {
     struct Candidate
@@ -947,20 +1135,14 @@ PowerUpType PlasmaBossArena::RollStrategicPowerUp(BossPhase phase, int activeBal
     const bool needsRepair = (paddleDurabilityRatio < 0.72f);
     const int phaseBoost = (phase == BossPhase::Phase3) ? 4 : ((phase == BossPhase::Phase2) ? 2 : 0);
 
-    // Generous, fun PvZ-inspired resource balance: plenty of MultiBall when below cap, plus strong offense & survival!
-    const int multiBallWeight = !canAddBalls ? 0 : (lowBalls ? 30 : ((activeBallCount < 3) ? 22 : 12));
-
-    const std::array<Candidate, 10> pool = {{
+    // Exact 5-item Plasma Boss power-up pool: MultiBall, ExpandPaddle, BottomBarrier, ExtraLife (Heart), BigBall!
+    const int multiBallWeight = !canAddBalls ? 0 : (lowBalls ? 34 : ((activeBallCount < 3) ? 26 : 16));
+    const std::array<Candidate, 5> pool = {{
         {PowerUpType::MultiBall,     multiBallWeight},
-        {PowerUpType::FireBall,      16 + phaseBoost},
-        {PowerUpType::Storm,         15 + phaseBoost},
-        {PowerUpType::BigBall,       10},
-        {PowerUpType::ExpandPaddle,  13},
-        {PowerUpType::MagnetPaddle,  9},
-        {PowerUpType::TempoBall,     8},
-        {PowerUpType::ShieldBarrier, 12 + (needsRepair ? 6 : 0)},
-        {PowerUpType::BottomBarrier, 11},
-        {PowerUpType::RepairKit,     needsRepair ? 18 : 7}
+        {PowerUpType::ExpandPaddle,  18},
+        {PowerUpType::BottomBarrier, 18},
+        {PowerUpType::ExtraLife,     needsRepair ? 22 : 12},
+        {PowerUpType::BigBall,       16 + phaseBoost}
     }};
 
     int totalWeight = 0;
@@ -1167,40 +1349,6 @@ void PlasmaBossArena::RenderBackground(Renderer& render, const BossRuntime& boss
         render.DrawRectangle(1600.0f, 900.0f, Transform2D{Vector2f{0.0f, 0.0f}}, WithAlpha(bossRt.ArenaLightColor, flashA), BlendMode::Add);
     }
 
-    // 6. Technological Orbital Arena Bulkhead Rails & Scrolling Speed Beacons (+-800)
-    const float railPulse = 0.5f + 0.5f * std::sin(m_time * 3.8f);
-    Color railAccent{95, 225, 255, static_cast<uint8_t>(95 + railPulse * 75)};
-    if (bossRt.IsGravityShiftActive())
-    {
-        railAccent = Color{225, 95, 255, static_cast<uint8_t>(120 + railPulse * 95)};
-    }
-    else if (bossRt.MeteorAlertActive)
-    {
-        railAccent = Color{255, 110, 85, static_cast<uint8_t>(125 + railPulse * 100)};
-    }
-    else if (m_formationTransitionFlash > 0.05f)
-    {
-        railAccent = Color{115, 245, 255, static_cast<uint8_t>(140 + m_formationTransitionFlash * 100)};
-    }
-
-    render.DrawRectangle(26.0f, 900.0f, Transform2D{Vector2f{-814.0f, 0.0f}}, Color{20, 22, 46, 232});
-    render.DrawRectangle(26.0f, 900.0f, Transform2D{Vector2f{ 814.0f, 0.0f}}, Color{20, 22, 46, 232});
-    render.DrawLine(Vector2f{-800.0f, -450.0f}, Vector2f{-800.0f, 450.0f}, railAccent, 3.2f);
-    render.DrawLine(Vector2f{ 800.0f, -450.0f}, Vector2f{ 800.0f, 450.0f}, railAccent, 3.2f);
-
-    // Scrolling hull-rail markers reinforcing forward flight momentum
-    const float railScroll = std::fmod(m_travelDistance * 1.15f, 95.0f);
-    for (int i = -5; i <= 5; ++i)
-    {
-        const float y = static_cast<float>(i) * 95.0f + railScroll - 47.5f;
-        if (y < -445.0f || y > 445.0f) continue;
-        render.DrawLine(Vector2f{-828.0f, y}, Vector2f{-786.0f, y}, WithAlpha(railAccent, 135), 2.2f);
-        render.DrawLine(Vector2f{ 786.0f, y}, Vector2f{ 828.0f, y}, WithAlpha(railAccent, 135), 2.2f);
-        const Color beacon = (i % 2 == 0) ? Color{85, 235, 255, 225} : Color{230, 88, 255, 225};
-        render.DrawCircle(4.5f, Transform2D{Vector2f{-814.0f, y}}, beacon);
-        render.DrawCircle(4.5f, Transform2D{Vector2f{ 814.0f, y}}, beacon);
-    }
-
     // 7. Gravity Shift Full-Arena Directional Flow Lines
     if (bossRt.IsGravityShiftActive())
     {
@@ -1273,13 +1421,24 @@ void PlasmaBossArena::RenderBackground(Renderer& render, const BossRuntime& boss
         }
     }
 
-    // 11. Interactive Dynamic Space Bumpers (glide smoothly between formations & recoil on bounce!)
+    // 11. Interactive Dynamic Space Bumpers (glide smoothly between formations & recoil on bounce; turn hostile in Final Stand!)
     for (const auto& bumper : m_bumpers)
     {
+        if (bumper.KamikazeExploded) continue;
         const Vector2f drawPos = bumper.Position + bumper.RecoilOffset;
         const float flash = std::clamp(bumper.HitFlashTimer / 0.28f, 0.0f, 1.0f);
         const float breathe = 1.0f + 0.04f * std::sin(bumper.PulsePhase) + flash * 0.24f;
         const float drawRadius = bumper.Radius * breathe;
+
+        if (bumper.IsHostile && !bumper.KamikazeLaunched)
+        {
+            const bool chargingNow = (bumper.KamikazeTimer < 0.45f);
+            const float laserW = chargingNow ? 4.2f : 2.0f;
+            const uint8_t laserA = chargingNow ? 245 : 135;
+            render.DrawLine(drawPos, bumper.KamikazeTarget, Color{255, 55, 85, laserA}, laserW);
+            const float lockR = drawRadius + (chargingNow ? (4.0f + std::max(0.0f, bumper.KamikazeTimer) * 55.0f) : 12.0f);
+            render.DrawCircleOutline(lockR, Transform2D{drawPos}, Color{255, 75, 105, 245}, chargingNow ? 3.8f : 2.4f);
+        }
 
         // Subtle thruster guide line & node preview while morphing to a new formation
         const float moveDist = (bumper.TargetPosition - bumper.Position).Length();

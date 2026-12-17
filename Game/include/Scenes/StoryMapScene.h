@@ -84,6 +84,20 @@ private:
     uint32_t m_lockedSfxId = 0;
     uint32_t m_drawerSfxId = 0;
 
+    // Bespoke Story Mode UI sprite assets (Resources/sprite/ui/story/)
+    uint32_t m_uiDrawerFrameTexId = 0;
+    uint32_t m_uiBtnPrimaryTexId = 0;
+    uint32_t m_uiBtnPrimaryHoverTexId = 0;
+    uint32_t m_uiBtnSecondaryTexId = 0;
+    uint32_t m_uiBtnSecondaryHoverTexId = 0;
+    uint32_t m_uiStarFilledTexId = 0;
+    uint32_t m_uiStarEmptyTexId = 0;
+    uint32_t m_uiNodeLockedTexId = 0;
+    uint32_t m_uiNodeAvailTexId = 0;
+    uint32_t m_uiNodeClearedTexId = 0;
+    uint32_t m_uiNodeBossTexId = 0;
+    uint32_t m_uiBadgePerfectTexId = 0;
+
     int   m_selectedNodeIndex = 0;
     int   m_hoveredNodeIndex = -1;
     bool  m_headerBackHovered = false;

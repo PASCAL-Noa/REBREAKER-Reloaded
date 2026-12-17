@@ -120,12 +120,33 @@ void StoryScene::OnInit(GameContext& context)
 
     // Bespoke Plasma Boss Spaceship & Space Arena Sprite Assets
     m_plasmaShipHullTexId = context.Resources.LoadResource("Resources/sprite/boss/plasma_ship_hull.png");
+    m_uiRecapFrameTexId = context.Resources.LoadResource("Resources/sprite/ui/story/story_recap_frame.png");
+    m_uiBtnPrimaryTexId = context.Resources.LoadResource("Resources/sprite/ui/story/story_btn_primary.png");
+    m_uiBtnPrimaryHoverTexId = context.Resources.LoadResource("Resources/sprite/ui/story/story_btn_primary_hover.png");
+    m_uiBtnSecondaryTexId = context.Resources.LoadResource("Resources/sprite/ui/story/story_btn_secondary.png");
+    m_uiBtnSecondaryHoverTexId = context.Resources.LoadResource("Resources/sprite/ui/story/story_btn_secondary_hover.png");
+    m_uiStarFilledTexId = context.Resources.LoadResource("Resources/sprite/ui/story/story_star_filled.png");
+    m_uiStarEmptyTexId = context.Resources.LoadResource("Resources/sprite/ui/story/story_star_empty.png");
     m_plasmaShipWingLeftTexId = context.Resources.LoadResource("Resources/sprite/boss/plasma_ship_wing_left.png");
     m_plasmaShipWingRightTexId = context.Resources.LoadResource("Resources/sprite/boss/plasma_ship_wing_right.png");
     m_plasmaShipCannonTexId = context.Resources.LoadResource("Resources/sprite/boss/plasma_ship_cannon.png");
     m_plasmaShipCoreTexId = context.Resources.LoadResource("Resources/sprite/boss/plasma_ship_core.png");
     m_plasmaBossOrbTexId = context.Resources.LoadResource("Resources/sprite/boss/plasma_boss_orb.png");
     m_plasmaArena.LoadAssets(context.Resources);
+
+    // Zone 1 Dedicated Animated Mob-Brick, Obstacle, Backdrop & SFX Assets
+    for (size_t i = 0; i < m_z1DroneFrames.size(); ++i)
+    {
+        m_z1DroneFrames[i] = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_drone_f" + std::to_string(i) + ".png");
+        m_z1PlasmaCellFrames[i] = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_plasma_cell_f" + std::to_string(i) + ".png");
+    }
+    m_z1BumperTexId = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_bumper_node.png");
+    m_z1BgHorizonTexId = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_bg_horizon.png");
+    m_z1BgOrbitalRingTexId = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_bg_orbital_ring.png");
+    m_z1WaveAdvanceSfxId = context.Resources.LoadResource("Resources/audio/sfx/story/z1_wave_advance.wav");
+    m_z1DroneHitSfxId = context.Resources.LoadResource("Resources/audio/sfx/story/z1_drone_hit.wav");
+    m_z1PlasmaCellSfxId = context.Resources.LoadResource("Resources/audio/sfx/story/z1_plasma_cell_pop.wav");
+    m_z1BumperSfxId = context.Resources.LoadResource("Resources/audio/sfx/story/z1_bumper_bounce.wav");
 
     // Combat & Boss-specific Audio SFX
     m_bossLaserSfxId = context.Resources.LoadResource("Resources/audio/sfx/powerup_laser.wav");
@@ -270,12 +291,108 @@ int StoryScene::GetMaxSimultaneousBalls() const
 bool StoryScene::RenderCustomArenaBackground(GameContext& context, const Color& /*bgColor*/,
                                              const Vector2f& camPos, const Vector2f& paddlePos)
 {
-    if (!IsPlasmaDreadnoughtEncounter())
+    if (IsPlasmaDreadnoughtEncounter())
     {
-        return false;
+        m_plasmaArena.RenderBackground(context.Render, m_bossFsm.GetRuntime(), camPos, paddlePos);
+        return true;
     }
-    m_plasmaArena.RenderBackground(context.Render, m_bossFsm.GetRuntime(), camPos, paddlePos);
-    return true;
+
+    // Zone 1 Progressive Atmospheric Backdrops (Act I Neon City -> Act II Orbital Ascent -> Act III Deep Space)
+    if (m_currentNodeIndex >= 0 && m_currentNodeIndex < static_cast<int>(m_nodes.size()))
+    {
+        const auto& node = m_nodes[static_cast<size_t>(m_currentNodeIndex)];
+        if (node.ChapterIndex == 0 && !node.IsBossNode)
+        {
+            const int biome = node.SubBiome;
+            const Color topCol = (biome == 0) ? Color{8, 16, 36, 255}
+                                 : ((biome == 1) ? Color{10, 12, 34, 255} : Color{8, 6, 22, 255});
+            const Color botCol = (biome == 0) ? Color{16, 30, 58, 255}
+                                 : ((biome == 1) ? Color{22, 16, 54, 255} : Color{22, 10, 44, 255});
+            std::vector<Vertex> bg;
+            bg.reserve(6);
+            bg.push_back(Vertex{-1300.0f, -800.0f, topCol, 0.0f, 0.0f});
+            bg.push_back(Vertex{ 1300.0f, -800.0f, topCol, 0.0f, 0.0f});
+            bg.push_back(Vertex{ 1300.0f,  800.0f, botCol, 0.0f, 0.0f});
+            bg.push_back(Vertex{-1300.0f, -800.0f, topCol, 0.0f, 0.0f});
+            bg.push_back(Vertex{ 1300.0f,  800.0f, botCol, 0.0f, 0.0f});
+            bg.push_back(Vertex{-1300.0f,  800.0f, botCol, 0.0f, 0.0f});
+            context.Render.DrawVertices(bg, PrimitiveType::Triangles);
+
+            // Scrolling starfield (gets denser & faster as player ascends toward deep space!)
+            const int starCount = (biome == 0) ? 28 : ((biome == 1) ? 54 : 84);
+            const float starSpeed = (biome == 0) ? 14.0f : ((biome == 1) ? 38.0f : 82.0f);
+            for (int i = 0; i < starCount; ++i)
+            {
+                const float sx = std::fmod(static_cast<float>(i * 197 + 83), 1640.0f) - 820.0f - paddlePos.X * 0.03f;
+                const float syBase = std::fmod(static_cast<float>(i * 131 + 41) + m_storyAnimTime * (starSpeed * (0.5f + (i % 3) * 0.35f)), 960.0f) - 480.0f;
+                const float twinkle = 0.5f + 0.5f * std::sin(m_storyAnimTime * 3.0f + static_cast<float>(i));
+                const Color stCol = (biome == 2 && i % 3 == 0) ? Color{215, 130, 255, static_cast<uint8_t>(110 + twinkle * 120)}
+                                    : Color{165, 225, 255, static_cast<uint8_t>(95 + twinkle * 130)};
+                context.Render.DrawCircle(1.4f + static_cast<float>(i % 3) * 0.7f, Transform2D{Vector2f{sx, syBase}}, stCol);
+            }
+
+            if (biome == 0)
+            {
+                // Act I (1-1..1-3): Retro Neon Cyber-City with continuous auto-scrolling synthwave grid + dual scrolling skyline!
+                const float gridScroll = std::fmod(m_storyAnimTime * 52.0f, 64.0f);
+                const Color gridCol{48, 175, 245, 36};
+                for (float gy = -420.0f + gridScroll; gy <= 460.0f; gy += 64.0f)
+                {
+                    context.Render.DrawLine(Vector2f{-860.0f, gy}, Vector2f{860.0f, gy}, gridCol, 1.5f);
+                }
+                const float hScroll = std::fmod(m_storyAnimTime * 34.0f, 160.0f);
+                for (float gx = -960.0f + hScroll; gx <= 960.0f; gx += 160.0f)
+                {
+                    context.Render.DrawLine(Vector2f{gx, -460.0f}, Vector2f{gx, 460.0f}, Color{48, 175, 245, 22}, 1.2f);
+                }
+
+                // Auto-scrolling neon skyline (wraps seamlessly across screen + subtle player parallax!)
+                if (m_z1BgHorizonTexId != 0)
+                {
+                    const float tileW = 1280.0f * 1.25f;
+                    const float autoX = -std::fmod(m_storyAnimTime * 38.0f, tileW) - paddlePos.X * 0.04f;
+                    SpriteComponent sp{m_z1BgHorizonTexId, Color{255, 255, 255, 205}};
+                    context.Render.DrawSprite(sp, Transform2D{Vector2f{autoX, 325.0f}, 0.0f, Vector2f{1.25f, 1.20f}}, BlendMode::Alpha);
+                    context.Render.DrawSprite(sp, Transform2D{Vector2f{autoX + tileW, 325.0f}, 0.0f, Vector2f{1.25f, 1.20f}}, BlendMode::Alpha);
+                }
+                context.Render.DrawPointLight(Vector2f{0.0f, 340.0f}, 760.0f, Color{55, 210, 255, 255}, 0.35f, BlendMode::Add);
+            }
+            else if (biome == 1)
+            {
+                // Act II (1-4..1-6): Orbital Ascent — auto-scrolling stratosphere streaks + rising light beams + orbital ring!
+                for (int i = 0; i < 14; ++i)
+                {
+                    const float bx = std::fmod(static_cast<float>(i * 239 + 110), 1600.0f) - 800.0f - paddlePos.X * 0.04f;
+                    const float by = std::fmod(static_cast<float>(i * 157) + m_storyAnimTime * (115.0f + (i % 3) * 45.0f), 980.0f) - 490.0f;
+                    const Color beamCol = (i % 2 == 0) ? Color{85, 225, 255, 42} : Color{185, 115, 255, 38};
+                    context.Render.DrawLine(Vector2f{bx, by - 55.0f}, Vector2f{bx, by + 55.0f}, beamCol, 2.5f);
+                }
+                if (m_z1BgOrbitalRingTexId != 0)
+                {
+                    const float ringDriftY = 235.0f + std::sin(m_storyAnimTime * 0.45f) * 24.0f;
+                    const float ringDriftX = std::sin(m_storyAnimTime * 0.25f) * 45.0f - paddlePos.X * 0.05f;
+                    SpriteComponent sp{m_z1BgOrbitalRingTexId, Color{255, 255, 255, 215}};
+                    context.Render.DrawSprite(sp, Transform2D{Vector2f{ringDriftX, ringDriftY}, 0.0f, Vector2f{1.35f, 1.25f}}, BlendMode::Alpha);
+                }
+                context.Render.DrawPointLight(Vector2f{0.0f, -240.0f}, 640.0f, Color{135, 110, 255, 255}, 0.42f, BlendMode::Add);
+            }
+            else if (biome == 2)
+            {
+                // Act III Deep Space: glowing plasma horizon wash + drifting orbital bricks
+                context.Render.DrawPointLight(Vector2f{0.0f, -280.0f}, 620.0f, Color{185, 65, 255, 255}, 0.45f, BlendMode::Add);
+                for (int i = 0; i < 6; ++i)
+                {
+                    const float bx = std::fmod(static_cast<float>(i * 283 + 120), 1440.0f) - 720.0f - paddlePos.X * 0.05f;
+                    const float by = std::fmod(static_cast<float>(i * 190) + m_storyAnimTime * (26.0f + (i % 3) * 10.0f), 980.0f) - 490.0f;
+                    const float rot = m_storyAnimTime * ((i % 2 == 0) ? 18.0f : -15.0f) + static_cast<float>(i * 40);
+                    context.Render.DrawRectangle(54.0f, 20.0f, Transform2D{Vector2f{bx, by}, rot}, Color{30, 22, 62, 130});
+                    context.Render.DrawRectangleOutline(54.0f, 20.0f, Transform2D{Vector2f{bx, by}, rot}, Color{190, 95, 255, 145}, 1.5f);
+                }
+            }
+            return true;
+        }
+    }
+    return false;
 }
 
 bool StoryScene::IsGameOver() const
@@ -293,7 +410,7 @@ bool StoryScene::IsLevelCleared() const
     {
         return m_bossDefeated;
     }
-    return m_brickCount <= 0 && !IsCountdownActive();
+    return m_brickCount <= 0 && m_stageCurrentWave >= m_stageTotalWaves && !IsCountdownActive();
 }
 
 bool StoryScene::HasNextLevel() const
@@ -442,7 +559,11 @@ void StoryScene::StartLevelTransition()
     if (mp_context)
     {
         mp_context->Audio.ResetMusicPitch();
-        if (m_musicEnabled) mp_context->Audio.FadeOutMusic(0.75f);
+        // Always fade out current stage music cleanly when a level is completed
+        if (m_musicEnabled)
+        {
+            mp_context->Audio.FadeOutMusic(0.75f);
+        }
         if (m_audioEnabled && m_levelClearSfxId != 0)
         {
             mp_context->Audio.PlaySfx(m_levelClearSfxId, 58.0f);
@@ -592,6 +713,12 @@ void StoryScene::LoadNode(int nodeIndex)
 
     m_triangleProjectiles.clear();
     m_turretBricks.clear();
+    m_patrolDrones.clear();
+    m_plasmaCellBricks.clear();
+    m_stageBumpers.clear();
+    m_stageCurrentWave = 1;
+    m_stageTotalWaves = 1;
+    m_waveTransitionTimer = 0.0f;
     m_resultsState.Reset();
     m_resultsSparkles.clear();
     m_returningToMap = false;
@@ -674,18 +801,57 @@ void StoryScene::LoadNode(int nodeIndex)
     StartCountdown();
 }
 
+static float GetStageTrackPlayDuration(const std::string& path)
+{
+    // Tracks shorter than 20s loop twice before advancing; longer tracks play once then crossfade to next!
+    float baseSec = 60.0f;
+    if (path.find("Game-1.ogg") != std::string::npos) baseSec = 18.0f;
+    else if (path.find("Game-2.ogg") != std::string::npos) baseSec = 18.0f;
+    else if (path.find("Game-3.ogg") != std::string::npos) baseSec = 18.0f;
+    else if (path.find("z1_ascent_orbital.wav") != std::string::npos) baseSec = 88.0f;
+    else if (path.find("z1_deep_space_approach.wav") != std::string::npos) baseSec = 116.0f;
+    return (baseSec < 20.0f) ? (baseSec * 2.0f) : baseSec;
+}
+
 void StoryScene::ApplyStoryNodeAudio(const StoryNode& node)
 {
-    m_activeMusicPath = node.MusicPath;
+    m_stagePlaylist.clear();
+    m_stagePlaylistIndex = 0;
+    m_stageTrackElapsed = 0.0f;
     m_activeMusicPitch = 1.0f;
 
-    if (!mp_context || !m_musicEnabled || m_activeMusicPath.empty())
+    if (!mp_context || !m_musicEnabled)
     {
         return;
     }
 
+    // Build per-stage playlist (each stage starts fresh from track 0; Boss keeps only plasma_ultimate.wav!)
+    if (node.ChapterIndex == 0 && !node.IsBossNode)
+    {
+        switch (node.NodeIndex)
+        {
+        case 0: m_stagePlaylist = {"Resources/audio/music/Game-1.ogg", "Resources/audio/music/z1_ascent_orbital.wav"}; break;
+        case 1: m_stagePlaylist = {"Resources/audio/music/Game-1.ogg", "Resources/audio/music/Game-2.ogg", "Resources/audio/music/z1_ascent_orbital.wav"}; break;
+        case 2: m_stagePlaylist = {"Resources/audio/music/Game-2.ogg", "Resources/audio/music/z1_ascent_orbital.wav", "Resources/audio/music/Game-1.ogg"}; break;
+        case 3: m_stagePlaylist = {"Resources/audio/music/z1_ascent_orbital.wav", "Resources/audio/music/Game-1.ogg"}; break;
+        case 4: m_stagePlaylist = {"Resources/audio/music/z1_ascent_orbital.wav", "Resources/audio/music/Game-2.ogg", "Resources/audio/music/z1_deep_space_approach.wav"}; break;
+        case 5: m_stagePlaylist = {"Resources/audio/music/z1_ascent_orbital.wav", "Resources/audio/music/z1_deep_space_approach.wav"}; break;
+        case 6: m_stagePlaylist = {"Resources/audio/music/z1_deep_space_approach.wav", "Resources/audio/music/z1_ascent_orbital.wav"}; break;
+        case 7: m_stagePlaylist = {"Resources/audio/music/z1_deep_space_approach.wav", "Resources/audio/music/Game-3.ogg", "Resources/audio/music/z1_ascent_orbital.wav"}; break;
+        default: m_stagePlaylist = {"Resources/audio/music/z1_deep_space_approach.wav", "Resources/audio/music/z1_ascent_orbital.wav", "Resources/audio/music/Game-3.ogg"}; break;
+        }
+    }
+    else if (!node.MusicPath.empty())
+    {
+        m_stagePlaylist.push_back(node.MusicPath);
+    }
+
+    if (m_stagePlaylist.empty()) return;
+
+    m_activeMusicPath = m_stagePlaylist[0];
+    m_stageTrackDuration = GetStageTrackPlayDuration(m_activeMusicPath);
     mp_context->Audio.ResetMusicPitch();
-    mp_context->Audio.FadeToMusic(m_activeMusicPath, 0.75f, AudioMixer::kNominalMusicLevel, true);
+    mp_context->Audio.FadeToMusic(m_activeMusicPath, 0.65f, AudioMixer::kNominalMusicLevel, true);
 }
 
 void StoryScene::InitChapterAmbience()
@@ -816,6 +982,12 @@ void StoryScene::SetupNodePlayfield(int nodeIndex)
     m_bossShieldBricks.clear();
     m_triangleProjectiles.clear();
     m_turretBricks.clear();
+    m_patrolDrones.clear();
+    m_plasmaCellBricks.clear();
+    m_stageBumpers.clear();
+    m_stageCurrentWave = 1;
+    m_stageTotalWaves = 1;
+    m_waveTransitionTimer = 0.0f;
 
     std::vector<Entity> toRemove;
     m_registry.View<BrickComponent>([&](Entity e, BrickComponent&) {
@@ -856,6 +1028,18 @@ void StoryScene::SetupNodePlayfield(int nodeIndex)
 
 void StoryScene::BuildStageLayout(const StoryNode& node, const StoryChapterTheme& theme)
 {
+    m_patrolDrones.clear();
+    m_plasmaCellBricks.clear();
+    m_stageBumpers.clear();
+    m_stageCurrentWave = 1;
+    m_stageTotalWaves = std::max(1, node.TotalWaves);
+    m_waveTransitionTimer = 0.0f;
+
+    BuildStageWave(node, theme, 1);
+}
+
+void StoryScene::BuildStageWave(const StoryNode& node, const StoryChapterTheme& theme, int waveIndex)
+{
     const int rows = 7;
     const int cols = 10;
     const float brickWidth = 96.0f;
@@ -865,7 +1049,18 @@ void StoryScene::BuildStageLayout(const StoryNode& node, const StoryChapterTheme
     const float startX = -totalW * 0.5f + brickWidth * 0.5f;
     const float startY = -280.0f;
 
-    auto spawnBrickAt = [&](int r, int c, BrickType type, uint8_t armor, const Color& tint, bool isTurret, float turretCooldown = 3.2f)
+    // Zone 1 progressive color palette shifts from Neon Cyan (Act I) -> Indigo/Violet (Act II) -> Plasma Magenta (Act III)
+    std::array<Color, 4> pal = theme.BrickPalette;
+    if (node.ChapterIndex == 0 && node.SubBiome == 1)
+    {
+        pal = {Color{95, 225, 255, 255}, Color{125, 135, 255, 255}, Color{178, 105, 255, 255}, Color{210, 235, 255, 255}};
+    }
+    else if (node.ChapterIndex == 0 && node.SubBiome == 2)
+    {
+        pal = {Color{225, 95, 255, 255}, Color{110, 235, 255, 255}, Color{255, 78, 185, 255}, Color{165, 115, 255, 255}};
+    }
+
+    auto spawnBrickAt = [&](int r, int c, BrickType type, uint8_t armor, const Color& tint, bool isTurret, float turretCooldown = 3.2f) -> Entity
     {
         const Vector2f pos{startX + c * (brickWidth + spacing), startY + r * (brickHeight + spacing)};
         Entity brick = BrickFactory::Create(m_registry, pos.X, pos.Y, type, false, m_brickTexId, armor);
@@ -879,54 +1074,317 @@ void StoryScene::BuildStageLayout(const StoryNode& node, const StoryChapterTheme
             m_turretBricks.push_back(TurretBrick{brick, 3.4f + static_cast<float>(c) * 0.65f, turretCooldown, tint});
         }
         m_brickCount++;
+        return brick;
     };
+
+    auto spawnDroneAt = [&](int r, float baseX, float amp, float speed, uint8_t armor = 1)
+    {
+        const float y = startY + r * (brickHeight + spacing);
+        const uint32_t tex = (m_z1DroneFrames[0] != 0) ? m_z1DroneFrames[0] : m_brickTexId;
+        Entity drone = BrickFactory::Create(m_registry, baseX, y, BrickType::Hard, false, tex, armor);
+        if (m_registry.HasComponent<SpriteComponent>(drone))
+        {
+            m_registry.GetComponent<SpriteComponent>(drone).Tint = Colors::White;
+        }
+        BeginBrickDescent(drone, y, 300.0f, 380.0f);
+        m_patrolDrones.push_back(PatrolDroneBrick{drone, baseX, amp, speed, static_cast<float>(m_patrolDrones.size()) * 1.4f});
+        m_brickCount++;
+    };
+
+    auto spawnPlasmaCellAt = [&](int r, int c)
+    {
+        const Vector2f pos{startX + c * (brickWidth + spacing), startY + r * (brickHeight + spacing)};
+        const uint32_t tex = (m_z1PlasmaCellFrames[0] != 0) ? m_z1PlasmaCellFrames[0] : m_brickTexId;
+        Entity cell = BrickFactory::Create(m_registry, pos.X, pos.Y, BrickType::Bomb, false, tex, 0);
+        if (m_registry.HasComponent<SpriteComponent>(cell))
+        {
+            m_registry.GetComponent<SpriteComponent>(cell).Tint = Colors::White;
+        }
+        BeginBrickDescent(cell, pos.Y, 320.0f, 390.0f);
+        m_plasmaCellBricks.push_back(cell);
+        m_brickCount++;
+    };
+
+    // Place moving orbital bumpers on Wave 1 for Zone 1 stages (dynamic obstacles starting from 1-2!)
+    if (waveIndex == 1 && node.ChapterIndex == 0 && !node.IsBossNode)
+    {
+        auto addBumper = [&](Vector2f pos, float r, float ampX, float spd, float phase, Color col) {
+            m_stageBumpers.push_back(StageOrbitalBumper{pos, pos, r, 0.0f, 0.0f, ampX, spd, phase, col});
+        };
+        if (node.NodeIndex == 1)
+        {
+            addBumper(Vector2f{0.0f, 70.0f}, 28.0f, 160.0f, 1.3f, 0.0f, Color{85, 236, 255, 255});
+        }
+        else if (node.NodeIndex == 2 || node.NodeIndex == 3)
+        {
+            addBumper(Vector2f{-320.0f, 55.0f}, 30.0f, 75.0f, 1.4f, 0.0f, Color{85, 236, 255, 255});
+            addBumper(Vector2f{ 320.0f, 55.0f}, 30.0f, 75.0f, 1.4f, 3.14f, Color{85, 236, 255, 255});
+        }
+        else if (node.NodeIndex == 4 || node.NodeIndex == 5 || node.NodeIndex == 6)
+        {
+            addBumper(Vector2f{-370.0f, 35.0f}, 32.0f, 95.0f, 1.6f, 0.0f, Color{180, 105, 255, 255});
+            addBumper(Vector2f{ 370.0f, 35.0f}, 32.0f, 95.0f, 1.6f, 3.14f, Color{180, 105, 255, 255});
+            addBumper(Vector2f{   0.0f, 92.0f}, 28.0f, 150.0f, 1.8f, 1.57f, Color{85, 236, 255, 255});
+        }
+        else if (node.NodeIndex >= 7 && node.NodeIndex <= 8)
+        {
+            addBumper(Vector2f{-410.0f, 45.0f}, 32.0f, 80.0f, 1.8f, 0.0f, Color{230, 88, 255, 255});
+            addBumper(Vector2f{ 410.0f, 45.0f}, 32.0f, 80.0f, 1.8f, 3.14f, Color{230, 88, 255, 255});
+            addBumper(Vector2f{-175.0f, 98.0f}, 28.0f, 110.0f, 2.0f, 1.0f, Color{85, 236, 255, 255});
+            addBumper(Vector2f{ 175.0f, 98.0f}, 28.0f, 110.0f, 2.0f, 4.14f, Color{85, 236, 255, 255});
+        }
+    }
+
+    // Guarantee 2-3 bright Power-Up bricks on a clean dedicated lower row so they NEVER overlap other bricks!
+    if (node.ChapterIndex == 0 && !node.IsBossNode)
+    {
+        auto spawnPowerUpBrickAt = [&](int r, int c, const Color& tint) {
+            const Vector2f pos{startX + c * (brickWidth + spacing), startY + r * (brickHeight + spacing)};
+            Entity b = BrickFactory::Create(m_registry, pos.X, pos.Y, BrickType::Light, true, m_brickTexId, 0);
+            if (m_registry.HasComponent<SpriteComponent>(b))
+            {
+                m_registry.GetComponent<SpriteComponent>(b).Tint = tint;
+            }
+            BeginBrickDescent(b, pos.Y, 320.0f, 390.0f);
+            m_brickCount++;
+        };
+        spawnPowerUpBrickAt(6, 1, Color{85, 255, 195, 255});
+        spawnPowerUpBrickAt(6, 8, Color{255, 224, 78, 255});
+        if (waveIndex >= 2)
+        {
+            spawnPowerUpBrickAt(6, 4, Color{110, 235, 255, 255});
+        }
+    }
 
     switch (node.NodeIndex)
     {
-    case 0: // 1-1 PERIMETER GATE
-        for (int r = 0; r < 6; ++r)
+    case 0: // 1-1 PERIMETER GATE (Act I — 1 Wave)
+        for (int r = 0; r < 5; ++r)
         {
             for (int c = 0; c < cols; ++c)
             {
                 if (r == 0 && (c == 0 || c == 9)) continue;
-                if (r >= 4 && (c == 4 || c == 5)) continue;
-                const bool isTurret = (r == 2 && (c == 2 || c == 7));
-                if (isTurret)
-                {
-                    spawnBrickAt(r, c, BrickType::Hard, 1, theme.TurretColor, true, 3.6f);
-                }
+                if (r >= 3 && (c == 4 || c == 5)) continue;
+                if (r == 4 && (c == 1 || c == 8)) continue; // Reserved for Power-Up bricks
+                if (r == 2 && (c == 2 || c == 7))
+                    spawnBrickAt(r, c, BrickType::Hard, 1, theme.TurretColor, true, 3.8f);
                 else
-                {
-                    const BrickType t = (r == 0) ? BrickType::Hard : ((r <= 2) ? BrickType::Medium : BrickType::Light);
-                    const uint8_t armor = (r == 0) ? 1 : 0;
-                    spawnBrickAt(r, c, t, armor, theme.BrickPalette[static_cast<size_t>(r % 4)], false);
-                }
+                    spawnBrickAt(r, c, (r == 0) ? BrickType::Hard : ((r <= 2) ? BrickType::Medium : BrickType::Light),
+                                 (r == 0) ? 1 : 0, pal[static_cast<size_t>(r % 4)], false);
             }
         }
+        spawnDroneAt(5, 0.0f, 220.0f, 1.4f, 1);
         break;
 
-    case 1: // 1-2 FIREWALL CORRIDOR
-        for (int r = 0; r < rows; ++r)
+    case 1: // 1-2 FIREWALL CORRIDOR (Act I — 2 Waves: Pylons -> Patrol Drone Ambush)
+        if (waveIndex == 1)
         {
-            for (int c = 0; c < cols; ++c)
-            {
-                if ((c == 4 || c == 5) && r >= 2 && r <= 5) continue;
-                const bool isTurret = (r == 2 && (c == 1 || c == 8)) || (r == 1 && c == 4);
-                if (isTurret)
+            for (int r = 0; r < 5; ++r)
+                for (int c = 0; c < cols; ++c)
                 {
-                    spawnBrickAt(r, c, BrickType::Hard, 2, theme.TurretColor, true, 3.1f);
+                    if (c == 4 || c == 5) continue;
+                    if (r == 2 && (c == 1 || c == 8))
+                        spawnBrickAt(r, c, BrickType::Hard, 1, theme.TurretColor, true, 3.4f);
+                    else
+                        spawnBrickAt(r, c, (r == 0) ? BrickType::Hard : BrickType::Medium, (r == 0) ? 1 : 0, pal[static_cast<size_t>((r + c) % 4)], false);
                 }
-                else
-                {
-                    const BrickType t = (r <= 1) ? BrickType::Hard : ((r <= 4) ? BrickType::Medium : BrickType::Light);
-                    const uint8_t armor = (r == 0) ? 2 : ((r == 1) ? 1 : 0);
-                    spawnBrickAt(r, c, t, armor, theme.BrickPalette[static_cast<size_t>((r + c) % 4)], false);
-                }
-            }
+        }
+        else
+        {
+            for (int c = 1; c < cols - 1; ++c)
+                spawnBrickAt(0, c, BrickType::Medium, 1, pal[static_cast<size_t>(c % 4)], false);
+            spawnDroneAt(2, -220.0f, 150.0f, 1.5f, 1);
+            spawnDroneAt(2,  220.0f, 150.0f, 1.5f, 1);
+            spawnDroneAt(4,    0.0f, 240.0f, 1.8f, 1);
         }
         break;
 
-    case 3: // 2-1 CORRUPTED CONDUIT
+    case 2: // 1-3 RELAY OUTPOST (Act I — 2 Waves: Bumpers + Unstable Plasma Cells!)
+        if (waveIndex == 1)
+        {
+            for (int r = 0; r < 5; ++r)
+                for (int c = 1; c < cols - 1; ++c)
+                {
+                    if (r == 2 && (c == 3 || c == 6)) spawnPlasmaCellAt(r, c);
+                    else if (r == 1 && (c == 1 || c == 8)) spawnBrickAt(r, c, BrickType::Hard, 1, theme.TurretColor, true, 3.3f);
+                    else spawnBrickAt(r, c, (r <= 1) ? BrickType::Hard : BrickType::Medium, (r == 0) ? 1 : 0, pal[static_cast<size_t>(r % 4)], false);
+                }
+        }
+        else
+        {
+            for (int c = 2; c <= 7; ++c)
+                spawnBrickAt(1, c, BrickType::Hard, 1, pal[static_cast<size_t>(c % 4)], false);
+            spawnPlasmaCellAt(2, 4);
+            spawnPlasmaCellAt(2, 5);
+            spawnDroneAt(4, -200.0f, 160.0f, 1.7f, 1);
+            spawnDroneAt(4,  200.0f, 160.0f, 1.7f, 1);
+        }
+        break;
+
+    case 3: // 1-4 SKYLINE ELEVATOR (Act II Orbital Ascent — 2 Waves: V-Formation + Drone Squadron)
+        if (waveIndex == 1)
+        {
+            for (int r = 0; r < 5; ++r)
+                for (int c = 0; c < cols; ++c)
+                {
+                    if (c < r || c >= cols - r) continue;
+                    if (r == 1 && (c == 2 || c == 7)) spawnBrickAt(r, c, BrickType::Hard, 2, theme.TurretColor, true, 3.0f);
+                    else spawnBrickAt(r, c, (r <= 1) ? BrickType::Hard : BrickType::Medium, (r == 0) ? 2 : 1, pal[static_cast<size_t>(r % 4)], false);
+                }
+        }
+        else
+        {
+            spawnDroneAt(1, -240.0f, 140.0f, 1.8f, 1);
+            spawnDroneAt(1,  240.0f, 140.0f, 1.8f, 1);
+            spawnDroneAt(3, -140.0f, 220.0f, 2.0f, 1);
+            spawnDroneAt(3,  140.0f, 220.0f, 2.0f, 1);
+            spawnPlasmaCellAt(2, 4);
+            spawnPlasmaCellAt(2, 5);
+        }
+        break;
+
+    case 4: // 1-5 STRATO-TURRET ARRAY (Act II — 2 Waves: Turret Battery + Plasma Chain)
+        if (waveIndex == 1)
+        {
+            for (int r = 0; r < 5; ++r)
+                for (int c = 0; c < cols; ++c)
+                {
+                    if ((r + c) % 2 == 1 && r >= 3) continue;
+                    if (r == 2 && (c == 1 || c == 4 || c == 5 || c == 8))
+                        spawnBrickAt(r, c, BrickType::Hard, 2, theme.TurretColor, true, 2.9f);
+                    else if (r == 1 && (c == 3 || c == 6))
+                        spawnPlasmaCellAt(r, c);
+                    else
+                        spawnBrickAt(r, c, (r == 0) ? BrickType::Hard : BrickType::Medium, (r == 0) ? 2 : 1, pal[static_cast<size_t>((r + c) % 4)], false);
+                }
+        }
+        else
+        {
+            for (int r = 0; r < 3; ++r)
+                for (int c = 1; c < cols - 1; ++c)
+                {
+                    if (r == 1 && (c == 2 || c == 4 || c == 5 || c == 7)) spawnPlasmaCellAt(r, c);
+                    else spawnBrickAt(r, c, BrickType::Hard, 1, pal[static_cast<size_t>(r % 4)], false);
+                }
+            spawnDroneAt(4, 0.0f, 320.0f, 2.1f, 2);
+        }
+        break;
+
+    case 5: // 1-6 ORBITAL RING GATE (Act II Finale — 3 Waves!)
+        if (waveIndex == 1)
+        {
+            for (int r = 0; r < 4; ++r)
+                for (int c = 1; c < cols - 1; ++c)
+                    spawnBrickAt(r, c, (r == 0) ? BrickType::Hard : BrickType::Medium, (r == 0) ? 2 : 1, pal[static_cast<size_t>(r % 4)], (r == 2 && (c == 2 || c == 7)), 2.9f);
+        }
+        else if (waveIndex == 2)
+        {
+            spawnDroneAt(1, -260.0f, 140.0f, 2.0f, 1);
+            spawnDroneAt(1,  260.0f, 140.0f, 2.0f, 1);
+            spawnDroneAt(3, -180.0f, 200.0f, 2.2f, 2);
+            spawnDroneAt(3,  180.0f, 200.0f, 2.2f, 2);
+        }
+        else
+        {
+            for (int c = 2; c <= 7; ++c) spawnBrickAt(0, c, BrickType::Hard, 2, pal[2], false);
+            spawnPlasmaCellAt(1, 3);
+            spawnPlasmaCellAt(1, 6);
+            spawnBrickAt(2, 4, BrickType::Hard, 2, theme.TurretColor, true, 2.6f);
+            spawnBrickAt(2, 5, BrickType::Hard, 2, theme.TurretColor, true, 2.6f);
+        }
+        break;
+
+    case 6: // 1-7 ASTEROID DRIFT (Act III Deep Space — 2 Waves + Distortion Hazard)
+        if (waveIndex == 1)
+        {
+            for (int r = 0; r < 5; ++r)
+                for (int c = 0; c < cols; ++c)
+                {
+                    if ((r * 3 + c * 2) % 4 == 0) continue;
+                    if (r == 2 && (c == 2 || c == 7)) spawnPlasmaCellAt(r, c);
+                    else spawnBrickAt(r, c, (r <= 1) ? BrickType::Hard : BrickType::Medium, (r == 0) ? 2 : 1, pal[static_cast<size_t>((r + c) % 4)], (r == 1 && (c == 4 || c == 5)), 2.8f);
+                }
+            SpawnHazardZone(Vector2f{0.0f, 165.0f}, Vector2f{195.0f, 52.0f}, HazardEffectType::ScreenGlitch, 1.25f);
+        }
+        else
+        {
+            spawnDroneAt(1, -260.0f, 160.0f, 2.2f, 2);
+            spawnDroneAt(1,  260.0f, 160.0f, 2.2f, 2);
+            spawnDroneAt(3,    0.0f, 340.0f, 2.4f, 2);
+            spawnPlasmaCellAt(2, 3);
+            spawnPlasmaCellAt(2, 6);
+        }
+        break;
+
+    case 7: // 1-8 PLASMA CONDUIT (Act III — 3 Escalating Waves!)
+        if (waveIndex == 1)
+        {
+            for (int r = 0; r < 4; ++r)
+                for (int c = 0; c < cols; ++c)
+                {
+                    if (r == 1 && (c == 2 || c == 4 || c == 5 || c == 7)) spawnPlasmaCellAt(r, c);
+                    else spawnBrickAt(r, c, BrickType::Hard, (r == 0) ? 2 : 1, pal[static_cast<size_t>(r % 4)], false);
+                }
+        }
+        else if (waveIndex == 2)
+        {
+            for (int c = 1; c < cols - 1; ++c)
+                spawnBrickAt(0, c, BrickType::Hard, 2, pal[0], (c == 2 || c == 7), 2.7f);
+            spawnDroneAt(2, -220.0f, 180.0f, 2.2f, 2);
+            spawnDroneAt(2,  220.0f, 180.0f, 2.2f, 2);
+            spawnPlasmaCellAt(3, 4);
+            spawnPlasmaCellAt(3, 5);
+        }
+        else
+        {
+            spawnDroneAt(1, -240.0f, 180.0f, 2.4f, 2);
+            spawnDroneAt(1,  240.0f, 180.0f, 2.4f, 2);
+            spawnDroneAt(3, -150.0f, 240.0f, 2.5f, 2);
+            spawnDroneAt(3,  150.0f, 240.0f, 2.5f, 2);
+            spawnPlasmaCellAt(2, 4);
+            spawnPlasmaCellAt(2, 5);
+        }
+        break;
+
+    case 8: // 1-9 DREADNOUGHT VANGUARD (Act III Finale — 3 Waves in Spaceship Escort Formation!)
+        if (waveIndex == 1)
+        {
+            // Winged vanguard hull shape
+            for (int r = 0; r < 5; ++r)
+                for (int c = 0; c < cols; ++c)
+                {
+                    const int distCenter = std::abs(c - 4) + (c > 4 ? -1 : 0);
+                    if (r == 4 && distCenter > 1) continue;
+                    if (r == 3 && distCenter > 2) continue;
+                    if (r == 2 && (c == 2 || c == 7)) spawnBrickAt(r, c, BrickType::Hard, 2, theme.TurretColor, true, 2.5f);
+                    else if (r == 1 && (c == 4 || c == 5)) spawnPlasmaCellAt(r, c);
+                    else spawnBrickAt(r, c, BrickType::Hard, (r == 0) ? 2 : 1, pal[static_cast<size_t>((r + distCenter) % 4)], false);
+                }
+        }
+        else if (waveIndex == 2)
+        {
+            for (int c = 1; c < cols - 1; ++c)
+                spawnBrickAt(0, c, BrickType::Hard, 2, pal[2], (c == 1 || c == 4 || c == 5 || c == 8), 2.5f);
+            spawnDroneAt(2, -260.0f, 160.0f, 2.4f, 2);
+            spawnDroneAt(2,  260.0f, 160.0f, 2.4f, 2);
+            spawnPlasmaCellAt(3, 3);
+            spawnPlasmaCellAt(3, 6);
+        }
+        else
+        {
+            spawnDroneAt(0,    0.0f, 360.0f, 2.6f, 2);
+            spawnDroneAt(2, -240.0f, 180.0f, 2.5f, 2);
+            spawnDroneAt(2,  240.0f, 180.0f, 2.5f, 2);
+            spawnPlasmaCellAt(1, 3);
+            spawnPlasmaCellAt(1, 4);
+            spawnPlasmaCellAt(1, 5);
+            spawnPlasmaCellAt(1, 6);
+            spawnBrickAt(3, 4, BrickType::Hard, 2, theme.TurretColor, true, 2.4f);
+            spawnBrickAt(3, 5, BrickType::Hard, 2, theme.TurretColor, true, 2.4f);
+        }
+        break;
+
+    case 10: // 2-1 CORRUPTED CONDUIT
         for (int r = 0; r < rows; ++r)
         {
             for (int c = 0; c < cols; ++c)
@@ -953,7 +1411,7 @@ void StoryScene::BuildStageLayout(const StoryNode& node, const StoryChapterTheme
         SpawnHazardZone(Vector2f{0.0f, 175.0f}, Vector2f{210.0f, 54.0f}, HazardEffectType::ScreenGlitch, 1.3f);
         break;
 
-    case 4: // 2-2 SLAG REACTOR
+    case 11: // 2-2 SLAG REACTOR
         for (int r = 0; r < rows; ++r)
         {
             for (int c = 0; c < cols; ++c)
@@ -981,7 +1439,7 @@ void StoryScene::BuildStageLayout(const StoryNode& node, const StoryChapterTheme
         SpawnHazardZone(Vector2f{250.0f, 165.0f}, Vector2f{175.0f, 52.0f}, HazardEffectType::CameraTilt, 1.3f);
         break;
 
-    case 6: // 3-1 ABYSSAL RELAY
+    case 13: // 3-1 ABYSSAL RELAY
         for (int r = 0; r < rows; ++r)
         {
             for (int c = 0; c < cols; ++c)
@@ -1009,7 +1467,7 @@ void StoryScene::BuildStageLayout(const StoryNode& node, const StoryChapterTheme
         SpawnHazardZone(Vector2f{0.0f, 155.0f}, Vector2f{220.0f, 56.0f}, HazardEffectType::AllMaluses, 1.35f);
         break;
 
-    case 7: // 3-2 SINGULARITY SPIRE
+    case 14: // 3-2 SINGULARITY SPIRE
     default:
         for (int r = 0; r < rows; ++r)
         {
@@ -1380,9 +1838,24 @@ void StoryScene::OnUpdate(float dt, GameContext& context)
 
     UpdateTurretBricks(dt, context);
     UpdateTriangleProjectiles(dt, context);
+    UpdateZone1Mechanics(dt, context);
 
     if (IsBossEncounter())
     {
+        // Debug / test shortcut: press 'H' to set Boss HP to 1 (triggers Plasma Boss 1-HP Final Stand!)
+        if (context.Input.IsKeyPress(KeyCode::H) && !m_bossFsm.GetRuntime().DefeatCinematicComplete)
+        {
+            auto& rt = m_bossFsm.GetRuntime();
+            rt.CurrentHealth = 1.0f;
+            if (IsPlasmaDreadnoughtEncounter() && m_bossFsm.GetCurrentStateId() != BossBehaviorState::Defeated)
+            {
+                m_bossCombatScratch.ResetFrameCommands();
+                m_bossFsm.TransitionTo(BossBehaviorState::Defeated, m_bossCombatScratch);
+                ProcessBossCombatOutput(m_bossCombatScratch, context);
+            }
+            SyncBossEntityFromRuntime();
+        }
+
         UpdateBoss(dt, context);
         UpdateBossLasers(dt, context);
         UpdateBossProjectiles(dt, context);
@@ -1450,18 +1923,18 @@ void StoryScene::ProcessBossCombatOutput(const BossCombatContext& combatCtx, Gam
         m_plasmaArena.EmitShockwave(slamPos, 16.0f, 280.0f, 0.38f, Color{95, 240, 255, 245}, 4.5f);
         m_plasmaArena.EmitBurst(slamPos, Color{255, 110, 215, 255}, 36, 150.0f, 430.0f);
 
-        // 2. Shake loose 4 tactical power-ups from the ceiling across the arena!
-        static const PowerUpType kSlamDrops[6] = {
-            PowerUpType::FireBall, PowerUpType::ExpandPaddle, PowerUpType::ShieldBarrier,
-            PowerUpType::Storm, PowerUpType::BigBall, PowerUpType::RepairKit
+        // 2. Shake loose 4 tactical power-ups from the ceiling (5-item Plasma Boss pool!)
+        static const PowerUpType kSlamDrops[5] = {
+            PowerUpType::MultiBall, PowerUpType::ExpandPaddle, PowerUpType::BottomBarrier,
+            PowerUpType::ExtraLife, PowerUpType::BigBall
         };
-        const size_t baseIdx = static_cast<size_t>(std::abs(static_cast<int>(m_storyAnimTime * 7.0f))) % 6;
+        const size_t baseIdx = static_cast<size_t>(std::abs(static_cast<int>(m_storyAnimTime * 7.0f))) % 5;
         const float dropXs[4] = {-440.0f, -155.0f, 155.0f, 440.0f};
         const float dropYs[4] = {-365.0f, -405.0f, -380.0f, -420.0f};
         SpawnPowerUpCapsule(Vector2f{dropXs[0], dropYs[0]}, PowerUpType::MultiBall);
         SpawnPowerUpCapsule(Vector2f{dropXs[1], dropYs[1]}, kSlamDrops[baseIdx]);
-        SpawnPowerUpCapsule(Vector2f{dropXs[2], dropYs[2]}, PowerUpType::MultiBall);
-        SpawnPowerUpCapsule(Vector2f{dropXs[3], dropYs[3]}, kSlamDrops[(baseIdx + 2) % 6]);
+        SpawnPowerUpCapsule(Vector2f{dropXs[2], dropYs[2]}, PowerUpType::BigBall);
+        SpawnPowerUpCapsule(Vector2f{dropXs[3], dropYs[3]}, kSlamDrops[(baseIdx + 2) % 5]);
 
         // 3. Dislodge 6 tumbling orbiting space bricks from the ceiling (explode on ball, paddle, or floor!)
         m_plasmaArena.SpawnFallingSpaceBricks(6);
@@ -1640,6 +2113,56 @@ void StoryScene::UpdateBoss(float dt, GameContext& context)
 
     m_bossFsm.Update(m_bossCombatScratch);
     const bool triggerExpel = m_bossCombatScratch.TriggerGravityExpel;
+    auto& bossRt = m_bossFsm.GetRuntime();
+
+    // Rising edge of Gravity Field Grab: IMMEDIATELY pull in 6 off-screen orbital bricks + 3 power-ups toward the boss!
+    // Players can break the orbiting bricks or intercept Heart power-ups BEFORE the boss expels or absorbs them!
+    static bool s_wasGravityAttracting = false;
+    const bool isGravityAttracting = IsPlasmaDreadnoughtEncounter() && bossRt.GravityFieldActive && !bossRt.GravityFieldExpelling;
+    if (isGravityAttracting && !s_wasGravityAttracting)
+    {
+        const Vector2f origin = bossRt.CurrentPosition;
+        m_plasmaArena.SpawnFallingSpaceBricksRadial(origin, 6);
+        static const PowerUpType kGrabDrops[5] = {
+            PowerUpType::MultiBall, PowerUpType::ExpandPaddle, PowerUpType::BottomBarrier,
+            PowerUpType::ExtraLife, PowerUpType::BigBall
+        };
+        const size_t idx = static_cast<size_t>(std::abs(static_cast<int>(m_storyAnimTime * 5.0f))) % 5;
+        SpawnPowerUpCapsule(Vector2f{-760.0f, -260.0f}, PowerUpType::MultiBall);
+        SpawnPowerUpCapsule(Vector2f{   0.0f, -490.0f}, PowerUpType::ExtraLife);
+        SpawnPowerUpCapsule(Vector2f{ 760.0f, -260.0f}, kGrabDrops[idx]);
+    }
+    s_wasGravityAttracting = isGravityAttracting;
+
+    // During Gravity Field attraction: pull active power-up capsules toward the boss!
+    // If an ExtraLife (Heart) power-up reaches the boss, the boss absorbs it and REGENERATES HP with emerald VFX!
+    if (isGravityAttracting)
+    {
+        const Vector2f bossPos = bossRt.CurrentPosition;
+        m_registry.View<PowerUpComponent, Transform2D>([&](Entity e, PowerUpComponent& puc, Transform2D& tr) {
+            if (!m_registry.IsAlive(e) || m_registry.IsPendingDestroy(e)) return;
+            const Vector2f toBoss = bossPos - tr.Position;
+            const float dist = toBoss.Length();
+            if (dist > 1.0f)
+            {
+                tr.Position += (toBoss / dist) * (390.0f * dt);
+            }
+            if (dist < 68.0f && (puc.Type == PowerUpType::ExtraLife || puc.Type == PowerUpType::RepairKit))
+            {
+                m_registry.DestroyEntityDeferred(e);
+                bossRt.CurrentHealth = std::min(bossRt.MaxHealth, bossRt.CurrentHealth + 25.0f);
+                bossRt.RegenFlashTimer = 1.2f;
+                bossRt.ArenaLightColor = Color{72, 255, 165, 255};
+                bossRt.ArenaLightFlash = 0.75f;
+                m_plasmaArena.EmitBurst(bossPos, Color{85, 255, 175, 255}, 28, 90.0f, 260.0f);
+                m_plasmaArena.EmitShockwave(bossPos, 24.0f, 220.0f, 0.48f, Color{72, 255, 165, 245}, 5.0f);
+                if (m_audioEnabled && m_repairSfxId != 0)
+                {
+                    context.Audio.PlaySfx(m_repairSfxId, 86.0f, 0.92f);
+                }
+            }
+        });
+    }
     const float expelSpeed = m_bossCombatScratch.GravityExpelSpeed;
     const bool checkShipCharge = m_bossCombatScratch.CheckShipChargePaddleHit;
     const float shipChargeDmg = m_bossCombatScratch.ShipChargeDamage;
@@ -1748,6 +2271,10 @@ void StoryScene::UpdatePlasmaArenaCombat(float dt, GameContext& context, bool tr
         m_plasmaArena.UpdateMeteorsAndCollisions(dt, m_ballPhysicsScratch, paddlePos, paddleHalf,
                                                  hasPaddle && !IsPaddleExploding(), activeBallCount, durabilityRatio,
                                                  rt.Phase, arenaRes);
+        if (rt.HostileBumpersActive && m_ballState == BallState::Active)
+        {
+            m_plasmaArena.UpdateHostileBumpers(dt, paddlePos, paddleHalf, hasPaddle && !IsPaddleExploding(), arenaRes);
+        }
         m_plasmaArena.UpdatePowerUpSpawner(dt, rt.Phase, activeBallCount, durabilityRatio, arenaRes);
     }
 
@@ -2118,8 +2645,14 @@ void StoryScene::UpdateBossUltimatePlasmaOrbs(float dt, GameContext& context)
                     if (m_bossHitSfxId != 0) context.Audio.PlaySfx(m_bossHitSfxId, 86.0f, 1.0f);
                     if (m_sfxPaddleImpact != 0) context.Audio.PlaySfx(m_sfxPaddleImpact, 84.0f, 1.0f);
                 }
-                DamagePaddle(it->Damage, it->Position, context);
+                const float dmg = it->Damage;
+                const Vector2f impactPos = it->Position;
                 it = m_bossUltimatePlasmaOrbs.erase(it);
+                DamagePaddle(dmg, impactPos, context);
+                if (IsPaddleExploding())
+                {
+                    return;
+                }
                 continue;
             }
         }
@@ -2773,19 +3306,23 @@ void StoryScene::RenderResultsScreen(GameContext& context) const
     const float padX = 68.0f;
     const float contentW = cardRect.W - padX * 2.0f;
 
-    // 2. Main high-contrast Results Card + drop shadow + top accent bar
-    context.Render.DrawRectangle(cardRect.W + 14.0f, cardRect.H + 14.0f,
-                                 Transform2D{Vector2f{cardRect.X, cardRect.Y + 10.0f}},
-                                 Color{0, 0, 0, static_cast<uint8_t>(backdropT * 150.0f)});
-    context.Render.DrawRectangle(cardRect.W, cardRect.H,
-                                 Transform2D{Vector2f{cardRect.X, cardRect.Y}},
-                                 Color{14, 19, 32, static_cast<uint8_t>(entranceT * 252.0f)});
-    context.Render.DrawRectangle(cardRect.W, 7.0f,
-                                 Transform2D{Vector2f{cardRect.X, top + 3.5f}},
-                                 WithAlpha(snap.PrimaryAccent, cardAlpha));
-    context.Render.DrawRectangleOutline(cardRect.W, cardRect.H,
-                                        Transform2D{Vector2f{cardRect.X, cardRect.Y}},
-                                        WithAlpha(snap.PrimaryAccent, static_cast<uint8_t>(entranceT * 210.0f)), 2.5f);
+    // 2. Main Bespoke Retro Arcade Results Frame (soft drop shadow is integrated into the PNG!)
+    if (m_uiRecapFrameTexId != 0)
+    {
+        const float sx = (cardRect.W + 32.0f) / 920.0f;
+        const float sy = (cardRect.H + 32.0f) / 660.0f;
+        SpriteComponent frameSp{m_uiRecapFrameTexId, Color{255, 255, 255, cardAlpha}};
+        context.Render.DrawSprite(frameSp, Transform2D{Vector2f{cardRect.X, cardRect.Y}, 0.0f, Vector2f{sx, sy}}, BlendMode::Alpha);
+    }
+    else
+    {
+        context.Render.DrawRectangle(cardRect.W, cardRect.H,
+                                     Transform2D{Vector2f{cardRect.X, cardRect.Y}},
+                                     Color{14, 19, 32, static_cast<uint8_t>(entranceT * 252.0f)});
+        context.Render.DrawRectangleOutline(cardRect.W, cardRect.H,
+                                            Transform2D{Vector2f{cardRect.X, cardRect.Y}},
+                                            WithAlpha(snap.PrimaryAccent, static_cast<uint8_t>(entranceT * 210.0f)), 2.5f);
+    }
 
     // 3. Header: Status Banner + Completed Level Name
     const std::string statusTag = snap.IsCampaignFinal
@@ -2814,9 +3351,18 @@ void StoryScene::RenderResultsScreen(GameContext& context) const
         const float ringT = m_resultsState.GetStarRingProgress(i);
         const float baseR = (i == 1) ? 54.0f : 46.0f;
 
-        DrawResultsStar(context, starPos, baseR,
-                        Color{20, 26, 42, static_cast<uint8_t>(entranceT * 230.0f)},
-                        Color{86, 100, 130, static_cast<uint8_t>(entranceT * 215.0f)});
+        if (m_uiStarEmptyTexId != 0)
+        {
+            const float sc = (baseR * 2.55f) / 128.0f;
+            SpriteComponent emptySp{m_uiStarEmptyTexId, Color{255, 255, 255, static_cast<uint8_t>(entranceT * 255.0f)}};
+            context.Render.DrawSprite(emptySp, Transform2D{starPos, 0.0f, Vector2f{sc, sc}}, BlendMode::Alpha);
+        }
+        else
+        {
+            DrawResultsStar(context, starPos, baseR,
+                            Color{20, 26, 42, static_cast<uint8_t>(entranceT * 230.0f)},
+                            Color{86, 100, 130, static_cast<uint8_t>(entranceT * 215.0f)});
+        }
 
         if (ringT > 0.001f)
         {
@@ -2829,12 +3375,21 @@ void StoryScene::RenderResultsScreen(GameContext& context) const
         {
             const float drawR = baseR * popScale;
             const uint8_t fillA = static_cast<uint8_t>(std::clamp(fillT * 255.0f, 0.0f, 255.0f));
-            DrawResultsStar(context, starPos, drawR,
-                            Color{255, 214, 58, fillA},
-                            Color{255, 248, 190, fillA});
-            DrawResultsStar(context, starPos, drawR * 0.48f,
-                            Color{255, 248, 200, static_cast<uint8_t>(fillA * 0.7f)},
-                            Color{0, 0, 0, 0});
+            if (m_uiStarFilledTexId != 0)
+            {
+                const float sc = (drawR * 2.55f) / 128.0f;
+                SpriteComponent fillSp{m_uiStarFilledTexId, Color{255, 255, 255, fillA}};
+                context.Render.DrawSprite(fillSp, Transform2D{starPos, 0.0f, Vector2f{sc, sc}}, BlendMode::Alpha);
+            }
+            else
+            {
+                DrawResultsStar(context, starPos, drawR,
+                                Color{255, 214, 58, fillA},
+                                Color{255, 248, 190, fillA});
+                DrawResultsStar(context, starPos, drawR * 0.48f,
+                                Color{255, 248, 200, static_cast<uint8_t>(fillA * 0.7f)},
+                                Color{0, 0, 0, 0});
+            }
         }
     }
 
@@ -3060,38 +3615,38 @@ void StoryScene::RenderResultsScreen(GameContext& context) const
                                      Transform2D{Vector2f{cardRect.X, contBtn.Y - contBtn.H * 0.5f - 24.0f}},
                                      Color{48, 64, 96, static_cast<uint8_t>(btnAlphaF * 200.0f)});
 
-        // CONTINUE button
+        // CONTINUE button (bespoke arcade primary button sprite)
         const float contLift = contFocused ? -3.0f : 0.0f;
-        const Color contBg = contFocused ? WithAlpha(snap.PrimaryAccent, btnA)
-                                         : ScaleColor(snap.PrimaryAccent, 0.78f, btnA);
-        const Color contBorder = contFocused ? Color{255, 255, 255, btnA} : WithAlpha(snap.PrimaryAccent, btnA);
-        const Color contText = contFocused ? Color{10, 14, 24, btnA} : Color{255, 255, 255, btnA};
-
-        context.Render.DrawRectangle(contBtn.W, contBtn.H,
-                                     Transform2D{Vector2f{contBtn.X, contBtn.Y + 5.0f}},
-                                     Color{3, 5, 10, static_cast<uint8_t>(btnAlphaF * 175.0f)});
-        context.Render.DrawRectangle(contBtn.W, contBtn.H,
-                                     Transform2D{Vector2f{contBtn.X, contBtn.Y + contLift}}, contBg);
-        context.Render.DrawRectangleOutline(contBtn.W, contBtn.H,
-                                            Transform2D{Vector2f{contBtn.X, contBtn.Y + contLift}},
-                                            contBorder, contFocused ? 3.2f : 2.0f);
+        const uint32_t contTex = contFocused ? m_uiBtnPrimaryHoverTexId : m_uiBtnPrimaryTexId;
+        if (contTex != 0)
+        {
+            const float sx = (contBtn.W + 20.0f) / 320.0f;
+            const float sy = (contBtn.H + 20.0f) / 84.0f;
+            SpriteComponent btnSp{contTex, Color{255, 255, 255, btnA}};
+            context.Render.DrawSprite(btnSp, Transform2D{Vector2f{contBtn.X, contBtn.Y + contLift}, 0.0f, Vector2f{sx, sy}}, BlendMode::Alpha);
+        }
+        else
+        {
+            context.Render.DrawRectangle(contBtn.W, contBtn.H, Transform2D{Vector2f{contBtn.X, contBtn.Y + contLift}}, WithAlpha(snap.PrimaryAccent, btnA));
+        }
         context.Render.DrawTextCentered("CONTINUE", m_fontId, 44.0f,
                                         Transform2D{Vector2f{contBtn.X, contBtn.Y + contLift - 2.0f}},
-                                        contText);
+                                        Color{255, 255, 255, btnA});
 
-        // BACK button
+        // BACK button (bespoke secondary button sprite)
         const float backLift = backFocused ? -3.0f : 0.0f;
-        const Color backBg = backFocused ? Color{44, 58, 88, btnA} : Color{24, 32, 50, btnA};
-        const Color backBorder = backFocused ? Color{255, 255, 255, btnA} : Color{98, 116, 152, btnA};
-
-        context.Render.DrawRectangle(backBtn.W, backBtn.H,
-                                     Transform2D{Vector2f{backBtn.X, backBtn.Y + 5.0f}},
-                                     Color{3, 5, 10, static_cast<uint8_t>(btnAlphaF * 175.0f)});
-        context.Render.DrawRectangle(backBtn.W, backBtn.H,
-                                     Transform2D{Vector2f{backBtn.X, backBtn.Y + backLift}}, backBg);
-        context.Render.DrawRectangleOutline(backBtn.W, backBtn.H,
-                                            Transform2D{Vector2f{backBtn.X, backBtn.Y + backLift}},
-                                            backBorder, backFocused ? 3.0f : 2.0f);
+        const uint32_t backTex = backFocused ? m_uiBtnSecondaryHoverTexId : m_uiBtnSecondaryTexId;
+        if (backTex != 0)
+        {
+            const float sx = (backBtn.W + 20.0f) / 320.0f;
+            const float sy = (backBtn.H + 20.0f) / 84.0f;
+            SpriteComponent btnSp{backTex, Color{255, 255, 255, btnA}};
+            context.Render.DrawSprite(btnSp, Transform2D{Vector2f{backBtn.X, backBtn.Y + backLift}, 0.0f, Vector2f{sx, sy}}, BlendMode::Alpha);
+        }
+        else
+        {
+            context.Render.DrawRectangle(backBtn.W, backBtn.H, Transform2D{Vector2f{backBtn.X, backBtn.Y + backLift}}, Color{24, 32, 50, btnA});
+        }
         context.Render.DrawTextCentered("BACK", m_fontId, 44.0f,
                                         Transform2D{Vector2f{backBtn.X, backBtn.Y + backLift - 2.0f}},
                                         Color{255, 255, 255, btnA});
@@ -3268,6 +3823,17 @@ void StoryScene::OnPaddleShattered(GameContext& /*context*/)
     if (IsPlasmaDreadnoughtEncounter())
     {
         m_plasmaArena.ResetCombatTransientState();
+        // If player loses a life during the 1-HP Final Stand (before floor crash), cleanly replay the Final Stand!
+        auto& rt = m_bossFsm.GetRuntime();
+        if (m_bossFsm.GetCurrentStateId() == BossBehaviorState::Defeated && !rt.DefeatCinematicComplete && rt.CurrentHealth > 0.0f)
+        {
+            rt.DefeatTimer = 0.0f;
+            rt.SubStage = 0;
+            rt.HostileBumpersActive = true;
+            rt.IsChargingDive = false;
+            rt.ChargeTelegraphActive = false;
+            rt.CurrentPosition = rt.BasePosition;
+        }
     }
 }
 
@@ -3277,6 +3843,16 @@ void StoryScene::OnLifeLost(GameContext& /*context*/)
     if (IsPlasmaDreadnoughtEncounter())
     {
         m_plasmaArena.ResetCombatTransientState();
+        auto& rt = m_bossFsm.GetRuntime();
+        if (m_bossFsm.GetCurrentStateId() == BossBehaviorState::Defeated && !rt.DefeatCinematicComplete && rt.CurrentHealth > 0.0f)
+        {
+            rt.DefeatTimer = 0.0f;
+            rt.SubStage = 0;
+            rt.HostileBumpersActive = true;
+            rt.IsChargingDive = false;
+            rt.ChargeTelegraphActive = false;
+            rt.CurrentPosition = rt.BasePosition;
+        }
     }
 }
 
@@ -3367,6 +3943,7 @@ void StoryScene::RenderSceneSpecificHUD(GameContext& context)
         RenderChapterAmbience(context);
     }
     RenderTurretBricks(context);
+    RenderZone1Obstacles(context);
     RenderTriangleProjectiles(context);
 
     if (IsBossEncounter())
@@ -3417,6 +3994,191 @@ void StoryScene::RenderSceneSpecificHUD(GameContext& context)
 void StoryScene::RenderStageHeaderHUD(GameContext& /*context*/)
 {
     // Pure-visual gameplay HUD: no intrusive stage title text banners over the playfield
+}
+
+void StoryScene::UpdateZone1Mechanics(float dt, GameContext& context)
+{
+    if (IsBossEncounter()) return;
+
+    if (m_waveTransitionTimer > 0.0f)
+    {
+        m_waveTransitionTimer = std::max(0.0f, m_waveTransitionTimer - dt);
+    }
+
+    // 1. Animate & patrol Zone 1 Drone Mob-Bricks
+    const size_t droneFrame = static_cast<size_t>(m_storyAnimTime * 8.0f) % m_z1DroneFrames.size();
+    const uint32_t activeDroneTex = m_z1DroneFrames[droneFrame];
+    for (auto& d : m_patrolDrones)
+    {
+        if (!m_registry.IsAlive(d.EntityId) || m_registry.IsPendingDestroy(d.EntityId)) continue;
+        if (m_registry.HasComponent<BrickComponent>(d.EntityId) && m_registry.GetComponent<BrickComponent>(d.EntityId).IsDescending)
+            continue;
+
+        if (m_registry.HasComponent<Transform2D>(d.EntityId))
+        {
+            auto& trans = m_registry.GetComponent<Transform2D>(d.EntityId);
+            const float targetX = std::clamp(d.BaseX + std::sin(m_storyAnimTime * d.Speed + d.Phase) * d.Amplitude, -590.0f, 590.0f);
+            trans.Position.X = targetX;
+        }
+        if (activeDroneTex != 0 && m_registry.HasComponent<SpriteComponent>(d.EntityId))
+        {
+            m_registry.GetComponent<SpriteComponent>(d.EntityId).TextureId = activeDroneTex;
+        }
+    }
+    std::erase_if(m_patrolDrones, [&](const PatrolDroneBrick& d) {
+        return !m_registry.IsAlive(d.EntityId) || m_registry.IsPendingDestroy(d.EntityId);
+    });
+
+    // 2. Animate unstable Plasma Cell Bricks (4-frame pulsing core)
+    const size_t cellFrame = static_cast<size_t>(m_storyAnimTime * 7.0f) % m_z1PlasmaCellFrames.size();
+    const uint32_t activeCellTex = m_z1PlasmaCellFrames[cellFrame];
+    if (activeCellTex != 0)
+    {
+        for (Entity e : m_plasmaCellBricks)
+        {
+            if (m_registry.IsAlive(e) && !m_registry.IsPendingDestroy(e) && m_registry.HasComponent<SpriteComponent>(e))
+            {
+                m_registry.GetComponent<SpriteComponent>(e).TextureId = activeCellTex;
+            }
+        }
+    }
+    std::erase_if(m_plasmaCellBricks, [&](Entity e) {
+        return !m_registry.IsAlive(e) || m_registry.IsPendingDestroy(e);
+    });
+
+    // 3. Stage Orbital Bumpers: patrol smoothly + bounce active balls with neon flash, speed boost & SFX!
+    for (auto& b : m_stageBumpers)
+    {
+        if (b.FlashTimer > 0.0f) b.FlashTimer = std::max(0.0f, b.FlashTimer - dt);
+        if (b.HitCooldown > 0.0f) b.HitCooldown = std::max(0.0f, b.HitCooldown - dt);
+        if (b.MoveAmpX > 0.5f && b.MoveSpeed > 0.01f)
+        {
+            b.Position.X = b.BasePosition.X + std::sin(m_storyAnimTime * b.MoveSpeed + b.MovePhase) * b.MoveAmpX;
+        }
+    }
+
+    if (!m_stageBumpers.empty() && mp_ballSystem)
+    {
+        for (Entity ballEnt : mp_ballSystem->GetBalls())
+        {
+            if (!m_registry.IsAlive(ballEnt) || m_registry.IsPendingDestroy(ballEnt)) continue;
+            if (!m_registry.HasComponent<Transform2D>(ballEnt) || !m_registry.HasComponent<RigidBody>(ballEnt)) continue;
+            auto& trans = m_registry.GetComponent<Transform2D>(ballEnt);
+            auto& rb = m_registry.GetComponent<RigidBody>(ballEnt);
+            const float ballR = 14.0f;
+
+            for (auto& b : m_stageBumpers)
+            {
+                if (b.HitCooldown > 0.0f) continue;
+                const Vector2f diff = trans.Position - b.Position;
+                const float distSq = diff.X * diff.X + diff.Y * diff.Y;
+                const float hitR = b.Radius + ballR;
+                if (distSq <= hitR * hitR)
+                {
+                    const float dist = std::max(std::sqrt(distSq), 0.001f);
+                    const Vector2f n = diff / dist;
+                    const float speed = std::clamp(rb.Velocity.Length() * 1.08f, 520.0f, 860.0f);
+                    trans.Position = b.Position + n * (hitR + 2.0f);
+                    rb.Velocity = n * speed;
+                    if (std::abs(rb.Velocity.Y) < 160.0f)
+                    {
+                        rb.Velocity.Y = (rb.Velocity.Y >= 0.0f) ? 180.0f : -180.0f;
+                        rb.Velocity = rb.Velocity.Normalized() * speed;
+                    }
+                    b.FlashTimer = 0.25f;
+                    b.HitCooldown = 0.08f;
+                    m_scoreManager.AddScore(40);
+                    SpawnExplosionParticles(b.Position + n * b.Radius, b.Accent, 10);
+                    if (m_audioEnabled && m_z1BumperSfxId != 0)
+                    {
+                        context.Audio.PlaySfx(m_z1BumperSfxId, 72.0f, 1.0f);
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    // 4. Authoritative live-brick sync: guarantees waves & stages NEVER get stuck when all visible bricks are cleared!
+    {
+        int liveBricks = 0;
+        m_registry.View<BrickComponent>([&](Entity e, BrickComponent& bc) {
+            if (m_registry.IsAlive(e) && !m_registry.IsPendingDestroy(e) && bc.HitPoints > 0)
+            {
+                liveBricks++;
+            }
+        });
+        m_brickCount = liveBricks;
+    }
+
+    // 4b. Per-stage playlist jukebox progression (short tracks < 20s loop twice, then crossfade to next track!)
+    if (m_musicEnabled && m_stagePlaylist.size() > 1)
+    {
+        m_stageTrackElapsed += dt;
+        if (m_stageTrackElapsed >= m_stageTrackDuration)
+        {
+            m_stageTrackElapsed = 0.0f;
+            m_stagePlaylistIndex = (m_stagePlaylistIndex + 1) % m_stagePlaylist.size();
+            m_activeMusicPath = m_stagePlaylist[m_stagePlaylistIndex];
+            m_stageTrackDuration = GetStageTrackPlayDuration(m_activeMusicPath);
+            context.Audio.FadeToMusic(m_activeMusicPath, 1.0f, AudioMixer::kNominalMusicLevel, true);
+        }
+    }
+
+    // 5. Multi-Phase Stage Wave Advancement (spawns bricks + NEW non-brick entities: bumpers, hazards, power-ups & projectiles!)
+    if (!IsCountdownActive() && m_brickCount <= 0 && m_stageCurrentWave < m_stageTotalWaves)
+    {
+        if (m_currentNodeIndex >= 0 && m_currentNodeIndex < static_cast<int>(m_nodes.size()))
+        {
+            m_stageCurrentWave++;
+            m_waveTransitionTimer = 1.6f;
+            const auto& node = m_nodes[static_cast<size_t>(m_currentNodeIndex)];
+            const auto& theme = StoryData::GetThemeForChapter(node.ChapterIndex);
+
+            BuildStageWave(node, theme, m_stageCurrentWave);
+
+            // Spawn NEW non-brick entities on wave advance (dynamic moving bumper + hazard zone + bonus power-ups!)
+            const float bumperY = (m_stageCurrentWave == 2) ? 105.0f : 65.0f;
+            const Color bumperCol = (m_stageCurrentWave == 2) ? Color{225, 95, 255, 255} : Color{85, 240, 255, 255};
+            m_stageBumpers.push_back(StageOrbitalBumper{
+                Vector2f{0.0f, bumperY}, Vector2f{0.0f, bumperY}, 30.0f, 0.25f, 0.0f,
+                210.0f, 1.9f, static_cast<float>(m_stageCurrentWave) * 1.5f, bumperCol
+            });
+            SpawnHazardZone(Vector2f{(m_stageCurrentWave % 2 == 0) ? -220.0f : 220.0f, 175.0f},
+                            Vector2f{170.0f, 48.0f}, HazardEffectType::ScreenGlitch, 1.15f);
+            SpawnPowerUpCapsule(Vector2f{-140.0f, -260.0f}, PowerUpType::MultiBall);
+            SpawnPowerUpCapsule(Vector2f{ 140.0f, -290.0f}, (m_stageCurrentWave % 2 == 0) ? PowerUpType::FireBall : PowerUpType::ExpandPaddle);
+
+            // Celebratory wave transition feedback
+            TweenEffects::Shake(m_registry, m_camera, 0.22f, 8.0f);
+            TriggerPostProcessFlash(0.020f, 0.35f, Color{95, 235, 255, 255}, 0.14f, Color{215, 95, 255, 255});
+            if (m_audioEnabled && m_z1WaveAdvanceSfxId != 0)
+            {
+                context.Audio.PlaySfx(m_z1WaveAdvanceSfxId, 80.0f, 1.0f + 0.08f * static_cast<float>(m_stageCurrentWave - 2));
+            }
+        }
+    }
+}
+
+void StoryScene::RenderZone1Obstacles(GameContext& context) const
+{
+    if (IsBossEncounter()) return;
+    for (const auto& b : m_stageBumpers)
+    {
+        const float flash = std::clamp(b.FlashTimer / 0.25f, 0.0f, 1.0f);
+        const float scale = (b.Radius * 2.25f * (1.0f + 0.18f * flash)) / 96.0f;
+        if (m_z1BumperTexId != 0)
+        {
+            SpriteComponent sp{m_z1BumperTexId, (flash > 0.15f) ? Colors::White : Color{235, 245, 255, 255}};
+            context.Render.DrawSprite(sp, Transform2D{b.Position, m_storyAnimTime * 28.0f, Vector2f{scale, scale}}, BlendMode::Alpha);
+        }
+        else
+        {
+            context.Render.DrawCircle(b.Radius, Transform2D{b.Position}, Color{24, 28, 54, 245});
+            context.Render.DrawCircleOutline(b.Radius, Transform2D{b.Position}, b.Accent, 3.0f);
+        }
+        context.Render.DrawPointLight(b.Position, 95.0f + flash * 85.0f, b.Accent, 0.8f + flash * 1.2f, BlendMode::Add);
+    }
 }
 
 void StoryScene::RenderTurretBricks(GameContext& context)
@@ -3767,6 +4529,16 @@ void StoryScene::RenderPlasmaSpaceship(GameContext& context)
         context.Render.DrawCircle(rt.WeakPointRadius * corePulse, Transform2D{corePos}, coreTint);
     }
     context.Render.DrawPointLight(corePos, isVulnerable ? 210.0f : 135.0f, coreTint, isVulnerable ? 1.65f : 1.15f, BlendMode::Add);
+
+    if (rt.RegenFlashTimer > 0.01f)
+    {
+        // Emerald-green Boss Regeneration VFX ring & aura!
+        const float rT = std::clamp(rt.RegenFlashTimer / 1.2f, 0.0f, 1.0f);
+        const float rRad = 88.0f + (1.0f - rT) * 75.0f;
+        const Color regenCol{72, 255, 165, static_cast<uint8_t>(235 * rT)};
+        context.Render.DrawCircleOutline(rRad, Transform2D{pos}, regenCol, 5.0f);
+        context.Render.DrawPointLight(pos, 260.0f, Color{72, 255, 165, 255}, 1.35f * rT, BlendMode::Add);
+    }
 
     // Clear target reticle around the energy core during Vulnerable windows!
     if (isVulnerable)

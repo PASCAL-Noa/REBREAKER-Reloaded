@@ -11,6 +11,7 @@
 #include "Resources/ResourceManager.h"
 #include "AudioMixer.h"
 #include "ECS/Components/Transform2D.h"
+#include "ECS/Components/SpriteComponent.h"
 #include "Data/Vertex.h"
 #include <algorithm>
 #include <cmath>
@@ -72,6 +73,20 @@ void StoryMapScene::OnInit(GameContext& context)
     m_hoverSfxId = context.Resources.LoadResource("Resources/audio/sfx/ui_hover.wav");
     m_lockedSfxId = context.Resources.LoadResource("Resources/audio/sfx/ball_hit.wav");
     m_drawerSfxId = context.Resources.LoadResource("Resources/audio/sfx/countdown_whoosh.wav");
+
+    // Load bespoke Story Mode UI sprites
+    m_uiDrawerFrameTexId = context.Resources.LoadResource("Resources/sprite/ui/story/story_drawer_frame.png");
+    m_uiBtnPrimaryTexId = context.Resources.LoadResource("Resources/sprite/ui/story/story_btn_primary.png");
+    m_uiBtnPrimaryHoverTexId = context.Resources.LoadResource("Resources/sprite/ui/story/story_btn_primary_hover.png");
+    m_uiBtnSecondaryTexId = context.Resources.LoadResource("Resources/sprite/ui/story/story_btn_secondary.png");
+    m_uiBtnSecondaryHoverTexId = context.Resources.LoadResource("Resources/sprite/ui/story/story_btn_secondary_hover.png");
+    m_uiStarFilledTexId = context.Resources.LoadResource("Resources/sprite/ui/story/story_star_filled.png");
+    m_uiStarEmptyTexId = context.Resources.LoadResource("Resources/sprite/ui/story/story_star_empty.png");
+    m_uiNodeLockedTexId = context.Resources.LoadResource("Resources/sprite/ui/story/story_node_locked.png");
+    m_uiNodeAvailTexId = context.Resources.LoadResource("Resources/sprite/ui/story/story_node_available.png");
+    m_uiNodeClearedTexId = context.Resources.LoadResource("Resources/sprite/ui/story/story_node_cleared.png");
+    m_uiNodeBossTexId = context.Resources.LoadResource("Resources/sprite/ui/story/story_node_boss.png");
+    m_uiBadgePerfectTexId = context.Resources.LoadResource("Resources/sprite/ui/story/story_badge_perfect.png");
 
     auto& campaign = StoryCampaignManager::Get();
     campaign.LoadFromPrefs();
@@ -759,14 +774,18 @@ void StoryMapScene::RenderWorldRegions(const GameContext& context, const RectBox
 
     const float mapLeft = mapRect.X - mapRect.W * 0.5f;
     const float mapTop = mapRect.Y - mapRect.H * 0.5f;
-    const float sectorGap = 24.0f;
+    const float sectorGap = 20.0f;
     const int sectorCount = static_cast<int>(themes.size());
-    const float sectorW = (mapRect.W - sectorGap * static_cast<float>(sectorCount - 1)) / static_cast<float>(std::max(1, sectorCount));
+    const float availW = mapRect.W - sectorGap * static_cast<float>(std::max(0, sectorCount - 1));
+    const float sectorWeights[3] = {0.52f, 0.24f, 0.24f};
 
+    float curLeft = mapLeft;
     for (int i = 0; i < sectorCount; ++i)
     {
         const auto& t = themes[static_cast<size_t>(i)];
-        const float cx = mapLeft + sectorW * 0.5f + static_cast<float>(i) * (sectorW + sectorGap);
+        const float sectorW = (sectorCount == 3) ? (availW * sectorWeights[i]) : (availW / static_cast<float>(std::max(1, sectorCount)));
+        const float cx = curLeft + sectorW * 0.5f;
+        curLeft += sectorW + sectorGap;
         const bool isFocused = (i == selectedChapter);
 
         // Subtle shadow behind sector panel
@@ -911,6 +930,16 @@ void StoryMapScene::DrawDiamondShape(const GameContext& context, const Vector2f&
 void StoryMapScene::DrawStarShape(const GameContext& context, const Vector2f& center, float outerRadius,
                                   const Color& fillCol, const Color& outlineCol) const
 {
+    const bool isFilled = (fillCol.r > 120 || fillCol.g > 120);
+    const uint32_t starTex = isFilled ? m_uiStarFilledTexId : m_uiStarEmptyTexId;
+    if (starTex != 0)
+    {
+        const float scale = (outerRadius * 2.55f) / 128.0f;
+        SpriteComponent sp{starTex, Colors::White};
+        context.Render.DrawSprite(sp, Transform2D{center, 0.0f, Vector2f{scale, scale}}, BlendMode::Alpha);
+        return;
+    }
+
     const float innerRadius = outerRadius * 0.45f;
     Vector2f pts[10];
     for (int i = 0; i < 10; ++i)
@@ -995,7 +1024,7 @@ void StoryMapScene::RenderNodes(const GameContext& context, const RectBox& mapRe
 
         const float pulse = 0.5f + 0.5f * std::sin(m_animTime * 4.2f + static_cast<float>(i) * 0.7f);
         const float hoverBoost = isHovered ? 4.0f : 0.0f;
-        const float baseRadius = (node.IsBossNode ? 56.0f : 44.0f) + hoverBoost;
+        const float baseRadius = (node.ChapterIndex == 0 ? (node.IsBossNode ? 44.0f : 32.0f) : (node.IsBossNode ? 52.0f : 40.0f)) + hoverBoost;
 
         // Just-cleared celebratory double shockwave rings
         if (i == m_clearCelebrationNodeIndex && m_clearCelebrationTimer > 0.0f)
@@ -1060,8 +1089,19 @@ void StoryMapScene::RenderNodes(const GameContext& context, const RectBox& mapRe
             borderCol = Colors::White;
         }
 
-        // Drop shadow under node
-        if (node.IsBossNode)
+        // Bespoke Hexagonal/Octagonal Sci-Fi Node Medallion
+        const uint32_t nodeTex = (status == StoryNodeStatus::Locked) ? m_uiNodeLockedTexId
+                                 : (node.IsBossNode ? m_uiNodeBossTexId
+                                    : (status == StoryNodeStatus::Cleared ? m_uiNodeClearedTexId : m_uiNodeAvailTexId));
+        if (nodeTex != 0)
+        {
+            const float medScale = (baseRadius * 2.85f) / 160.0f;
+            const Color medTint = isSelected ? Colors::White
+                                  : (isHovered ? Color{240, 248, 255, 255} : Color{225, 232, 245, 245});
+            SpriteComponent sp{nodeTex, medTint};
+            context.Render.DrawSprite(sp, Transform2D{pos, 0.0f, Vector2f{medScale, medScale}}, BlendMode::Alpha);
+        }
+        else if (node.IsBossNode)
         {
             DrawDiamondShape(context, Vector2f{pos.X, pos.Y + 6.0f}, baseRadius + 2.0f, Color{3, 5, 10, 160}, Color{0, 0, 0, 0}, 0.0f);
             DrawDiamondShape(context, pos, baseRadius + 7.0f, WithAlpha(borderCol, 42), WithAlpha(borderCol, 135), 2.0f);
@@ -1220,33 +1260,32 @@ void StoryMapScene::RenderDetailDrawer(const GameContext& context, const RectBox
     const float contentLeft = left + padX;
     const float contentW = drawerRect.W - padX * 2.0f;
 
-    // Deep drop shadow along left edge of slide-in card
-    context.Render.DrawRectangle(36.0f, drawerRect.H,
-                                 Transform2D{Vector2f{left - 14.0f, drawerRect.Y}},
-                                 Color{0, 0, 0, static_cast<uint8_t>(110.0f * easedT)});
-
-    // Opaque high-contrast drawer card body
-    context.Render.DrawRectangle(drawerRect.W, drawerRect.H,
-                                 Transform2D{Vector2f{drawerRect.X, drawerRect.Y}},
-                                 Color{14, 19, 32, 252});
-
-    // Left vertical thematic accent bar
-    context.Render.DrawRectangle(6.0f, drawerRect.H,
-                                 Transform2D{Vector2f{left + 3.0f, drawerRect.Y}},
-                                 theme.PrimaryAccent);
+    // Bespoke retro CRT drawer frame sprite (drop shadow is integrated cleanly into the PNG!)
+    (void)easedT;
+    if (m_uiDrawerFrameTexId != 0)
+    {
+        const float sx = (drawerRect.W + 32.0f) / 480.0f;
+        const float sy = (drawerRect.H + 32.0f) / 760.0f;
+        SpriteComponent frameSp{m_uiDrawerFrameTexId, Colors::White};
+        context.Render.DrawSprite(frameSp, Transform2D{Vector2f{drawerRect.X, drawerRect.Y}, 0.0f, Vector2f{sx, sy}}, BlendMode::Alpha);
+    }
+    else
+    {
+        context.Render.DrawRectangle(drawerRect.W, drawerRect.H,
+                                     Transform2D{Vector2f{drawerRect.X, drawerRect.Y}},
+                                     Color{14, 19, 32, 252});
+        context.Render.DrawRectangleOutline(drawerRect.W, drawerRect.H,
+                                            Transform2D{Vector2f{drawerRect.X, drawerRect.Y}},
+                                            WithAlpha(theme.PrimaryAccent, 185), 2.2f);
+    }
 
     // Subtle switch highlight pulse when switching between nodes
     if (m_drawerSwitchFlash > 0.01f)
     {
-        context.Render.DrawRectangle(drawerRect.W - 8.0f, drawerRect.H - 8.0f,
-                                     Transform2D{Vector2f{drawerRect.X + 2.0f, drawerRect.Y}},
-                                     WithAlpha(theme.PrimaryAccent, static_cast<uint8_t>(26.0f * m_drawerSwitchFlash)));
+        context.Render.DrawRectangle(drawerRect.W - 24.0f, drawerRect.H - 24.0f,
+                                     Transform2D{Vector2f{drawerRect.X, drawerRect.Y}},
+                                     WithAlpha(theme.PrimaryAccent, static_cast<uint8_t>(24.0f * m_drawerSwitchFlash)));
     }
-
-    // Crisp outer border
-    context.Render.DrawRectangleOutline(drawerRect.W, drawerRect.H,
-                                        Transform2D{Vector2f{drawerRect.X, drawerRect.Y}},
-                                        WithAlpha(theme.PrimaryAccent, 185), 2.2f);
 
     // --- 1. TOP TAGS: SECTOR + STATUS ---
     float cursorY = top + 42.0f;
@@ -1421,39 +1460,40 @@ void StoryMapScene::RenderDetailDrawer(const GameContext& context, const RectBox
     const bool playFocused = (m_drawerFocusedButton == 0) || m_playHovered;
     const bool backFocused = (m_drawerFocusedButton == 1) || m_drawerBackHovered;
 
-    // PLAY button
+    // PLAY button (bespoke arcade sci-fi button sprite)
     const float playLift = (isUnlocked && playFocused) ? -3.0f : 0.0f;
-    const Color playFill = isUnlocked
-                               ? (playFocused ? theme.PrimaryAccent : ScaleColor(theme.PrimaryAccent, 0.78f, 250))
-                               : Color{42, 48, 64, 235};
-    const Color playBorder = isUnlocked
-                                 ? (playFocused ? Colors::White : WithAlpha(theme.PrimaryAccent, 240))
-                                 : Color{86, 94, 118, 200};
-    const Color playText = isUnlocked
-                               ? (playFocused ? Color{10, 14, 24, 255} : Colors::White)
-                               : Color{148, 156, 180, 235};
-
-    context.Render.DrawRectangle(playBtn.W, playBtn.H,
-                                 Transform2D{Vector2f{playBtn.X, playBtn.Y + 5.0f}}, Color{3, 5, 10, 180});
-    context.Render.DrawRectangle(playBtn.W, playBtn.H,
-                                 Transform2D{Vector2f{playBtn.X, playBtn.Y + playLift}}, playFill);
-    context.Render.DrawRectangleOutline(playBtn.W, playBtn.H,
-                                        Transform2D{Vector2f{playBtn.X, playBtn.Y + playLift}}, playBorder, playFocused ? 3.2f : 2.0f);
+    const Color playText = isUnlocked ? Colors::White : Color{148, 156, 180, 235};
+    const uint32_t playTex = !isUnlocked ? m_uiBtnSecondaryTexId
+                             : (playFocused ? m_uiBtnPrimaryHoverTexId : m_uiBtnPrimaryTexId);
+    if (playTex != 0)
+    {
+        const float sx = (playBtn.W + 20.0f) / 320.0f;
+        const float sy = (playBtn.H + 20.0f) / 84.0f;
+        SpriteComponent btnSp{playTex, isUnlocked ? Colors::White : Color{160, 165, 185, 220}};
+        context.Render.DrawSprite(btnSp, Transform2D{Vector2f{playBtn.X, playBtn.Y + playLift}, 0.0f, Vector2f{sx, sy}}, BlendMode::Alpha);
+    }
+    else
+    {
+        context.Render.DrawRectangle(playBtn.W, playBtn.H, Transform2D{Vector2f{playBtn.X, playBtn.Y + playLift}}, theme.PrimaryAccent);
+    }
     context.Render.DrawTextCentered(isUnlocked ? "PLAY" : "LOCKED", m_fontId, 46.0f,
                                     Transform2D{Vector2f{playBtn.X, playBtn.Y + playLift - 2.0f}},
                                     playText);
 
-    // BACK button (returns to level selection)
+    // BACK button (bespoke secondary sci-fi button sprite)
     const float backLift = backFocused ? -2.0f : 0.0f;
-    const Color backFill = backFocused ? Color{44, 58, 88, 250} : Color{24, 32, 50, 245};
-    const Color backBorder = backFocused ? Colors::White : Color{96, 114, 150, 220};
-
-    context.Render.DrawRectangle(backBtn.W, backBtn.H,
-                                 Transform2D{Vector2f{backBtn.X, backBtn.Y + 4.0f}}, Color{3, 5, 10, 175});
-    context.Render.DrawRectangle(backBtn.W, backBtn.H,
-                                 Transform2D{Vector2f{backBtn.X, backBtn.Y + backLift}}, backFill);
-    context.Render.DrawRectangleOutline(backBtn.W, backBtn.H,
-                                        Transform2D{Vector2f{backBtn.X, backBtn.Y + backLift}}, backBorder, backFocused ? 2.8f : 1.8f);
+    const uint32_t backTex = backFocused ? m_uiBtnSecondaryHoverTexId : m_uiBtnSecondaryTexId;
+    if (backTex != 0)
+    {
+        const float sx = (backBtn.W + 20.0f) / 320.0f;
+        const float sy = (backBtn.H + 20.0f) / 84.0f;
+        SpriteComponent btnSp{backTex, Colors::White};
+        context.Render.DrawSprite(btnSp, Transform2D{Vector2f{backBtn.X, backBtn.Y + backLift}, 0.0f, Vector2f{sx, sy}}, BlendMode::Alpha);
+    }
+    else
+    {
+        context.Render.DrawRectangle(backBtn.W, backBtn.H, Transform2D{Vector2f{backBtn.X, backBtn.Y + backLift}}, Color{24, 32, 50, 245});
+    }
     context.Render.DrawTextCentered("BACK", m_fontId, 40.0f,
                                     Transform2D{Vector2f{backBtn.X, backBtn.Y + backLift - 2.0f}},
                                     Colors::White);

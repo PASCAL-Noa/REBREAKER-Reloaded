@@ -41,6 +41,13 @@ struct SpaceBumper
     float    HoverPhase = 0.0f;
     Color    PrimaryColor{80, 235, 255, 255};
     Color    AccentColor{225, 90, 255, 255};
+    // Final Stand: Hostile Kamikaze Bumper state
+    bool     IsHostile = false;
+    bool     KamikazeLaunched = false;
+    bool     KamikazeExploded = false;
+    float    KamikazeTimer = 0.0f;
+    Vector2f KamikazeVel{0.0f, 0.0f};
+    Vector2f KamikazeTarget{0.0f, 300.0f};
 };
 
 struct SpaceRelayGate
@@ -124,6 +131,9 @@ public:
     // Real physics & gameplay ticks (fully testable headlessly!)
     void SpawnMeteors(const std::vector<BossMeteorSpawn>& spawns);
     void SpawnFallingSpaceBricks(int count);
+    void SpawnFallingSpaceBricksRadial(const Vector2f& origin, int count);
+    void UpdateHostileBumpers(float dt, const Vector2f& paddlePos, const Vector2f& paddleHalfSize,
+                              bool paddleCanTakeHit, PlasmaArenaStepResult& outResult);
     void ApplyBossGravityToBalls(float dt, const BossRuntime& bossRt, bool triggerExpel, float expelSpeed,
                                  std::vector<BallPhysicsProxy>& balls);
     void ResolveBallBumperCollisions(std::vector<BallPhysicsProxy>& balls, PlasmaArenaStepResult& outResult);
