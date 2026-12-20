@@ -36,7 +36,9 @@ public:
     void RestorePostUltimateMusic() override;
 
 protected:
+    void RenderSceneWorldOverlay(GameContext& context) override;
     void RenderSceneSpecificHUD(GameContext& context) override;
+    void PopulateHudFrameState(GameplayHudState& out) const override;
     void OnPaddleShattered(GameContext& context) override;
     void OnLifeLost(GameContext& context) override;
 

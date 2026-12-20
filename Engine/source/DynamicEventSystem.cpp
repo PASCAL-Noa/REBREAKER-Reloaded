@@ -103,13 +103,114 @@ ArenaEventType DynamicEventSystem::SelectRandomEvent()
     return static_cast<ArenaEventType>(dist(m_rng));
 }
 
+float DynamicEventSystem::GetDurationForEvent(ArenaEventType type) const noexcept
+{
+    if (type == ArenaEventType::TemporalFlux)     return 20.0f;
+    if (type == ArenaEventType::UltimateLockdown) return 45.0f;
+    return m_eventDuration;
+}
+
+bool DynamicEventSystem::IsEventTypeActive(ArenaEventType type) const noexcept
+{
+    if ((m_state == ArenaEventState::Active || m_state == ArenaEventState::Warning) && m_currentEvent == type)
+    {
+        return true;
+    }
+    for (const auto& sec : m_secondaryEvents)
+    {
+        if (sec.Type == type && (sec.State == ArenaEventState::Active || sec.State == ArenaEventState::Warning))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+size_t DynamicEventSystem::GetActiveEventCount() const noexcept
+{
+    size_t count = (m_state == ArenaEventState::Active || m_state == ArenaEventState::Warning) ? 1u : 0u;
+    count += m_secondaryEvents.size();
+    return std::min(count, kMaxSimultaneousEvents);
+}
+
+std::vector<DynamicEventSystem::ActiveEventSlot> DynamicEventSystem::GetActiveEvents() const
+{
+    std::vector<ActiveEventSlot> result;
+    result.reserve(kMaxSimultaneousEvents);
+    if ((m_state == ArenaEventState::Active || m_state == ArenaEventState::Warning) &&
+        m_currentEvent != ArenaEventType::None)
+    {
+        result.push_back(ActiveEventSlot{m_currentEvent, m_state, m_stateTimer, std::max(0.1f, m_stateDuration)});
+    }
+    for (const auto& sec : m_secondaryEvents)
+    {
+        if (result.size() >= kMaxSimultaneousEvents) break;
+        result.push_back(sec);
+    }
+    return result;
+}
+
+bool DynamicEventSystem::TryTriggerConcurrentEvent(ArenaEventType type, bool skipWarning, bool subtleNotification)
+{
+    if (type <= ArenaEventType::None || type >= ArenaEventType::Count) return false;
+    if (IsEventTypeActive(type)) return false;
+
+    if (m_state != ArenaEventState::Active && m_state != ArenaEventState::Warning)
+    {
+        TriggerEvent(type, skipWarning, subtleNotification);
+        return true;
+    }
+
+    // Strict rule: at most kMaxSimultaneousEvents (3) simultaneous active events!
+    if (GetActiveEventCount() >= kMaxSimultaneousEvents)
+    {
+        return false;
+    }
+
+    const float dur = GetDurationForEvent(type);
+    ActiveEventSlot slot;
+    slot.Type = type;
+    slot.State = ArenaEventState::Active;
+    slot.Duration = dur;
+    slot.TimeRemaining = dur;
+    m_secondaryEvents.push_back(slot);
+    ActivateEvent(type);
+
+    if (mp_context)
+    {
+        if (m_klaxonSfxId != 0)
+        {
+            mp_context->Audio.PlaySfx(m_klaxonSfxId, 72.0f, 1.12f);
+        }
+        mp_context->Events.Publish(ArenaEventActivatedEvent{type, dur});
+    }
+    return true;
+}
+
+void DynamicEventSystem::ReapplyAllActiveEventEffects()
+{
+    RestoreStandardPhysics();
+    if (m_state == ArenaEventState::Active && m_currentEvent != ArenaEventType::None)
+    {
+        ActivateEvent(m_currentEvent);
+    }
+    for (const auto& sec : m_secondaryEvents)
+    {
+        if (sec.State == ArenaEventState::Active && sec.Type != ArenaEventType::None)
+        {
+            ActivateEvent(sec.Type);
+        }
+    }
+}
+
 void DynamicEventSystem::TriggerEvent(ArenaEventType type, bool skipWarning, bool subtleNotification)
 {
     if (type <= ArenaEventType::None || type >= ArenaEventType::Count) return;
 
-    // Cleanly reset any active event's physics before activating the new event
+    // Cleanly reset any active event's physics before activating the new primary event
     if (m_state == ArenaEventState::Active || m_state == ArenaEventState::Warning)
     {
+        m_secondaryEvents.clear();
         RestoreStandardPhysics();
     }
 
@@ -135,6 +236,7 @@ ArenaEventType DynamicEventSystem::TriggerRandomEvent(bool skipWarning, bool sub
 void DynamicEventSystem::StopActiveEvent()
 {
     m_subtleNotification = false;
+    m_secondaryEvents.clear();
     RestoreStandardPhysics();
     EnterState(ArenaEventState::Cooldown);
 }
@@ -142,6 +244,7 @@ void DynamicEventSystem::StopActiveEvent()
 void DynamicEventSystem::ResetLifecycle()
 {
     m_subtleNotification = false;
+    m_secondaryEvents.clear();
     RestoreStandardPhysics();
     EnterState(ArenaEventState::Idle);
 }
@@ -376,6 +479,30 @@ void DynamicEventSystem::UpdateLifecycle(float dt)
         m_stateTimer -= dt;
     }
 
+    // Tick concurrent secondary active events (up to 3 simultaneous total)
+    bool secondaryExpired = false;
+    for (auto it = m_secondaryEvents.begin(); it != m_secondaryEvents.end(); )
+    {
+        it->TimeRemaining -= dt;
+        if (it->TimeRemaining <= 0.0f)
+        {
+            if (mp_context)
+            {
+                mp_context->Events.Publish(ArenaEventEndedEvent{it->Type});
+            }
+            it = m_secondaryEvents.erase(it);
+            secondaryExpired = true;
+        }
+        else
+        {
+            ++it;
+        }
+    }
+    if (secondaryExpired)
+    {
+        ReapplyAllActiveEventEffects();
+    }
+
     switch (m_state)
     {
         case ArenaEventState::Idle:
@@ -454,7 +581,25 @@ void DynamicEventSystem::UpdateLifecycle(float dt)
 
             if (m_stateTimer <= 0.0f)
             {
-                StopActiveEvent();
+                if (!m_secondaryEvents.empty())
+                {
+                    // Promote the oldest remaining secondary event into the primary slot cleanly!
+                    const ActiveEventSlot promoted = m_secondaryEvents.front();
+                    m_secondaryEvents.erase(m_secondaryEvents.begin());
+                    if (mp_context)
+                    {
+                        mp_context->Events.Publish(ArenaEventEndedEvent{m_currentEvent});
+                    }
+                    m_currentEvent = promoted.Type;
+                    m_state = ArenaEventState::Active;
+                    m_stateDuration = promoted.Duration;
+                    m_stateTimer = promoted.TimeRemaining;
+                    ReapplyAllActiveEventEffects();
+                }
+                else
+                {
+                    StopActiveEvent();
+                }
             }
             break;
         }
@@ -494,7 +639,7 @@ void DynamicEventSystem::OnUpdate(float dt)
     }
 
     // 2. Camera Earthquake Vibration & Ball Agitation
-    if (m_currentEvent == ArenaEventType::CameraEarthquake)
+    if (IsEventTypeActive(ArenaEventType::CameraEarthquake))
     {
         const float t = m_eventDuration - m_stateTimer;
         const float shakeX = (std::sin(t * 54.0f) * 0.65f + std::sin(t * 92.0f) * 0.35f) * 11.0f;
@@ -511,7 +656,7 @@ void DynamicEventSystem::OnUpdate(float dt)
     }
 
     // 3. Solar Flare & Blackout
-    if (m_currentEvent == ArenaEventType::SolarFlareBlackout)
+    if (IsEventTypeActive(ArenaEventType::SolarFlareBlackout))
     {
         m_searchlightTime += dt;
         // Smoothly fade in blackout in the first 0.4s
@@ -520,7 +665,7 @@ void DynamicEventSystem::OnUpdate(float dt)
     }
 
     // 4. Meteor Shower Projectiles
-    if (m_currentEvent == ArenaEventType::MeteorShower)
+    if (IsEventTypeActive(ArenaEventType::MeteorShower))
     {
         m_meteorSpawnTimer -= dt;
         if (m_meteorSpawnTimer <= 0.0f)
@@ -784,7 +929,7 @@ void DynamicEventSystem::RenderProjectiles(GameContext& context) const
     }
 }
 
-void DynamicEventSystem::RenderUI(GameContext& context, uint32_t fontId) const
+void DynamicEventSystem::RenderUI(GameContext& context, uint32_t fontId, bool renderTopBanner) const
 {
     if (m_state != ArenaEventState::Warning && m_state != ArenaEventState::Active) return;
 
@@ -867,7 +1012,7 @@ void DynamicEventSystem::RenderUI(GameContext& context, uint32_t fontId) const
 
     // --- 2. TOP HUD COMPACT BANNER ---
     // Keeps player informed during Active gameplay without obscuring arena line-of-sight
-    if (m_state == ArenaEventState::Active)
+    if (renderTopBanner && m_state == ArenaEventState::Active)
     {
         constexpr float bannerW = 640.0f;
         constexpr float bannerH = 44.0f;

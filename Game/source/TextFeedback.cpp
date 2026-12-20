@@ -294,3 +294,11 @@ void TextFeedback::SetFlamePosition(const RectTransform& referenceTransform, flo
         flameTransform.Parent = referenceTransform.Parent;
     }
 }
+
+void TextFeedback::SetFlameVisible(bool visible) const
+{
+    if (m_registry.HasComponent<RectTransform>(m_comboFlame))
+    {
+        m_registry.GetComponent<RectTransform>(m_comboFlame).IsActive = visible;
+    }
+}

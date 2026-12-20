@@ -477,6 +477,13 @@ void GameScene::OnInit(GameContext& context)
     {
         m_uiController = std::make_unique<GameUIController>(m_registry, *mp_context, *this);
         m_uiController->OnInit(m_fontId, m_heartTexId, m_fireTexId, m_bounceSfxId, m_scoreRecordedSfxId);
+        m_uiController->SetUseExternalHudFrame(true);
+
+        m_hudBodyFontId = context.Resources.LoadResource("Resources/font/arial.ttf");
+        if (m_hudBodyFontId == 0) m_hudBodyFontId = m_fontId;
+        m_hudFrame.LoadAssets(context.Resources, m_fontId, m_hudBodyFontId,
+                              m_heartTexId, m_uiController->GetHeartYellowTexId(),
+                              m_uiController->GetHeartGreenTexId(), m_fireTexId);
     }
 
     m_systemManager.OnInit();
@@ -612,6 +619,36 @@ void GameScene::OnUpdate(const float dt, GameContext& context)
         UISystem::SetNavigationEnabled(false);
     }
     UISystem::OnUpdate(dt, m_registry, context);
+
+    if (m_renderGameUI)
+    {
+        GameplayHudState hudState;
+        if (m_registry.IsAlive(m_camera) && m_registry.HasComponent<Camera2D>(m_camera))
+        {
+            hudState.CameraZoom = m_registry.GetComponent<Camera2D>(m_camera).Zoom;
+        }
+        PopulateHudFrameState(hudState);
+        const GameplayHudAction hudAction = m_hudFrame.Update(dt, context, hudState);
+        if (hudAction == GameplayHudAction::TogglePause && mp_state_machine)
+        {
+            if (currentState == static_cast<int>(SceneState::Playing) ||
+                currentState == static_cast<int>(SceneState::Countdown))
+            {
+                mp_state_machine->SetState(static_cast<int>(SceneState::Paused));
+            }
+            else if (currentState == static_cast<int>(SceneState::Paused) && CanUnpause())
+            {
+                mp_state_machine->SetState(IsCountdownActive()
+                    ? static_cast<int>(SceneState::Countdown)
+                    : static_cast<int>(SceneState::Playing));
+            }
+        }
+        else if (hudAction == GameplayHudAction::TriggerUltimate &&
+                 currentState == static_cast<int>(SceneState::Playing))
+        {
+            TryTriggerUltimate();
+        }
+    }
 
     if (currentState == static_cast<int>(SceneState::Countdown))
     {
@@ -1619,6 +1656,8 @@ void GameScene::OnRender(GameContext& context)
             context.Render.DrawCapsuleLight(Vector2f{-740.0f, -445.0f}, Vector2f{740.0f, -445.0f}, 230.0f, topCol, 1.35f * m_topSpawnLightAlpha, BlendMode::Add);
         }
 
+        RenderCustomLights(context, cameraComp.Position, paddlePos);
+
         context.Render.EndLightingPass(BlendMode::Multiply);
     }
 
@@ -1634,6 +1673,9 @@ void GameScene::OnRender(GameContext& context)
     {
         mp_eventSystem->RenderProjectiles(context);
     }
+
+    // World-space scene overlays (Boss spaceship, turrets, Story obstacles) stay framed INSIDE the TV glass
+    RenderSceneWorldOverlay(context);
 
     context.Render.ResetCamera();
 
@@ -1692,22 +1734,27 @@ void GameScene::OnRender(GameContext& context)
 
     if (m_renderGameUI)
     {
+        // 0. Retro-CRT TV Bezel Chassis & Unified Gameplay HUD (frames the TV playfield, behind modals!)
+        GameplayHudState hudState;
+        if (m_registry.IsAlive(m_camera) && m_registry.HasComponent<Camera2D>(m_camera))
+        {
+            hudState.CameraZoom = m_registry.GetComponent<Camera2D>(m_camera).Zoom;
+        }
+        PopulateHudFrameState(hudState);
+        m_hudFrame.Render(context.Render, hudState);
+
         if (m_uiController)
         {
             m_uiController->RenderCountdown(context);
         }
-
-        // 1. In-game HUDs (Ultimate meter, arena event terminal messages, scene-specific HUD)
-        // MUST be rendered BEFORE Canvas UI (UISystem::OnRender) so that Pause Menu,
-        // modal menus, and submenus are strictly always rendered in the foreground!
-        RenderUltimateMeterHUD(context);
 
         const bool isPaused = IsPaused();
         const bool isModalOpen = (m_uiController && m_uiController->IsModalOrSubMenuOpen());
 
         if (m_arenaEventsAllowed && mp_eventSystem && m_renderGameUI && !isPaused && !isModalOpen)
         {
-            mp_eventSystem->RenderUI(context, m_fontId);
+            // Center-screen terminal warning only; persistent event + timer lives in the CRT bezel HUD bay
+            mp_eventSystem->RenderUI(context, m_fontId, false);
         }
 
         if (m_arenaEventsAllowed && !isPaused && !isModalOpen)
@@ -1717,7 +1764,7 @@ void GameScene::OnRender(GameContext& context)
 
         RenderSceneSpecificHUD(context);
 
-        // 2. Canvases (Pause menu, Options, Level Select, Game Over, etc.)
+        // 2. Canvases (Pause menu, Options, Level Select, Game Over, floating popups)
         UISystem::OnRender(m_registry, context);
         if (m_uiController)
         {
@@ -2258,6 +2305,8 @@ void GameScene::LoadLevel(int levelIndex, bool preserveStats)
     if (mp_context)
     {
         m_brickCount = mp_levelGenerator->Generate(m_registry, *mp_context, m_brickTexId);
+        m_initialBrickCount = std::max(1, m_brickCount);
+        m_hudFrame.Reset();
     }
 
     ResetPaddleDurability(0.0f);
@@ -5163,7 +5212,71 @@ void GameScene::RespawnBricks()
     if (mp_levelGenerator && mp_context)
     {
         m_brickCount = mp_levelGenerator->Generate(m_registry, *mp_context, m_brickTexId);
+        m_initialBrickCount = std::max(1, m_brickCount);
     }
+}
+
+void GameScene::PopulateHudFrameState(GameplayHudState& out) const
+{
+    const int curState = mp_state_machine
+        ? mp_state_machine->GetCurrentState()
+        : static_cast<int>(SceneState::Playing);
+    const bool isPaused = (curState == static_cast<int>(SceneState::Paused));
+    const bool isModalOpen = (m_uiController && m_uiController->IsModalOrSubMenuOpen());
+
+    out.Score = m_scoreManager.GetScore();
+    const uint32_t levelBest = m_levelManager.GetHighScoreForLevel(m_levelManager.GetCurrentLevelNumber());
+    const uint32_t globalBest = m_scoreManager.GetHighScore();
+    out.BestScore = (levelBest > 0) ? levelBest : globalBest;
+
+    out.ComboMultiplier = std::max<uint32_t>(1u, m_scoreManager.GetComboMultiplier());
+    out.Lives = m_lives;
+
+    const int lvlNum = std::max(1, m_levelManager.GetCurrentLevelNumber());
+    out.StageCode = "1-" + std::to_string(lvlNum);
+
+    out.IsBossBar = false;
+    out.CurrentWave = 1;
+    out.TotalWaves = 1;
+    if (m_initialBrickCount > 0)
+    {
+        const float cleared = static_cast<float>(std::max(0, m_initialBrickCount - m_brickCount));
+        out.LevelProgress = std::clamp(cleared / static_cast<float>(m_initialBrickCount), 0.0f, 1.0f);
+    }
+    else
+    {
+        out.LevelProgress = (m_brickCount <= 0) ? 1.0f : 0.0f;
+    }
+
+    out.UltimateRatio = std::clamp(m_ultimateCharge / std::max(1.0f, m_ultimateMaxCharge), 0.0f, 1.0f);
+    out.UltimateReady = m_ultimateReady;
+    out.UltimateActive = IsUltimateActive();
+    out.UltimateDrainFlash = (m_ultimateDrainFlashTimer > 0.0f);
+    out.UltimateBlocked = (m_arenaEventsAllowed && mp_eventSystem && mp_eventSystem->IsUltimateBlocked());
+
+    if (m_arenaEventsAllowed && mp_eventSystem)
+    {
+        const auto activeEvents = mp_eventSystem->GetActiveEvents();
+        for (size_t i = 0; i < activeEvents.size() && i < GameplayHudState::kMaxEventSlots; ++i)
+        {
+            const auto& ev = activeEvents[i];
+            auto& slot = out.Events[i];
+            slot.Active = (ev.State == ArenaEventState::Active);
+            slot.Warning = (ev.State == ArenaEventState::Warning);
+            slot.Name = GetArenaEventName(ev.Type);
+            slot.TimeRemaining = ev.TimeRemaining;
+            slot.Duration = std::max(0.1f, ev.Duration);
+            slot.Tint = GetArenaEventColor(ev.Type);
+        }
+    }
+
+    out.AccentColor = Color{72, 220, 255, 255};
+    out.IsPaused = isPaused;
+    out.AudioEnabled = m_audioEnabled;
+    out.AllowButtons = !isModalOpen &&
+                       (curState == static_cast<int>(SceneState::Playing) ||
+                        curState == static_cast<int>(SceneState::Countdown) ||
+                        curState == static_cast<int>(SceneState::Paused));
 }
 
 void GameScene::SpawnLightFlash(const Vector2f& position, float radius, const Color& color, float intensity, float duration)
@@ -7733,11 +7846,30 @@ void GameScene::TriggerEventBrick(Entity entity, const Vector2f& pos)
     {
         if (brick.RandomEvent)
         {
-            fired = mp_eventSystem->TriggerRandomEvent(/*skipWarning=*/true, /*subtleNotification=*/true);
+            // Try up to 6 candidates to stack a distinct concurrent event (rule: max 3 simultaneous!)
+            const int count = static_cast<int>(ArenaEventType::Count) - 1;
+            ArenaEventType picked = ArenaEventType::GravityShiftLeft;
+            for (int tries = 0; tries < 6 && count > 0; ++tries)
+            {
+                const auto candidate = static_cast<ArenaEventType>(1 + (std::rand() % count));
+                if (!mp_eventSystem->IsEventTypeActive(candidate))
+                {
+                    picked = candidate;
+                    break;
+                }
+            }
+            if (mp_eventSystem->TryTriggerConcurrentEvent(picked, /*skipWarning=*/true, /*subtleNotification=*/true))
+            {
+                fired = picked;
+            }
+            else
+            {
+                fired = mp_eventSystem->GetCurrentEventType();
+            }
         }
         else
         {
-            mp_eventSystem->TriggerEvent(brick.TriggeredEvent, /*skipWarning=*/true, /*subtleNotification=*/true);
+            mp_eventSystem->TryTriggerConcurrentEvent(brick.TriggeredEvent, /*skipWarning=*/true, /*subtleNotification=*/true);
             fired = brick.TriggeredEvent;
         }
     }

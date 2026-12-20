@@ -391,6 +391,8 @@ void CustomLevelPlayScene::RebuildPlayfieldFromPage(size_t pageIdx, GameContext&
             }
         }
     }
+
+    m_initialBrickCount = std::max(1, m_brickCount);
 }
 
 void CustomLevelPlayScene::OnUpdate(float dt, GameContext& context)
@@ -477,45 +479,32 @@ void CustomLevelPlayScene::OnRender(GameContext& context)
     GameScene::OnRender(context);
 }
 
-void CustomLevelPlayScene::RenderSceneSpecificHUD(GameContext& context)
+void CustomLevelPlayScene::RenderSceneWorldOverlay(GameContext& context)
 {
-    // World-space overlays (turrets & triangle missiles; paddle damage feedback is rendered by GameScene)
-    if (m_registry.IsAlive(m_camera) && m_registry.HasComponent<Camera2D>(m_camera))
-    {
-        context.Render.SetCamera(m_registry.GetComponent<Camera2D>(m_camera));
-    }
     RenderTurrets(context);
+}
 
-    // Screen-space concise level / playlist badge
-    Camera2D uiCam{};
-    uiCam.Position = Vector2f{0.0f, 0.0f};
-    uiCam.Zoom = 1.0f;
-    uiCam.Rotation = 0.0f;
-    context.Render.SetCamera(uiCam);
+void CustomLevelPlayScene::PopulateHudFrameState(GameplayHudState& out) const
+{
+    GameScene::PopulateHudFrameState(out);
 
-    const Vector2f viewSize = context.Render.GetLogicalViewSize();
-    const float topY = -viewSize.Y * 0.5f + 26.0f;
-
-    std::string header;
-    if (m_isPlaylist)
+    out.StageCode = "1-" + std::to_string(m_currentSlot + 1);
+    out.CurrentWave = static_cast<int>(m_activePageIndex) + 1;
+    out.TotalWaves = std::max(1, static_cast<int>(m_levelData.GetPageCount()));
+    if (m_initialBrickCount > 0)
     {
-        header = std::to_string(m_currentSlot + 1) + "/" + std::to_string(m_levelIds.size()) + "  " + m_levelData.GetLevelName();
+        const float pageCleared = std::clamp(
+            static_cast<float>(std::max(0, m_initialBrickCount - m_brickCount)) /
+            static_cast<float>(m_initialBrickCount), 0.0f, 1.0f);
+        out.LevelProgress = std::clamp(
+            (static_cast<float>(out.CurrentWave - 1) + pageCleared) / static_cast<float>(out.TotalWaves),
+            0.0f, 1.0f);
     }
-    else
-    {
-        const std::string idStr = !m_levelIds.empty() ? m_levelIds[0] : m_levelData.GetLevelId();
-        header = idStr + "  " + m_levelData.GetLevelName();
-    }
+}
 
-    if (m_levelData.GetPageCount() > 1)
-    {
-        header += "  [P" + std::to_string(m_activePageIndex + 1) + "/" + std::to_string(m_levelData.GetPageCount()) + "]";
-    }
-
-    const Vector2f badgePos{0.0f, topY};
-    context.Render.DrawRectangle(340.0f, 30.0f, Transform2D{badgePos}, Color{14, 18, 28, 195});
-    context.Render.DrawRectangleOutline(340.0f, 30.0f, Transform2D{badgePos}, Color{80, 220, 255, 170}, 1.5f);
-    context.Render.DrawTextCentered(header, m_fontId, 19.0f, Transform2D{badgePos}, Color{225, 245, 255, 245});
+void CustomLevelPlayScene::RenderSceneSpecificHUD(GameContext& /*context*/)
+{
+    // Stage code, page progress, score, hearts, ultimate, and Back/Pause buttons live in the CRT HUD frame.
 }
 
 void CustomLevelPlayScene::ResetTurretsAndProjectiles()

@@ -66,6 +66,11 @@ public:
     void SetOnQuitOverride(std::function<void()> callback) { m_onQuitOverride = std::move(callback); }
     [[nodiscard]] bool HasQuitOverride() const noexcept { return static_cast<bool>(m_onQuitOverride); }
     void TriggerQuitOverride() { if (m_onQuitOverride) m_onQuitOverride(); }
+    void TriggerQuitToMenu();
+    void SetUseExternalHudFrame(bool enabled);
+    [[nodiscard]] bool UsesExternalHudFrame() const noexcept { return m_useExternalHudFrame; }
+    [[nodiscard]] uint32_t GetHeartYellowTexId() const noexcept { return m_heartYellowTexId; }
+    [[nodiscard]] uint32_t GetHeartGreenTexId() const noexcept { return m_heartGreenTexId; }
     void SetDisableGameOverUI(bool disable) noexcept { m_disableGameOverUI = disable; }
     void SetDisableLevelClearUI(bool disable) noexcept { m_disableLevelClearUI = disable; }
 
@@ -214,4 +219,5 @@ private:
     std::function<void()> m_onQuitOverride;
     bool m_disableGameOverUI = false;
     bool m_disableLevelClearUI = false;
+    bool m_useExternalHudFrame = false;
 };

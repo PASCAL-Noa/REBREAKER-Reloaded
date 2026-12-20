@@ -21,6 +21,7 @@ public:
     void SpawnComboText(Entity canvasParent, const Vector2f& worldPosition, uint32_t comboMultiplier, const Camera2D& worldCamera);
     void SpawnPowerUpText(Entity canvasParent, const Vector2f& worldPosition, PowerUpType type, const Camera2D& worldCamera);
     void SetFlamePosition(const struct RectTransform& referenceTransform, float xOffset, float yOffset = 0.0f) const;
+    void SetFlameVisible(bool visible) const;
 
 
 private:

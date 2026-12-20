@@ -15,6 +15,7 @@
 #include "LevelManager.h"
 #include "LeaderboardManager.h"
 #include "UI/GameUIController.h"
+#include "UI/GameplayHudFrame.h"
 #include "AmbientBackground.h"
 #include "Data/PostProcessParams.h"
 #include "ECS/Components/LightSourceComponent.h"
@@ -74,8 +75,11 @@ public:
     [[nodiscard]] int     GetBrickCount() const { return m_brickCount; }
     [[nodiscard]] bool    CanUnpause() const;
     [[nodiscard]] bool    IsPaused() const;
+    virtual void          RenderSceneWorldOverlay(GameContext& context) { (void)context; }
     virtual void          RenderSceneSpecificHUD(GameContext& context) { (void)context; }
     virtual bool          RenderCustomArenaBackground(GameContext& context, const Color& bgColor, const Vector2f& camPos, const Vector2f& paddlePos) { (void)context; (void)bgColor; (void)camPos; (void)paddlePos; return false; }
+    virtual void          RenderCustomLights(GameContext& context, const Vector2f& camPos, const Vector2f& paddlePos) const { (void)context; (void)camPos; (void)paddlePos; }
+    virtual void          PopulateHudFrameState(GameplayHudState& out) const;
     [[nodiscard]] virtual int GetMaxSimultaneousBalls() const { return 0; }
     [[nodiscard]] virtual bool IsBottomBallLossProtected() const { return false; }
     virtual void          FullReset();
@@ -357,8 +361,11 @@ protected:
     ParticleSystem* m_particleSystem = nullptr;
     GameFeelSystem* mp_gameFeelSystem = nullptr;
 
-    // Dedicated UI Controller
+    // Dedicated UI Controller & Retro-CRT Bezel HUD Frame
     std::unique_ptr<GameUIController> m_uiController;
+    GameplayHudFrame    m_hudFrame;
+    uint32_t            m_hudBodyFontId = 0;
+    int                 m_initialBrickCount = 0;
     bool                m_musicEnabled = true;
     bool                m_audioEnabled = true;
     bool                m_renderGameUI = true;

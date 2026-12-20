@@ -4,6 +4,7 @@
 #include "Story/StoryResultsState.h"
 #include "Story/Boss/BossStateMachine.h"
 #include "Story/Boss/PlasmaBossArena.h"
+#include "Story/Zone1EnvironmentRenderer.h"
 #include "ECS/Components/PaddleDurabilityComponent.h"
 #include "ECS/Components/BossComponent.h"
 #include "ECS/Components/BossProjectileComponent.h"
@@ -52,6 +53,7 @@ public:
     [[nodiscard]] int   GetMaxSimultaneousBalls() const override;
     [[nodiscard]] bool  IsBottomBallLossProtected() const override { return IsBossEncounter() && (m_bossFsm.GetRuntime().IsDefeated() || m_bossDefeated); }
     bool                RenderCustomArenaBackground(GameContext& context, const Color& bgColor, const Vector2f& camPos, const Vector2f& paddlePos) override;
+    void                RenderCustomLights(GameContext& context, const Vector2f& camPos, const Vector2f& paddlePos) const override;
 
     // Story & Node queries
     [[nodiscard]] int                 GetCurrentChapter() const noexcept { return m_currentChapterIndex; }
@@ -82,7 +84,9 @@ public:
     [[nodiscard]] PlasmaBossArena&        GetPlasmaBossArena() noexcept { return m_plasmaArena; }
 
 protected:
+    void RenderSceneWorldOverlay(GameContext& context) override;
     void RenderSceneSpecificHUD(GameContext& context) override;
+    void PopulateHudFrameState(GameplayHudState& out) const override;
     void HandleBrickCollision(Entity entity, Entity ballEntity = NULL_ENTITY, bool isLaser = false, bool isExplosion = false, int damage = 1) override;
     void OnPaddleShattered(GameContext& context) override;
     void OnLifeLost(GameContext& context) override;
@@ -121,6 +125,7 @@ private:
     void BuildStageWave(const StoryNode& node, const StoryChapterTheme& theme, int waveIndex);
     void UpdateZone1Mechanics(float dt, GameContext& context);
     void RenderZone1Obstacles(GameContext& context) const;
+    [[nodiscard]] static float GetStageTrackPlayDuration(const std::string& path);
     void ApplyStoryNodeAudio(const StoryNode& node);
     void StartChapterDialogue(bool isIntro);
     void CompleteChapter();
@@ -324,16 +329,15 @@ private:
     uint32_t m_uiStarFilledTexId = 0;
     uint32_t m_uiStarEmptyTexId = 0;
 
-    // Zone 1 Dedicated Animated Mob-Brick, Obstacle, Backdrop & SFX Assets
-    std::array<uint32_t, 4> m_z1DroneFrames{};
-    std::array<uint32_t, 4> m_z1PlasmaCellFrames{};
-    uint32_t                m_z1BumperTexId = 0;
-    uint32_t                m_z1BgHorizonTexId = 0;
-    uint32_t                m_z1BgOrbitalRingTexId = 0;
-    uint32_t                m_z1WaveAdvanceSfxId = 0;
-    uint32_t                m_z1DroneHitSfxId = 0;
-    uint32_t                m_z1PlasmaCellSfxId = 0;
-    uint32_t                m_z1BumperSfxId = 0;
+    // Zone 1 Dedicated Animated Mob-Brick, Obstacle, Environment & SFX Assets
+    Zone1EnvironmentRenderer m_zone1Env;
+    std::array<uint32_t, 4>  m_z1DroneFrames{};
+    std::array<uint32_t, 4>  m_z1PlasmaCellFrames{};
+    uint32_t                 m_z1BumperTexId = 0;
+    uint32_t                 m_z1WaveAdvanceSfxId = 0;
+    uint32_t                 m_z1DroneHitSfxId = 0;
+    uint32_t                 m_z1PlasmaCellSfxId = 0;
+    uint32_t                 m_z1BumperSfxId = 0;
 
     // Fonts & Audio SFX
     uint32_t m_bodyFontId = 0;

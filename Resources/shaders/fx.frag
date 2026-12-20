@@ -36,14 +36,20 @@ void main()
 
     vec2 edge = smoothstep(0.0, BLUR, crtUV) * (1.0 - smoothstep(1.0 - BLUR, 1.0, crtUV));
 
-    // Dynamic chromatic aberration split (punchy brief retro bite, quick decay)
-    float totalCA = u_ca_intensity + u_glitchIntensity * 0.016;
+    // Smooth top/bottom HUD band mask: preserves seamless CRT curvature & subtle scanlines
+    // while keeping HUD text razor-sharp (reduces color fringing, subpixel chopping, and corner dimming).
+    float topHud = 1.0 - smoothstep(0.115, 0.145, uv.y);
+    float botHud = smoothstep(0.855, 0.885, uv.y);
+    float hudZone = clamp(topHud + botHud, 0.0, 1.0);
+
+    // Dynamic chromatic aberration split (attenuated gently in HUD bands so text never fringes)
+    float totalCA = (u_ca_intensity + u_glitchIntensity * 0.016) * mix(1.0, 0.18, hudZone);
     float caAmt = 1.0 + max(0.0, totalCA);
     vec3 color = vec3(
         texture2D(screen_texture, (crtUV - 0.5) * caAmt + 0.5).r,
         texture2D(screen_texture, crtUV).g,
         texture2D(screen_texture, (crtUV - 0.5) / caAmt + 0.5).b
-    ) * edge.x * edge.y;
+    ) * mix(edge.x * edge.y, max(edge.x * edge.y, 0.92), hudZone);
 
     // Soft luma preservation (keeps punch without burning eye strain)
     if (u_glitchIntensity > 0.001)
@@ -52,10 +58,11 @@ void main()
         color = mix(color, vec3(luma), clamp(u_glitchIntensity * 0.20, 0.0, 0.28));
     }
 
-    // CRT Scanlines
-    if (mod(gl_FragCoord.y, 3.0) < 1.5) color *= 0.75;
-    else if (mod(gl_FragCoord.x, 3.0) < 1.0) color *= 0.75;
-    else color *= 1.15;
+    // CRT Scanlines (full retro grit in gameplay; softened in HUD bands so small letters stay crisp!)
+    float scanFactor = 1.15;
+    if (mod(gl_FragCoord.y, 3.0) < 1.5) scanFactor = 0.75;
+    else if (mod(gl_FragCoord.x, 3.0) < 1.0) scanFactor = 0.75;
+    color *= mix(scanFactor, mix(1.0, scanFactor, 0.28), hudZone);
 
     // Soft scanline flicker & subtle noise
     if (u_scanlineFlicker > 0.001 || u_glitchIntensity > 0.001)
@@ -65,11 +72,11 @@ void main()
         color *= (1.0 - flickerWave * flickerAmt * 0.12);
     }
 
-    // Dynamic vignette
+    // Dynamic vignette (lifted gently in HUD bands so outer HUD readouts stay bright and legible)
     vec2 vigCoord = (crtUV - 0.5) * vec2(1.25, 1.0);
     float dist = length(vigCoord);
     float vigFactor = smoothstep(0.85, 0.85 - clamp(u_vignetteIntensity, 0.0, 1.0) * 0.65, dist);
-    color = mix(u_vignetteColor, color, vigFactor);
+    color = mix(u_vignetteColor, color, mix(vigFactor, mix(vigFactor, 1.0, 0.72), hudZone));
 
     // Dynamic impact flash
     if (u_flashIntensity > 0.001)

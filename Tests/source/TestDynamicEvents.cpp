@@ -363,4 +363,30 @@ TEST_SUITE("Dynamic Arena Event Engine Tests")
         registry.ProcessDeferredCommands();
         CHECK_FALSE(registry.IsAlive(meteor));
     }
+
+    TEST_CASE("Up to 3 simultaneous active events rule enforced cleanly")
+    {
+        Registry registry;
+        DynamicEventSystem eventSystem(registry, nullptr);
+        eventSystem.SetEventDuration(6.0f);
+
+        CHECK(eventSystem.TryTriggerConcurrentEvent(ArenaEventType::GravityShiftLeft, true, true));
+        CHECK(eventSystem.TryTriggerConcurrentEvent(ArenaEventType::MeteorShower, true, true));
+        CHECK(eventSystem.TryTriggerConcurrentEvent(ArenaEventType::SolarFlareBlackout, true, true));
+        CHECK(eventSystem.GetActiveEventCount() == 3);
+        CHECK(eventSystem.GetActiveEvents().size() == 3);
+
+        // 4th simultaneous event must be rejected by the 3-event cap!
+        CHECK_FALSE(eventSystem.TryTriggerConcurrentEvent(ArenaEventType::CameraEarthquake, true, true));
+        CHECK(eventSystem.GetActiveEventCount() == 3);
+
+        // Duplicate event type must also be ignored
+        CHECK_FALSE(eventSystem.TryTriggerConcurrentEvent(ArenaEventType::MeteorShower, true, true));
+        CHECK(eventSystem.GetActiveEventCount() == 3);
+
+        // StopActiveEvent clears all concurrent events cleanly
+        eventSystem.StopActiveEvent();
+        CHECK(eventSystem.GetActiveEventCount() == 0);
+        CHECK(eventSystem.GetActiveEvents().empty());
+    }
 }

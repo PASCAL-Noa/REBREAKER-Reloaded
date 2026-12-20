@@ -47,3 +47,5 @@ out/build/
 vcpkg_installed/
 playerprefs.json
 leaderboard.json
+SaveData/
+test_playerprefs*.json

@@ -953,54 +953,49 @@ void EndlessScene::RenderTripleVisionPaddle(GameContext& context)
     context.Render.ResetCamera();
 }
 
+void EndlessScene::PopulateHudFrameState(GameplayHudState& out) const
+{
+    GameScene::PopulateHudFrameState(out);
+
+    out.StageCode = "W-" + std::to_string(std::max(1, m_endlessGenerator.GetCurrentWave()));
+    out.LevelProgress = std::clamp(m_endlessGenerator.GetWaveTimeProgress(), 0.0f, 1.0f);
+    out.AccentColor = Color{255, 195, 72, 255};
+
+    const auto& endlessBoard = m_leaderboard.GetEndlessEntries();
+    if (!endlessBoard.empty())
+    {
+        out.BestScore = endlessBoard.front().Score;
+    }
+
+    if (m_draftActive)
+    {
+        out.AllowButtons = false;
+    }
+}
+
 void EndlessScene::RenderEndlessHUD(GameContext& context) const
 {
     const Vector2f viewSize = context.Render.GetLogicalViewSize();
     const float screenCenterX = viewSize.X * 0.5f;
     const float screenCenterY = viewSize.Y * 0.5f;
 
-    auto formatSeconds = [](float seconds) -> std::string {
-        int totalSec = std::max(0, static_cast<int>(seconds));
-        int mins = totalSec / 60;
-        int secs = totalSec % 60;
-        char buf[16];
-        snprintf(buf, sizeof(buf), "%d:%02d", mins, secs);
-        return std::string(buf);
-    };
-
-    float waveTime = m_endlessGenerator.GetWaveTimer();
-    float waveTarget = m_endlessGenerator.GetCurrentWaveTargetDuration();
-    int wavePct = static_cast<int>(m_endlessGenerator.GetWaveTimeProgress() * 100.0f);
-    int pacePct = static_cast<int>(std::round(m_endlessGenerator.GetGenerationSpeedRatio() * 100.0f));
-    std::string paceStr = (pacePct >= 100) ? "MAX" : (std::to_string(pacePct) + "%");
-
-    // Top-center Endurance HUD Banner with Seed display, Generation Pace & Time progression
-    std::string hudText = "WAVE " + std::to_string(m_endlessGenerator.GetCurrentWave()) +
-                          "  |  TIME: " + formatSeconds(waveTime) + " / " + formatSeconds(waveTarget) + " (" + std::to_string(wavePct) + "%)" +
-                          "  |  PACE: " + paceStr +
-                          "  |  SURVIVAL: " + GetSurvivalTimeFormatted() +
-                          "  |  SCORE: x" + std::to_string(m_endlessScoreMultiplier).substr(0, 4) +
-                          "  |  SEED: #" + std::to_string(m_endlessGenerator.GetSeed());
-
-    context.Render.DrawTextCentered(hudText, m_fontId, 20.0f, Transform2D{Vector2f{screenCenterX, 55.0f}}, Colors::Gold);
-
-    // EMP Ultimate Lockdown Alert
+    // Alert strip cleanly tucked just inside top of TV screen (below the CRT bezel console)
     if (mp_eventSystem && mp_eventSystem->IsUltimateBlocked())
     {
         Color empCol{0, 240, 255, static_cast<uint8_t>(180 + 75.0f * std::sin(m_survivalTime * 8.0f))};
-        context.Render.DrawTextCentered("[!] EMP LOCKDOWN : ULTIMATE ABILITIES BLOCKED (45s) [!]", m_fontId, 20.0f, Transform2D{Vector2f{screenCenterX, 85.0f}}, empCol);
+        context.Render.DrawTextCentered("[!] EMP LOCKDOWN : ULTIMATE BLOCKED [!]", m_fontId, 20.0f, Transform2D{Vector2f{screenCenterX, 232.0f}}, empCol);
     }
     // Danger Warning if bricks descend too close
     else if (m_endlessGenerator.IsDangerActive())
     {
         Color warnCol{255, 40, 40, static_cast<uint8_t>(180 + 75.0f * std::sin(m_survivalTime * 6.0f))};
-        context.Render.DrawTextCentered("[!] WARNING : CEILING COLLAPSE IMMINENT [!]", m_fontId, 22.0f, Transform2D{Vector2f{screenCenterX, 85.0f}}, warnCol);
+        context.Render.DrawTextCentered("[!] WARNING : CEILING COLLAPSE IMMINENT [!]", m_fontId, 22.0f, Transform2D{Vector2f{screenCenterX, 232.0f}}, warnCol);
     }
     // Climax Rush Warning in final 15% of wave time
     else if (m_endlessGenerator.IsWaveClimaxActive())
     {
         Color climaxCol{255, 140, 20, static_cast<uint8_t>(190 + 65.0f * std::sin(m_survivalTime * 10.0f))};
-        context.Render.DrawTextCentered("[!] WAVE CLIMAX - FINAL SURGE ENGAGED [!]", m_fontId, 20.0f, Transform2D{Vector2f{screenCenterX, 85.0f}}, climaxCol);
+        context.Render.DrawTextCentered("[!] WAVE CLIMAX - FINAL SURGE ENGAGED [!]", m_fontId, 20.0f, Transform2D{Vector2f{screenCenterX, 232.0f}}, climaxCol);
     }
 
     // Wave Clear Banner overlay

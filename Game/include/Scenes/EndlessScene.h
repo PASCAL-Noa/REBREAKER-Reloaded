@@ -74,6 +74,7 @@ public:
 
 protected:
     void RenderSceneSpecificHUD(GameContext& context) override;
+    void PopulateHudFrameState(GameplayHudState& out) const override;
     void HandleBrickCollision(Entity entity, Entity ballEntity = NULL_ENTITY, bool isLaser = false, bool isExplosion = false, int damage = 1) override;
     void RenderEndlessHUD(GameContext& context) const;
     void RenderDraftModal(GameContext& context) const;

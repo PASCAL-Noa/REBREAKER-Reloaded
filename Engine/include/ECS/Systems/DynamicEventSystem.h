@@ -26,7 +26,7 @@ public:
     void RenderSearchlights(GameContext& context) const;
     void RenderAlarmLights(GameContext& context) const;
     void RenderProjectiles(GameContext& context) const;
-    void RenderUI(GameContext& context, uint32_t fontId) const;
+    void RenderUI(GameContext& context, uint32_t fontId, bool renderTopBanner = true) const;
 
     // Configuration & Stage Rules
     void SetEnabled(bool enabled);
@@ -46,13 +46,27 @@ public:
     [[nodiscard]] float GetCooldownDuration() const noexcept { return m_cooldownDuration; }
 
     // Manual Event Control (Sandbox / Debug / Testing / Event Blocks)
+    static constexpr size_t kMaxSimultaneousEvents = 3;
+
+    struct ActiveEventSlot
+    {
+        ArenaEventType  Type = ArenaEventType::None;
+        ArenaEventState State = ArenaEventState::Idle;
+        float           TimeRemaining = 0.0f;
+        float           Duration = 1.0f;
+    };
+
     void TriggerEvent(ArenaEventType type, bool skipWarning = false, bool subtleNotification = false);
+    bool TryTriggerConcurrentEvent(ArenaEventType type, bool skipWarning = true, bool subtleNotification = true);
     ArenaEventType TriggerRandomEvent(bool skipWarning = false, bool subtleNotification = false);
     void StopActiveEvent();
     void ResetLifecycle();
     void RestoreStandardPhysics();
 
     // Lifecycle Queries
+    [[nodiscard]] std::vector<ActiveEventSlot> GetActiveEvents() const;
+    [[nodiscard]] size_t                       GetActiveEventCount() const noexcept;
+    [[nodiscard]] bool                         IsEventTypeActive(ArenaEventType type) const noexcept;
     [[nodiscard]] ArenaEventState GetState() const noexcept { return m_state; }
     [[nodiscard]] ArenaEventType  GetCurrentEventType() const noexcept { return m_currentEvent; }
     [[nodiscard]] float           GetStateTimer() const noexcept { return m_stateTimer; }
@@ -61,7 +75,7 @@ public:
     [[nodiscard]] float           GetProgress() const noexcept;
     [[nodiscard]] bool            IsEventActive() const noexcept { return m_state == ArenaEventState::Active; }
     [[nodiscard]] bool            IsWarningActive() const noexcept { return m_state == ArenaEventState::Warning; }
-    [[nodiscard]] bool            IsUltimateBlocked() const noexcept { return m_state == ArenaEventState::Active && m_currentEvent == ArenaEventType::UltimateLockdown; }
+    [[nodiscard]] bool            IsUltimateBlocked() const noexcept { return IsEventTypeActive(ArenaEventType::UltimateLockdown); }
 
     // Physical Alterations
     [[nodiscard]] float           GetTimeScale() const noexcept { return m_timeScale; }
@@ -99,6 +113,8 @@ public:
 private:
     void EnterState(ArenaEventState newState);
     void ActivateEvent(ArenaEventType type);
+    void ReapplyAllActiveEventEffects();
+    float GetDurationForEvent(ArenaEventType type) const noexcept;
     void GenerateTemporalSlices(float totalDuration = 20.0f);
     void ApplyTemporalSlice(size_t index);
     void ApplyBallAgitationKicks();
@@ -113,6 +129,7 @@ private:
     bool               m_subtleNotification = false;
     ArenaEventState    m_state = ArenaEventState::Idle;
     ArenaEventType     m_currentEvent = ArenaEventType::None;
+    std::vector<ActiveEventSlot> m_secondaryEvents;
 
     float              m_stateTimer = 0.0f;
     float              m_stateDuration = 0.0f;
