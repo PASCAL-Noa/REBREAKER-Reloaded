@@ -187,6 +187,7 @@ void StoryScene::UpdateTriangleProjectiles(float dt, GameContext& context)
 void StoryScene::OnPaddleShattered(GameContext& /*context*/)
 {
     ResetTurretsAndProjectiles();
+    m_act3Encounter.ResetTransientOnLifeLost();
     if (IsPlasmaDreadnoughtEncounter())
     {
         m_plasmaArena.ResetCombatTransientState();
@@ -207,6 +208,7 @@ void StoryScene::OnPaddleShattered(GameContext& /*context*/)
 void StoryScene::OnLifeLost(GameContext& /*context*/)
 {
     ResetTurretsAndProjectiles();
+    m_act3Encounter.ResetTransientOnLifeLost();
     if (IsPlasmaDreadnoughtEncounter())
     {
         m_plasmaArena.ResetCombatTransientState();

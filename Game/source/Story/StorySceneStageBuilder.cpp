@@ -20,6 +20,7 @@ void StoryScene::BuildStageLayout(const StoryNode& node, const StoryChapterTheme
     m_patrolDrones.clear();
     m_plasmaCellBricks.clear();
     m_stageBumpers.clear();
+    m_act3Encounter.Reset(node.StageInChapter, node.ChapterIndex == 0 && node.SubBiome == 2 && !node.IsBossNode);
     m_stageCurrentWave = 1;
     m_stageTotalWaves = std::max(1, node.TotalWaves);
     m_waveTransitionTimer = 0.0f;
@@ -95,6 +96,11 @@ void StoryScene::BuildStageWave(const StoryNode& node, const StoryChapterTheme& 
     };
 
     // Place moving orbital bumpers on Wave 1 for Zone 1 stages (dynamic obstacles starting from 1-2!)
+    if (node.ChapterIndex == 0 && node.SubBiome == 2 && !node.IsBossNode)
+    {
+        m_act3Encounter.SpawnWaveEntities(node.StageInChapter, waveIndex);
+    }
+
     if (waveIndex == 1 && node.ChapterIndex == 0 && !node.IsBossNode)
     {
         auto addBumper = [&](Vector2f pos, float r, float ampX, float spd, float phase, Color col) {
@@ -601,6 +607,83 @@ void StoryScene::UpdateZone1Mechanics(float dt, GameContext& context)
         }
     }
 
+    // 3b. Zone 1 Act III (1-7..1-9) Orbital Brick Waves & Plasma Boss-inspired Mobs (Skirmisher, Dasher, Top-Weak Deflector)
+    if (m_act3Encounter.IsActive())
+    {
+        Vector2f paddlePos{0.0f, 350.0f};
+        Vector2f paddleHalfSize{62.0f, 12.0f};
+        const bool hasPaddle = m_registry.IsAlive(m_paddle) && !IsPaddleExploding() &&
+                               m_registry.HasComponent<Transform2D>(m_paddle) &&
+                               m_registry.HasComponent<BoxCollider>(m_paddle);
+        if (hasPaddle)
+        {
+            const auto& pTr = m_registry.GetComponent<Transform2D>(m_paddle);
+            const auto& pCol = m_registry.GetComponent<BoxCollider>(m_paddle);
+            paddlePos = pTr.Position;
+            paddleHalfSize = pCol.GetEffectiveSize(pTr.Scale) * 0.5f;
+        }
+
+        std::vector<BallPhysicsProxy> ballProxies;
+        std::vector<Entity> ballEntities;
+        if (mp_ballSystem)
+        {
+            for (Entity ballEnt : mp_ballSystem->GetBalls())
+            {
+                if (!m_registry.IsAlive(ballEnt) || m_registry.IsPendingDestroy(ballEnt)) continue;
+                if (!m_registry.HasComponent<Transform2D>(ballEnt) || !m_registry.HasComponent<RigidBody>(ballEnt)) continue;
+                const auto& tr = m_registry.GetComponent<Transform2D>(ballEnt);
+                const auto& rb = m_registry.GetComponent<RigidBody>(ballEnt);
+                BallPhysicsProxy proxy;
+                proxy.Key = static_cast<uint32_t>(ballEnt);
+                proxy.Position = tr.Position;
+                proxy.Velocity = rb.Velocity;
+                proxy.Radius = 14.0f;
+                ballProxies.push_back(proxy);
+                ballEntities.push_back(ballEnt);
+            }
+        }
+
+        const bool allowCombat = !IsCountdownActive() && !IsPaddleExploding() && !IsBallDying() && !IsBallAttached();
+        const Act3StepResult res = m_act3Encounter.Step(dt, allowCombat, paddlePos, paddleHalfSize, ballProxies);
+
+        for (size_t i = 0; i < ballProxies.size(); ++i)
+        {
+            if (!ballProxies[i].Modified) continue;
+            Entity ballEnt = ballEntities[i];
+            if (!m_registry.IsAlive(ballEnt)) continue;
+            m_registry.GetComponent<Transform2D>(ballEnt).Position = ballProxies[i].Position;
+            m_registry.GetComponent<RigidBody>(ballEnt).Velocity = ballProxies[i].Velocity;
+        }
+
+        if (res.BonusScore > 0)
+        {
+            m_scoreManager.AddScore(res.BonusScore);
+        }
+        for (const auto& p : res.Particles)
+        {
+            SpawnExplosionParticles(p.Position, p.Tint, p.Count);
+        }
+        for (const auto& drop : res.PowerUpDrops)
+        {
+            SpawnPowerUpCapsule(drop.Position, drop.Type);
+        }
+        if (m_audioEnabled)
+        {
+            for (const auto& sfx : res.SfxTriggers)
+            {
+                if (sfx.SfxId != 0) context.Audio.PlaySfx(sfx.SfxId, sfx.Volume, sfx.Pitch);
+            }
+        }
+        if (res.ScreenShakeIntensity > 0.1f)
+        {
+            TweenEffects::Shake(m_registry, m_camera, 0.20f, res.ScreenShakeIntensity);
+        }
+        if (res.PaddleDamage > 0.0f && hasPaddle && !IsPaddleExploding())
+        {
+            DamagePaddle(res.PaddleDamage, res.PaddleHitPos, context);
+        }
+    }
+
     // 4. Authoritative live-brick sync: guarantees waves & stages NEVER get stuck when all visible bricks are cleared!
     {
         int liveBricks = 0;
@@ -685,6 +768,11 @@ void StoryScene::RenderZone1Obstacles(GameContext& context) const
             context.Render.DrawCircle(b.Radius, Transform2D{b.Position}, Color{24, 28, 54, 245});
             context.Render.DrawCircleOutline(b.Radius, Transform2D{b.Position}, b.Accent, 3.0f);
         }
+    }
+
+    if (m_act3Encounter.IsActive())
+    {
+        m_act3Encounter.Render(context.Render);
     }
 }
 

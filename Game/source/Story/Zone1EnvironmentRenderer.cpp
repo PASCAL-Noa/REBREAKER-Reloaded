@@ -58,7 +58,14 @@ void Zone1EnvironmentRenderer::LoadAssets(ResourceManager& resources)
     m_satelliteTexId      = resources.LoadResource("Resources/sprite/story/zone1/z1_orbital_satellite.png");
     m_orbitalRingTexId    = resources.LoadResource("Resources/sprite/story/zone1/z1_orbital_ring_gate.png");
     m_auroraRibbonTexId   = resources.LoadResource("Resources/sprite/story/zone1/z1_aurora_ribbon.png");
-    m_nebulaTexId        = resources.LoadResource("Resources/sprite/boss/space_nebula_cloud.png");
+    m_nebulaTexId           = resources.LoadResource("Resources/sprite/boss/space_nebula_cloud.png");
+    m_deepSpaceOutpostTexId = resources.LoadResource("Resources/sprite/story/zone1/z1_deep_space_outpost.png");
+    m_spaceDebrisTexId      = resources.LoadResource("Resources/sprite/boss/space_debris_cluster.png");
+    for (size_t i = 0; i < m_galaxyFrames.size(); ++i)
+    {
+        const int frameIdx = static_cast<int>(i * 3);
+        m_galaxyFrames[i] = resources.LoadResource("Resources/sprite/boss/space_galaxy_f" + std::to_string(frameIdx) + ".png");
+    }
 }
 
 void Zone1EnvironmentRenderer::Reset()
@@ -837,30 +844,55 @@ void Zone1EnvironmentRenderer::RenderOrbitalAscentAct(Renderer& render, int stag
     }
 }
 
-void Zone1EnvironmentRenderer::RenderDeepSpaceAct(Renderer& render, int /*stageInChapter*/,
+void Zone1EnvironmentRenderer::RenderDeepSpaceAct(Renderer& render, int stageInChapter,
                                                   const Vector2f& camPos, const Vector2f& paddlePos) const
 {
-    using StoryHelpers::kTvHalfWidth;
-    using StoryHelpers::kTvHalfHeight;
     using StoryHelpers::WithAlpha;
 
     const float parallaxX = paddlePos.X + camPos.X * 0.35f;
+    const int clampedStage = std::clamp(stageInChapter, 7, 9);
+    const float progT = static_cast<float>(clampedStage - 7) * 0.5f; // 0.0 (1-7), 0.5 (1-8), 1.0 (1-9)
 
-    // 1. Deep cosmos gradient spanning the full extended viewport
+    // 1. Deep cosmos gradient spanning the full extended viewport (intensifies violet-magenta toward 1-9)
     m_quadScratch.clear();
     PushGradientQuad(m_quadScratch, -kBgHalfW, -kBgHalfH, kBgHalfW, kBgHalfH,
-                     Color{7, 5, 20, 255}, Color{22, 10, 44, 255});
+                     Color{6, 4, 18, 255},
+                     Color{static_cast<uint8_t>(20 + progT * 14), 10, static_cast<uint8_t>(42 + progT * 18), 255});
     render.DrawVertices(m_quadScratch, PrimitiveType::Triangles);
 
-    // 2. Drifting plasma nebula clouds
+    // 2. Drifting multi-layer plasma nebula clouds
     if (m_nebulaTexId != 0)
     {
-        const Vector2f n1{-280.0f - parallaxX * 0.03f, -120.0f + std::sin(m_time * 0.3f) * 18.0f};
-        const Vector2f n2{ 310.0f - parallaxX * 0.04f,  150.0f + std::cos(m_time * 0.25f) * 20.0f};
-        render.DrawSprite(SpriteComponent{m_nebulaTexId, Color{155, 65, 255, 62}},
-                          Transform2D{n1, m_time * 3.0f, Vector2f{1.25f, 1.25f}}, BlendMode::Add);
-        render.DrawSprite(SpriteComponent{m_nebulaTexId, Color{65, 165, 255, 52}},
-                          Transform2D{n2, -m_time * 2.5f, Vector2f{1.10f, 1.10f}}, BlendMode::Add);
+        const Vector2f n1{-310.0f - parallaxX * 0.028f, -135.0f + std::sin(m_time * 0.3f) * 18.0f};
+        const Vector2f n2{ 340.0f - parallaxX * 0.038f,  155.0f + std::cos(m_time * 0.25f) * 20.0f};
+        const Vector2f n3{  40.0f - parallaxX * 0.020f, -310.0f + std::sin(m_time * 0.22f) * 14.0f};
+        render.DrawSprite(SpriteComponent{m_nebulaTexId, Color{155, 65, 255, static_cast<uint8_t>(62 + progT * 18)}},
+                          Transform2D{n1, m_time * 2.6f, Vector2f{1.32f, 1.32f}}, BlendMode::Add);
+        render.DrawSprite(SpriteComponent{m_nebulaTexId, Color{65, 165, 255, 54}},
+                          Transform2D{n2, -m_time * 2.2f, Vector2f{1.15f, 1.15f}}, BlendMode::Add);
+        render.DrawSprite(SpriteComponent{m_nebulaTexId, Color{225, 65, 195, static_cast<uint8_t>(30 + progT * 22)}},
+                          Transform2D{n3, m_time * 1.8f, Vector2f{1.45f, 1.05f}}, BlendMode::Add);
+    }
+
+    // 2b. Animated spiral galaxy spinning gracefully in upper-left cosmos
+    const size_t galIdx = static_cast<size_t>(std::fmod(m_time * 10.0f, static_cast<float>(m_galaxyFrames.size())));
+    if (m_galaxyFrames[galIdx] != 0)
+    {
+        const Vector2f galPos{-590.0f - parallaxX * 0.016f, -265.0f + std::sin(m_time * 0.2f) * 10.0f};
+        const float galScale = 0.72f + progT * 0.16f;
+        render.DrawSprite(SpriteComponent{m_galaxyFrames[galIdx], Color{225, 200, 255, 195}},
+                          Transform2D{galPos, 0.0f, Vector2f{galScale, galScale}}, BlendMode::Add);
+    }
+
+    // 2c. Distant Plasma Sector Warp Outpost growing closer from 1-7 -> 1-9
+    if (m_deepSpaceOutpostTexId != 0)
+    {
+        const float outBob = std::sin(m_time * 0.42f) * 9.0f;
+        const Vector2f outPos{620.0f - progT * 95.0f - parallaxX * 0.026f, -210.0f + progT * 35.0f + outBob};
+        const float outScale = 0.65f + progT * 0.35f;
+        const uint8_t outAlpha = static_cast<uint8_t>(145.0f + progT * 75.0f);
+        render.DrawSprite(SpriteComponent{m_deepSpaceOutpostTexId, Color{235, 225, 255, outAlpha}},
+                          Transform2D{outPos, std::sin(m_time * 0.25f) * 2.5f, Vector2f{outScale, outScale}}, BlendMode::Alpha);
     }
 
     // 3. Fast multi-depth warp starfield
@@ -877,14 +909,27 @@ void Zone1EnvironmentRenderer::RenderDeepSpaceAct(Renderer& render, int /*stageI
         render.DrawCircle(st.Size * 0.85f, Transform2D{pos}, WithAlpha(st.Tint, alpha));
     }
 
-    // 4. Drifting orbital bricks heralding the Plasma Boss sector
+    // 3b. Distant drifting space debris clusters for rich parallax depth
+    if (m_spaceDebrisTexId != 0)
+    {
+        for (int i = 0; i < 3; ++i)
+        {
+            const float dx = std::fmod(static_cast<float>(i * 760 + 240) + m_time * (14.0f + i * 5.0f), 2200.0f) - 1100.0f - parallaxX * 0.032f;
+            const float dy = -260.0f + static_cast<float>(i) * 245.0f + std::sin(m_time * 0.5f + i * 2.1f) * 18.0f;
+            const float rot = m_time * ((i % 2 == 0) ? 7.5f : -6.0f) + static_cast<float>(i * 55);
+            render.DrawSprite(SpriteComponent{m_spaceDebrisTexId, Color{195, 180, 235, 118}},
+                              Transform2D{Vector2f{dx, dy}, rot, Vector2f{0.58f + i * 0.12f, 0.58f + i * 0.12f}}, BlendMode::Alpha);
+        }
+    }
+
+    // 4. Distant background orbital bricks heralding the Plasma Boss sector
     for (int i = 0; i < 6; ++i)
     {
         const float bx = std::fmod(static_cast<float>(i * 283 + 120), 1440.0f) - 720.0f - parallaxX * 0.05f;
         const float by = std::fmod(static_cast<float>(i * 190) + m_time * (26.0f + (i % 3) * 10.0f), 940.0f) - 470.0f;
         const float rot = m_time * ((i % 2 == 0) ? 18.0f : -15.0f) + static_cast<float>(i * 40);
-        render.DrawRectangle(54.0f, 20.0f, Transform2D{Vector2f{bx, by}, rot}, Color{30, 22, 62, 130});
-        render.DrawRectangleOutline(54.0f, 20.0f, Transform2D{Vector2f{bx, by}, rot}, Color{190, 95, 255, 145}, 1.5f);
+        render.DrawRectangle(54.0f, 20.0f, Transform2D{Vector2f{bx, by}, rot}, Color{30, 22, 62, 110});
+        render.DrawRectangleOutline(54.0f, 20.0f, Transform2D{Vector2f{bx, by}, rot}, Color{190, 95, 255, 125}, 1.5f);
     }
 }
 
@@ -988,8 +1033,16 @@ void Zone1EnvironmentRenderer::RenderLights(Renderer& render, int subBiome, int 
     }
     else
     {
-        render.DrawPointLight(Vector2f{0.0f, -250.0f}, 560.0f, Color{185, 78, 255, 255}, 0.52f, BlendMode::Add);
-        render.DrawPointLight(Vector2f{-390.0f, 140.0f}, 360.0f, Color{115, 130, 255, 255}, 0.35f, BlendMode::Add);
-        render.DrawPointLight(Vector2f{ 390.0f, 140.0f}, 360.0f, Color{215, 85, 225, 255}, 0.35f, BlendMode::Add);
+        const int clampedStage = std::clamp(stageInChapter, 7, 9);
+        const float progT = static_cast<float>(clampedStage - 7) * 0.5f;
+        const float pulse = 0.85f + 0.15f * std::sin(m_time * 1.7f);
+
+        render.DrawPointLight(Vector2f{-590.0f - parallaxX * 0.016f, -265.0f}, 380.0f,
+                              Color{175, 105, 255, 255}, 0.45f * pulse, BlendMode::Add);
+        render.DrawPointLight(Vector2f{620.0f - progT * 95.0f - parallaxX * 0.026f, -210.0f + progT * 35.0f}, 320.0f,
+                              Color{85, 225, 255, 255}, (0.36f + progT * 0.14f) * pulse, BlendMode::Add);
+        render.DrawPointLight(Vector2f{0.0f, -240.0f}, 560.0f, Color{195, 78, 255, 255}, 0.48f, BlendMode::Add);
+        render.DrawPointLight(Vector2f{-390.0f, 160.0f}, 360.0f, Color{105, 145, 255, 255}, 0.34f, BlendMode::Add);
+        render.DrawPointLight(Vector2f{ 390.0f, 160.0f}, 360.0f, Color{225, 85, 225, 255}, 0.36f, BlendMode::Add);
     }
 }

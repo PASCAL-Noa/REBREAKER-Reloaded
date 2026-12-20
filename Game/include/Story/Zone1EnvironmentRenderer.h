@@ -159,4 +159,7 @@ private:
     uint32_t m_orbitalRingTexId = 0;     // Act II: Monumental orbital ring megastructure gate
     uint32_t m_auroraRibbonTexId = 0;    // Act II: Ionized upper-atmosphere aurora curtain
     uint32_t m_nebulaTexId = 0;          // Act II/III: Deep-space plasma nebula
+    uint32_t m_deepSpaceOutpostTexId = 0;// Act III: Distant plasma sector warp outpost
+    uint32_t m_spaceDebrisTexId = 0;     // Act III: Distant floating space debris cluster
+    std::array<uint32_t, 8> m_galaxyFrames{}; // Act III: Animated spiral galaxy frames
 };

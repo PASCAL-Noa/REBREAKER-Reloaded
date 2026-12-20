@@ -5,6 +5,7 @@
 #include "Story/Boss/BossStateMachine.h"
 #include "Story/Boss/PlasmaBossArena.h"
 #include "Story/Zone1EnvironmentRenderer.h"
+#include "Story/Zone1Act3EncounterManager.h"
 #include "ECS/Components/PaddleDurabilityComponent.h"
 #include "ECS/Components/BossComponent.h"
 #include "ECS/Components/BossProjectileComponent.h"
@@ -330,7 +331,8 @@ private:
     uint32_t m_uiStarEmptyTexId = 0;
 
     // Zone 1 Dedicated Animated Mob-Brick, Obstacle, Environment & SFX Assets
-    Zone1EnvironmentRenderer m_zone1Env;
+    Zone1EnvironmentRenderer  m_zone1Env;
+    Zone1Act3EncounterManager m_act3Encounter;
     std::array<uint32_t, 4>  m_z1DroneFrames{};
     std::array<uint32_t, 4>  m_z1PlasmaCellFrames{};
     uint32_t                 m_z1BumperTexId = 0;

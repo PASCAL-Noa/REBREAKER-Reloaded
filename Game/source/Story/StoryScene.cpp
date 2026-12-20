@@ -93,6 +93,7 @@ void StoryScene::OnInit(GameContext& context)
     }
     m_z1BumperTexId = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_bumper_node.png");
     m_zone1Env.LoadAssets(context.Resources);
+    m_act3Encounter.LoadAssets(context.Resources);
     m_z1WaveAdvanceSfxId = context.Resources.LoadResource("Resources/audio/sfx/story/z1_wave_advance.wav");
     m_z1DroneHitSfxId = context.Resources.LoadResource("Resources/audio/sfx/story/z1_drone_hit.wav");
     m_z1PlasmaCellSfxId = context.Resources.LoadResource("Resources/audio/sfx/story/z1_plasma_cell_pop.wav");
@@ -277,6 +278,10 @@ void StoryScene::RenderCustomLights(GameContext& context, const Vector2f& camPos
                 const float flash = std::clamp(b.FlashTimer / 0.25f, 0.0f, 1.0f);
                 context.Render.DrawPointLight(b.Position, 115.0f + flash * 95.0f, b.Accent,
                                               0.65f + flash * 0.95f, BlendMode::Add);
+            }
+            if (m_act3Encounter.IsActive())
+            {
+                m_act3Encounter.RenderLights(context.Render);
             }
         }
     }
@@ -604,6 +609,7 @@ void StoryScene::LoadNode(int nodeIndex)
     m_patrolDrones.clear();
     m_plasmaCellBricks.clear();
     m_stageBumpers.clear();
+    m_act3Encounter.ClearAll();
     m_stageCurrentWave = 1;
     m_stageTotalWaves = 1;
     m_waveTransitionTimer = 0.0f;
@@ -879,6 +885,7 @@ void StoryScene::SetupNodePlayfield(int nodeIndex)
     m_patrolDrones.clear();
     m_plasmaCellBricks.clear();
     m_stageBumpers.clear();
+    m_act3Encounter.ClearAll();
     m_stageCurrentWave = 1;
     m_stageTotalWaves = 1;
     m_waveTransitionTimer = 0.0f;
