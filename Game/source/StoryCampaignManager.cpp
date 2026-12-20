@@ -163,6 +163,30 @@ bool StoryCampaignManager::CompleteNode(int nodeIndex, uint32_t score, int stars
     return newlyUnlockedNext;
 }
 
+void StoryCampaignManager::CompleteAllNodes(uint32_t minScore)
+{
+    EnsureInitialized();
+    for (size_t i = 0; i < m_progress.size(); ++i)
+    {
+        StoryNodeProgress& p = m_progress[i];
+        p.Unlocked = true;
+        p.Cleared = true;
+        p.Stars = 3;
+        p.BestScore = std::max(p.BestScore, minScore);
+    }
+
+    if (!m_progress.empty())
+    {
+        m_lastClearedNodeIndex = static_cast<int>(m_progress.size()) - 1;
+        m_selectedNodeIndex = m_lastClearedNodeIndex;
+    }
+    m_recentlyUnlockedNodeIndex = -1;
+    m_recentlyClearedNodeIndex = -1;
+
+    SaveToPrefs();
+    PlayerPrefs::Save();
+}
+
 StoryStarEvaluation StoryCampaignManager::EvaluateStars(int remainingLives, float durabilityRatio) noexcept
 {
     StoryStarEvaluation eval{};

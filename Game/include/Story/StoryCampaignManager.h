@@ -32,6 +32,9 @@ public:
     // Returns true if completing this node newly unlocked the next node.
     bool CompleteNode(int nodeIndex, uint32_t score, int stars);
 
+    // Marks every campaign node as unlocked & cleared with 3/3 stars (100% completion) and persists.
+    void CompleteAllNodes(uint32_t minScore = 25000u);
+
     [[nodiscard]] static StoryStarEvaluation EvaluateStars(int remainingLives, float durabilityRatio) noexcept;
     [[nodiscard]] static int                 CalculateStars(int remainingLives, float durabilityRatio) noexcept;
 

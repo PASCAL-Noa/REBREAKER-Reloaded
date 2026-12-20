@@ -11,6 +11,7 @@
 #include "PowerUps/PowerUpConfig.h"
 #include "Core/ProfileManager.h"
 #include "Core/AchievementManager.h"
+#include "Story/StoryCampaignManager.h"
 #include <optional>
 
 CheatManager::CheatManager(GameContext& context)
@@ -259,6 +260,17 @@ bool CheatManager::TryCheat(const std::string& code, const GameContext& context)
             ProfileManager::Get().SetUltimateLevel(static_cast<UltimateAbilityType>(i), 5);
         }
         m_activeCheatName = "ALL ITEMS MAXED OUT";
+        m_cheatWasActivated = true;
+        success = true;
+    }
+    else if (upperCode == "STORY100" || upperCode == "CAMPAIGN100" || upperCode == "STORY" || upperCode == "CAMPAIGN" || upperCode == "ALLSTARS")
+    {
+        StoryCampaignManager::Get().CompleteAllNodes();
+        if (ProfileManager::Get().GetUltimateLevel(UltimateAbilityType::PlasmaOrb) < 1)
+        {
+            ProfileManager::Get().SetUltimateLevel(UltimateAbilityType::PlasmaOrb, 1);
+        }
+        m_activeCheatName = "CAMPAIGN 100% COMPLETE";
         m_cheatWasActivated = true;
         success = true;
     }

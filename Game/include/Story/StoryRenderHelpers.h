@@ -58,9 +58,9 @@ inline void DrawTvExteriorMask(Renderer& render, const Color& maskColor = Colors
     render.DrawRectangle(3600.0f, 1200.0f, Transform2D{Vector2f{0.0f, -kTvHalfHeight - 600.0f}}, maskColor);
     // Bottom exterior margin (Ultimate meter zone)
     render.DrawRectangle(3600.0f, 1200.0f, Transform2D{Vector2f{0.0f,  kTvHalfHeight + 600.0f}}, maskColor);
-    // Left exterior margin
-    render.DrawRectangle(1200.0f, kTvHeight + 8.0f, Transform2D{Vector2f{-kTvHalfWidth - 600.0f, 0.0f}}, maskColor);
+    // Left exterior margin (exact kTvHeight so translucent masks never double-blend at Y = +/-kTvHalfHeight)
+    render.DrawRectangle(1200.0f, kTvHeight, Transform2D{Vector2f{-kTvHalfWidth - 600.0f, 0.0f}}, maskColor);
     // Right exterior margin
-    render.DrawRectangle(1200.0f, kTvHeight + 8.0f, Transform2D{Vector2f{ kTvHalfWidth + 600.0f, 0.0f}}, maskColor);
+    render.DrawRectangle(1200.0f, kTvHeight, Transform2D{Vector2f{ kTvHalfWidth + 600.0f, 0.0f}}, maskColor);
 }
 } // namespace StoryHelpers
