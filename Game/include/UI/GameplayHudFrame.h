@@ -26,6 +26,7 @@ struct GameplayHudState
 
     // Combo & Animated Flame (rendered inline on the same row as Score)
     uint32_t ComboMultiplier = 1;
+    float    ComboTimerRatio = 0.0f;    // [0, 1] remaining combo window before decay
 
     // Lives (tiered 1..9 across 3 hearts: red / yellow / green)
     int      Lives = 3;
@@ -163,6 +164,7 @@ private:
     void DrawTextCenteredCrisp(Renderer& render, const std::string& text, uint32_t fontId, float fontSize,
                                const Vector2f& center, const Color& color) const;
 
+    void RenderArenaBezelContour(Renderer& render, const Layout& layout, const GameplayHudState& state) const;
     void RenderStageBadge(Renderer& render, const Layout& layout, const GameplayHudState& state) const;
     void RenderScoreAndComboInline(Renderer& render, const Layout& layout, const GameplayHudState& state) const;
     void RenderProgressOrBossBar(Renderer& render, const Layout& layout, const GameplayHudState& state) const;
@@ -198,7 +200,10 @@ private:
     float    m_smoothedProgress = 0.0f;
     float    m_smoothedComboScale = 0.0f;
     float    m_lifeLostFlashTimer = 0.0f;
+    float    m_lifeGainedFlashTimer = 0.0f;
     int      m_lastLives = 3;
+    uint32_t m_lastScore = 0;
+    float    m_scoreBumpTimer = 0.0f;
     uint32_t m_lastCombo = 1;
     float    m_comboBumpTimer = 0.0f;
 
