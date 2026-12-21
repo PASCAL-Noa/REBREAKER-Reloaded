@@ -47,6 +47,9 @@ void GameplayHudFrame::Reset()
     m_smoothedProgress = 0.0f;
     m_smoothedComboScale = 0.0f;
     m_lifeLostFlashTimer = 0.0f;
+    m_lifeGainedFlashTimer = 0.0f;
+    m_lastScore = 0;
+    m_scoreBumpTimer = 0.0f;
     m_comboBumpTimer = 0.0f;
     m_lastCombo = 1;
     m_bestBaselineCaptured = false;
@@ -66,29 +69,31 @@ GameplayHudFrame::Layout GameplayHudFrame::ComputeLayout(const Vector2f& viewSiz
     constexpr float kCanonicalZoom = 0.75f;
     const float worldToUi = 1.0f / kCanonicalZoom;
 
-    const float tvW = StoryHelpers::kTvWidth * worldToUi;
-    const float tvH = StoryHelpers::kTvHeight * worldToUi;
+    const float maxTvH = viewSize.Y * 0.75f;
+    const float tvH = std::min(StoryHelpers::kTvHeight * worldToUi, maxTvH);
+    const float tvW = std::min(StoryHelpers::kTvWidth * worldToUi, std::min(viewSize.X * 0.92f, tvH * (16.0f / 9.0f)));
     const float cx = std::round(viewSize.X * 0.5f);
     const float cy = std::round(viewSize.Y * 0.5f);
 
+    const float minVerticalMargin = std::max(40.0f, viewSize.Y * 0.10f);
     l.TvLeft   = std::round(std::max(0.0f, cx - tvW * 0.5f));
     l.TvRight  = std::round(std::min(viewSize.X, cx + tvW * 0.5f));
-    l.TvTop    = std::round(std::max(80.0f, cy - tvH * 0.5f));
-    l.TvBottom = std::round(std::min(viewSize.Y - 80.0f, cy + tvH * 0.5f));
+    l.TvTop    = std::round(std::max(minVerticalMargin, cy - tvH * 0.5f));
+    l.TvBottom = std::round(std::min(viewSize.Y - minVerticalMargin, cy + tvH * 0.5f));
 
     l.TopBarY    = std::round(l.TvTop * 0.5f);
     l.BottomBarY = std::round((l.TvBottom + viewSize.Y) * 0.5f);
 
-    const float sx   = std::clamp(viewSize.X / 2844.44f, 0.72f, 1.25f);
-    const float topH = std::round(std::min(116.0f, l.TvTop * 0.60f));
-    const float btnH = std::round(std::min(94.0f,  l.TvTop * 0.49f));
-    const float botH = std::round(std::min(100.0f, (viewSize.Y - l.TvBottom) * 0.54f));
+    const float sx   = std::clamp(viewSize.X / 2844.44f, 0.42f, 1.25f);
+    const float topH = std::round(std::min(116.0f * sx, l.TvTop * 0.68f));
+    const float btnH = std::round(std::min(94.0f * sx,  l.TvTop * 0.58f));
+    const float botH = std::round(std::min(100.0f * sx, (viewSize.Y - l.TvBottom) * 0.64f));
 
     auto snapBox = [](float x, float y, float w, float h) noexcept {
         return RectBox{std::round(x), std::round(y), std::round(w), std::round(h)};
     };
 
-    // Top Floating Retro-Arcade HUD Strip (pixel-locked, zero trembling):
+    // Top Floating Retro-Arcade HUD Strip (pixel-locked, zero trembling, scales across 720p/1080p/ultrawide):
     // [ 1-1 ] [ SCORE + FLAME + xN ]   [=== LEVEL PROGRESS / BOSS HP ===]   [ BEST ] [ HEARTS ] [ || ]
     const float outerPad = std::round(86.0f * sx);
     const float badgeW   = std::round(140.0f * sx);
@@ -98,30 +103,30 @@ GameplayHudFrame::Layout GameplayHudFrame::ComputeLayout(const Vector2f& viewSiz
     l.PauseBtn       = snapBox(viewSize.X - outerPad - pauseW * 0.5f, l.TopBarY, pauseW, btnH);
 
     const float barW = std::round(792.0f * sx);
-    l.ProgressBarBox = snapBox(cx, l.TopBarY, barW, std::min(100.0f, l.TvTop * 0.52f));
+    l.ProgressBarBox = snapBox(cx, l.TopBarY, barW, std::min(100.0f * sx, l.TvTop * 0.60f));
 
-    const float leftStart = l.StageBadge.X + badgeW * 0.5f + 26.0f * sx;
-    const float leftEnd   = l.ProgressBarBox.X - barW * 0.5f - 44.0f * sx;
-    const float scoreW    = std::max(380.0f, leftEnd - leftStart);
+    const float leftStart = l.StageBadge.X + badgeW * 0.5f + 24.0f * sx;
+    const float leftEnd   = l.ProgressBarBox.X - barW * 0.5f - 36.0f * sx;
+    const float scoreW    = std::max(140.0f * sx, leftEnd - leftStart);
     l.ScoreComboBox       = snapBox((leftStart + leftEnd) * 0.5f, l.TopBarY, scoreW, topH);
 
-    const float rightStart = l.ProgressBarBox.X + barW * 0.5f + 44.0f * sx;
-    const float rightEnd   = l.PauseBtn.X - pauseW * 0.5f - 28.0f * sx;
-    const float rightW     = std::max(380.0f, rightEnd - rightStart);
-    const float gap        = 24.0f * sx;
-    const float bestW      = (rightW - gap) * 0.51f;
-    const float heartsW    = (rightW - gap) * 0.49f;
+    const float rightStart = l.ProgressBarBox.X + barW * 0.5f + 36.0f * sx;
+    const float rightEnd   = l.PauseBtn.X - pauseW * 0.5f - 24.0f * sx;
+    const float rightW     = std::max(160.0f * sx, rightEnd - rightStart);
+    const float gap        = 20.0f * sx;
+    const float bestW      = std::max(70.0f * sx, (rightW - gap) * 0.51f);
+    const float heartsW    = std::max(70.0f * sx, (rightW - gap) * 0.49f);
     l.BestScoreBox         = snapBox(rightStart + bestW * 0.5f, l.TopBarY, bestW, topH);
     l.HeartsBox            = snapBox(rightEnd - heartsW * 0.5f, l.TopBarY, heartsW, topH);
 
-    // Bottom Floating HUD: Ultimate Bar shifted LEFT + 3 Event Visualizers aligned to its right!
+    // Bottom Floating HUD: Ultimate Bar shifted LEFT + 3 Event/Power-Up Visualizers aligned to its right!
     const float botLeft = l.TvLeft;
     const float botRight = l.TvRight;
-    const float botSpan = std::max(1100.0f, botRight - botLeft);
+    const float botSpan = std::max(480.0f * sx, botRight - botLeft);
     const float ultGap = std::round(28.0f * sx);
     const float evGap  = std::round(18.0f * sx);
     const float ultW   = std::round(botSpan * 0.30f);
-    const float evAreaW = botSpan - ultW - ultGap;
+    const float evAreaW = std::max(120.0f * sx, botSpan - ultW - ultGap);
     const float evW    = std::round((evAreaW - evGap * 2.0f) / 3.0f);
 
     l.UltimateBox = snapBox(botLeft + ultW * 0.5f, l.BottomBarY, ultW, botH);
@@ -178,6 +183,13 @@ GameplayHudAction GameplayHudFrame::Update(float dt, GameContext& context, const
         : 0.0f;
     m_smoothedComboScale += (targetFlameScale - m_smoothedComboScale) * std::min(1.0f, dt * 10.0f);
 
+    if (state.Score > m_lastScore)
+    {
+        m_scoreBumpTimer = 0.22f;
+    }
+    m_lastScore = state.Score;
+    if (m_scoreBumpTimer > 0.0f) m_scoreBumpTimer = std::max(0.0f, m_scoreBumpTimer - dt);
+
     if (state.ComboMultiplier > m_lastCombo)
     {
         m_comboBumpTimer = 0.28f;
@@ -218,13 +230,18 @@ GameplayHudAction GameplayHudFrame::Update(float dt, GameContext& context, const
         else ++it;
     }
 
-    // Life lost brief red glow flash inside Hearts bay
+    // Life lost red flash / life gained emerald heal flash inside Hearts bay
     if (state.Lives < m_lastLives)
     {
         m_lifeLostFlashTimer = 0.45f;
     }
+    else if (state.Lives > m_lastLives)
+    {
+        m_lifeGainedFlashTimer = 0.45f;
+    }
     m_lastLives = state.Lives;
     if (m_lifeLostFlashTimer > 0.0f) m_lifeLostFlashTimer = std::max(0.0f, m_lifeLostFlashTimer - dt);
+    if (m_lifeGainedFlashTimer > 0.0f) m_lifeGainedFlashTimer = std::max(0.0f, m_lifeGainedFlashTimer - dt);
 
     // Button hit-testing (mouse & touch via logical UI coordinates)
     const bool prevPause = m_pauseHovered;
@@ -300,6 +317,9 @@ void GameplayHudFrame::Render(Renderer& render, const GameplayHudState& state) c
     const Vector2f viewSize = render.GetLogicalViewSize();
     const Layout layout = ComputeLayout(viewSize, state.CameraZoom);
 
+    // 0. Stylized CRT / Cyber-Arcade Bezel Contour framing the active playfield (pixel-locked, zero trembling)
+    RenderArenaBezelContour(render, layout, state);
+
     // Clean, rock-steady floating retro-arcade HUD over the seamlessly extended background
     RenderStageBadge(render, layout, state);
     RenderScoreAndComboInline(render, layout, state);
@@ -318,6 +338,64 @@ void GameplayHudFrame::Render(Renderer& render, const GameplayHudState& state) c
     // Bottom Floating HUD: Ultimate Gauge (left) + 3 Event Visualizers (right)
     RenderUltimateBar(render, layout, state);
     RenderEventVisualizers(render, layout, state);
+}
+
+void GameplayHudFrame::RenderArenaBezelContour(Renderer& render, const Layout& layout, const GameplayHudState& state) const
+{
+    const float tvW = layout.TvRight - layout.TvLeft;
+    const float tvH = layout.TvBottom - layout.TvTop;
+    if (tvW <= 10.0f || tvH <= 10.0f) return;
+
+    const Vector2f tvCenter{
+        std::round((layout.TvLeft + layout.TvRight) * 0.5f),
+        std::round((layout.TvTop + layout.TvBottom) * 0.5f)
+    };
+
+    // Reactively tint contour on life loss (crimson flash) or high combo (warm gold/cyan glow)
+    Color frameColor = state.AccentColor;
+    float pulse = 0.5f + 0.5f * std::sin(m_animTime * 4.5f);
+    if (m_lifeLostFlashTimer > 0.0f)
+    {
+        frameColor = Color{255, 58, 86, 255};
+    }
+    else if (state.ComboMultiplier >= 5)
+    {
+        frameColor = Color{255, 130, 82, 255};
+    }
+    else if (state.ComboMultiplier >= 3)
+    {
+        frameColor = Color{255, 212, 78, 255};
+    }
+
+    const uint8_t outerAlpha = (m_lifeLostFlashTimer > 0.0f)
+        ? static_cast<uint8_t>(160 + (m_lifeLostFlashTimer / 0.45f) * 95.0f)
+        : static_cast<uint8_t>(95 + (state.ComboMultiplier >= 3 ? 55 * pulse : 20 * pulse));
+
+    // Subtle dark outer chassis rim + crisp neon CRT playfield contour
+    render.DrawRectangleOutline(tvW + 10.0f, tvH + 10.0f, Transform2D{tvCenter}, Color{8, 12, 22, 185}, 4.0f);
+    render.DrawRectangleOutline(tvW + 2.0f, tvH + 2.0f, Transform2D{tvCenter}, WithAlpha(frameColor, outerAlpha), 2.0f);
+
+    // Stylized Cyber-Arcade L-Corner Brackets anchoring the 4 corners of the CRT viewport
+    const float armLen = std::clamp(tvW * 0.032f, 26.0f, 64.0f);
+    const float pad = 5.0f;
+    const float left = layout.TvLeft - pad;
+    const float right = layout.TvRight + pad;
+    const float top = layout.TvTop - pad;
+    const float bottom = layout.TvBottom + pad;
+    const Color cornerCol = WithAlpha(frameColor, static_cast<uint8_t>(std::min(255, static_cast<int>(outerAlpha) + 85)));
+
+    // Top-Left
+    render.DrawLine(Vector2f{left, top}, Vector2f{left + armLen, top}, cornerCol, 3.2f);
+    render.DrawLine(Vector2f{left, top}, Vector2f{left, top + armLen}, cornerCol, 3.2f);
+    // Top-Right
+    render.DrawLine(Vector2f{right, top}, Vector2f{right - armLen, top}, cornerCol, 3.2f);
+    render.DrawLine(Vector2f{right, top}, Vector2f{right, top + armLen}, cornerCol, 3.2f);
+    // Bottom-Left
+    render.DrawLine(Vector2f{left, bottom}, Vector2f{left + armLen, bottom}, cornerCol, 3.2f);
+    render.DrawLine(Vector2f{left, bottom}, Vector2f{left, bottom - armLen}, cornerCol, 3.2f);
+    // Bottom-Right
+    render.DrawLine(Vector2f{right, bottom}, Vector2f{right - armLen, bottom}, cornerCol, 3.2f);
+    render.DrawLine(Vector2f{right, bottom}, Vector2f{right, bottom - armLen}, cornerCol, 3.2f);
 }
 
 void GameplayHudFrame::RenderStageBadge(Renderer& render, const Layout& layout, const GameplayHudState& state) const
@@ -345,22 +423,25 @@ void GameplayHudFrame::RenderScoreAndComboInline(Renderer& render, const Layout&
     }
     if (m_arcadeFontId == 0) return;
 
-    // Single-line classic arcade layout: [ SCORE 12450   🔥 x4 ]
+    // Single-line classic arcade layout: [ SCORE 12450   🔥 x4 ] with score-bump & combo decay gauge
     const float leftPad = r.X - r.W * 0.5f + 26.0f;
     const float rightLimit = r.X + r.W * 0.5f - 28.0f;
     const std::string scoreLine = "SCORE " + std::to_string(state.Score);
-    const Vector2f scoreSize = render.GetTextSize(scoreLine, m_arcadeFontId, 40.0f);
+    const float scoreBump = (m_scoreBumpTimer > 0.0f) ? (m_scoreBumpTimer / 0.22f) : 0.0f;
+    const float scoreFont = 40.0f + scoreBump * 5.0f;
+    const Vector2f scoreSize = render.GetTextSize(scoreLine, m_arcadeFontId, scoreFont);
+    const Color scoreCol = (scoreBump > 0.15f) ? Color{175, 248, 255, 255} : Color{250, 252, 255, 255};
 
-    DrawTextCrisp(render, scoreLine, m_arcadeFontId, 40.0f,
+    DrawTextCrisp(render, scoreLine, m_arcadeFontId, scoreFont,
                   Vector2f{leftPad, r.Y - scoreSize.Y * 0.62f},
-                  Color{250, 252, 255, 255});
+                  scoreCol);
 
-    // Inline Animated Flame + Multiplier right after Score on the EXACT SAME LINE (no extra glow circle!)
+    // Inline Animated Flame + Multiplier + Combo Decay Gauge right after Score
     const bool comboActive = (state.ComboMultiplier > 1);
     if (comboActive || m_smoothedComboScale > 0.05f)
     {
         const float flameX = std::min(leftPad + scoreSize.X + 44.0f, rightLimit - 96.0f);
-        const float flameBaseY = r.Y + 22.0f;
+        const float flameBaseY = r.Y + 20.0f;
         const float bump = (m_comboBumpTimer > 0.0f) ? (1.0f + (m_comboBumpTimer / 0.28f) * 0.25f) : 1.0f;
 
         if (m_fireTexId != 0)
@@ -382,6 +463,21 @@ void GameplayHudFrame::RenderScoreAndComboInline(Renderer& render, const Layout&
             const float multFont = 36.0f + ((m_comboBumpTimer > 0.0f) ? (m_comboBumpTimer / 0.28f) * 8.0f : 0.0f);
             DrawTextCrisp(render, "x" + std::to_string(state.ComboMultiplier), m_arcadeFontId, multFont,
                           Vector2f{flameX + 26.0f, r.Y - multFont * 0.58f}, multCol);
+
+            // Thin neon Combo Decay Gauge beneath the combo indicator
+            const float decayRatio = std::clamp(state.ComboTimerRatio, 0.0f, 1.0f);
+            if (decayRatio > 0.01f)
+            {
+                const float gaugeW = 86.0f;
+                const float gaugeH = 4.0f;
+                const float gaugeX = flameX + 42.0f;
+                const float gaugeY = r.Y + r.H * 0.5f - 14.0f;
+                render.DrawRectangle(gaugeW, gaugeH, Transform2D{Vector2f{gaugeX, gaugeY}}, Color{18, 22, 36, 210});
+                const float fillW = gaugeW * decayRatio;
+                render.DrawRectangle(fillW, gaugeH,
+                    Transform2D{Vector2f{gaugeX - gaugeW * 0.5f + fillW * 0.5f, gaugeY}},
+                    multCol);
+            }
         }
     }
 }
@@ -601,6 +697,11 @@ void GameplayHudFrame::RenderHearts(Renderer& render, const Layout& layout, cons
     {
         const uint8_t flashA = static_cast<uint8_t>((m_lifeLostFlashTimer / 0.45f) * 95.0f);
         render.DrawRectangle(r.W - 20.0f, r.H - 20.0f, Transform2D{Vector2f{r.X, r.Y}}, Color{255, 45, 75, flashA}, BlendMode::Add);
+    }
+    if (m_lifeGainedFlashTimer > 0.0f)
+    {
+        const uint8_t flashA = static_cast<uint8_t>((m_lifeGainedFlashTimer / 0.45f) * 95.0f);
+        render.DrawRectangle(r.W - 20.0f, r.H - 20.0f, Transform2D{Vector2f{r.X, r.Y}}, Color{85, 255, 155, flashA}, BlendMode::Add);
     }
 
     const float spacing = std::min(92.0f, (r.W - 60.0f) / 3.0f);

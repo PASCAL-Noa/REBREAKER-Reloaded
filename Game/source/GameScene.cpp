@@ -5287,6 +5287,9 @@ void GameScene::PopulateHudFrameState(GameplayHudState& out) const
     out.BestScore = (levelBest > 0) ? levelBest : globalBest;
 
     out.ComboMultiplier = std::max<uint32_t>(1u, m_scoreManager.GetComboMultiplier());
+    out.ComboTimerRatio = (out.ComboMultiplier > 1)
+        ? std::clamp(m_scoreManager.GetComboTimer() / 3.0f, 0.0f, 1.0f)
+        : 0.0f;
     out.Lives = m_lives;
 
     const int lvlNum = std::max(1, m_levelManager.GetCurrentLevelNumber());
@@ -5311,13 +5314,14 @@ void GameScene::PopulateHudFrameState(GameplayHudState& out) const
     out.UltimateDrainFlash = (m_ultimateDrainFlashTimer > 0.0f);
     out.UltimateBlocked = (m_arenaEventsAllowed && mp_eventSystem && mp_eventSystem->IsUltimateBlocked());
 
+    size_t nextSlot = 0;
     if (m_arenaEventsAllowed && mp_eventSystem)
     {
         const auto activeEvents = mp_eventSystem->GetActiveEvents();
-        for (size_t i = 0; i < activeEvents.size() && i < GameplayHudState::kMaxEventSlots; ++i)
+        for (size_t i = 0; i < activeEvents.size() && nextSlot < GameplayHudState::kMaxEventSlots; ++i)
         {
             const auto& ev = activeEvents[i];
-            auto& slot = out.Events[i];
+            auto& slot = out.Events[nextSlot++];
             slot.Active = (ev.State == ArenaEventState::Active);
             slot.Warning = (ev.State == ArenaEventState::Warning);
             slot.Name = GetArenaEventName(ev.Type);
@@ -5326,6 +5330,28 @@ void GameScene::PopulateHudFrameState(GameplayHudState& out) const
             slot.Tint = GetArenaEventColor(ev.Type);
         }
     }
+
+    // Fill remaining visualizer bays with active timed Power-Ups so the player sees live countdowns
+    auto pushPowerUpSlot = [&](const char* name, float remaining, float maxDur, const Color& tint) {
+        if (remaining <= 0.05f || nextSlot >= GameplayHudState::kMaxEventSlots) return;
+        auto& slot = out.Events[nextSlot++];
+        slot.Active = true;
+        slot.Warning = false;
+        slot.Name = name;
+        slot.TimeRemaining = remaining;
+        slot.Duration = std::max(remaining, maxDur);
+        slot.Tint = tint;
+    };
+
+    pushPowerUpSlot("LASER", m_laserDuration, 10.0f, Color{255, 95, 115, 255});
+    pushPowerUpSlot("STORM", m_stormDuration, 8.0f, Color{110, 215, 255, 255});
+    pushPowerUpSlot("BARRIER", m_bottomBarrierDuration, 12.0f, Color{90, 245, 170, 255});
+    pushPowerUpSlot("MAGNET", m_magnetDuration, 10.0f, Color{215, 115, 255, 255});
+    pushPowerUpSlot("GHOST BALL", m_ghostBallDuration, 8.0f, Color{175, 235, 255, 255});
+    pushPowerUpSlot("BIG BALL", m_bigBallDuration, 10.0f, Color{255, 185, 75, 255});
+    pushPowerUpSlot("STICKY", m_stickyPaddleDuration, 12.0f, Color{125, 255, 120, 255});
+    pushPowerUpSlot("PADDLE MOD", m_paddleSizeDuration, 12.0f, Color{95, 200, 255, 255});
+    pushPowerUpSlot("TEMPO", m_tempoBallDuration, 8.0f, Color{255, 145, 220, 255});
 
     out.AccentColor = Color{72, 220, 255, 255};
     out.IsPaused = isPaused;
