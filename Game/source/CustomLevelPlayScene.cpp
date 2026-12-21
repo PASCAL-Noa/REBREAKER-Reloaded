@@ -11,6 +11,7 @@
 #include "ECS/Systems/BallSystem.h"
 #include "ECS/Components/Transform2D.h"
 #include "ECS/Components/BoxCollider.h"
+#include "ECS/Components/RigidBody.h"
 #include "ECS/Components/SpriteComponent.h"
 #include "ECS/Components/LightSourceComponent.h"
 #include "TweenEffects/TweenEffects.h"
@@ -44,6 +45,18 @@ void CustomLevelPlayScene::OnInit(GameContext& context)
     m_playlist.Clear();
 
     m_bossLaserSfxId = context.Resources.LoadResource("Resources/audio/sfx/powerup_laser.wav");
+    m_zone1Env.LoadAssets(context.Resources);
+    m_zone1Env.Reset();
+    m_act3Encounter.LoadAssets(context.Resources);
+    m_droneFrames[0] = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_drone_f0.png");
+    m_droneFrames[1] = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_drone_f1.png");
+    m_droneFrames[2] = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_drone_f2.png");
+    m_droneFrames[3] = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_drone_f3.png");
+    m_droneTexId = m_droneFrames[0];
+    m_plasmaCellTexId = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_plasma_cell_f0.png");
+    m_bumperTexId = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_bumper_node.png");
+    m_bumperHexTexId = context.Resources.LoadResource("Resources/sprite/boss/space_bumper_hex.png");
+    m_bumperSfxId = context.Resources.LoadResource("Resources/audio/sfx/story/z1_bumper_bounce.wav");
 
     if (m_uiController)
     {
@@ -162,7 +175,9 @@ void CustomLevelPlayScene::RestorePostUltimateMusic()
         return;
     }
     const auto& thm = m_levelData.GetTheme();
-    const bool singleLoop = (thm.MusicPlaylist.size() <= 1);
+    size_t expandedCount = 0;
+    for (const auto& item : thm.MusicQueue) expandedCount += static_cast<size_t>(std::clamp(item.LoopCount, 1, 5));
+    const bool singleLoop = (expandedCount <= 1 && thm.MusicPlaylist.size() <= 1);
     mp_context->Audio.SetMusicEditMode(false, 0.1f);
     mp_context->Audio.PlayMusic(thm.MusicTrack, AudioMixer::kNominalMusicLevel, singleLoop);
 }
@@ -243,15 +258,36 @@ void CustomLevelPlayScene::LoadSlotLevel(size_t slotIndex, GameContext& context,
 
     m_playlist.Clear();
     const auto& thm = m_levelData.GetTheme();
-    for (const auto& trk : thm.MusicPlaylist)
+    size_t expandedCount = 0;
+    if (!thm.MusicQueue.empty())
     {
-        m_playlist.AddTrack(context, trk);
+        for (const auto& item : thm.MusicQueue)
+        {
+            if (item.TrackPath.empty()) continue;
+            const int loops = std::clamp(item.LoopCount, 1, 5);
+            for (int r = 0; r < loops; ++r)
+            {
+                m_playlist.AddTrack(context, item.TrackPath);
+                ++expandedCount;
+            }
+        }
+    }
+    else
+    {
+        for (const auto& trk : thm.MusicPlaylist)
+        {
+            if (!trk.empty())
+            {
+                m_playlist.AddTrack(context, trk);
+                ++expandedCount;
+            }
+        }
     }
 
     if (m_musicEnabled)
     {
         context.Audio.SetMusicEditMode(false, 0.1f);
-        const bool singleLoop = (thm.MusicPlaylist.size() <= 1);
+        const bool singleLoop = (expandedCount <= 1);
         context.Audio.PlayMusic(thm.MusicTrack, AudioMixer::kNominalMusicLevel, singleLoop);
     }
 }
@@ -275,7 +311,14 @@ void CustomLevelPlayScene::RebuildPlayfieldFromPage(size_t pageIdx, GameContext&
 
     m_turretBricks.clear();
     m_turretBullets.clear();
+    m_patrolDrones.clear();
+    m_orbitalBumpers.clear();
     m_brickCount = 0;
+
+    const auto& gr = m_levelData.GetGamerules();
+    const auto& thm = m_levelData.GetTheme();
+    m_act3Encounter.Reset(std::clamp(thm.BackgroundStageVariant, 7, 9), false);
+    m_act3Encounter.ConfigureOrbitalWaves(gr.OrbitalBrickWaves, gr.OrbitalBrickInterval, gr.OrbitalBrickWaveCount);
 
     for (int r = 0; r < LevelData::GRID_ROWS; ++r)
     {
@@ -288,24 +331,76 @@ void CustomLevelPlayScene::RebuildPlayfieldFromPage(size_t pageIdx, GameContext&
             }
 
             const Vector2f pos = m_levelData.GetCellCenter(c, r);
+
+            if (cell.Type == EditorTileType::OrbitalBumper)
+            {
+                m_orbitalBumpers.push_back(OrbitalBumper{
+                    .Position = pos, .BasePosition = pos, .Radius = cell.EntityRadius,
+                    .BounceBoost = cell.EntityBounceBoost, .FlashTimer = 0.0f, .HitCooldown = 0.0f,
+                    .MoveAmpX = cell.MoveAmplitudeX, .MoveSpeed = cell.MoveSpeed, .MovePhase = cell.MovePhase,
+                    .VisualSkin = cell.VisualSkin,
+                    .Accent = cell.UseCustomColor ? cell.CustomColor : Color{85, 236, 255, 255}
+                });
+                continue;
+            }
+            if (cell.Type == EditorTileType::PlasmaSkirmisher ||
+                cell.Type == EditorTileType::PlasmaDasher ||
+                cell.Type == EditorTileType::TopWeakDeflector)
+            {
+                Act3MobKind kind = Act3MobKind::PlasmaSkirmisher;
+                if (cell.Type == EditorTileType::PlasmaDasher) kind = Act3MobKind::PlasmaDasher;
+                else if (cell.Type == EditorTileType::TopWeakDeflector) kind = Act3MobKind::TopWeakDeflector;
+                m_act3Encounter.SpawnCustomMob(kind, pos, cell.MoveAmplitudeX, cell.MoveSpeed, cell.MovePhase,
+                                               cell.HitPoints, cell.EntityAttackCooldown, cell.EntityAttackSpeed,
+                                               cell.EntityDamage, cell.EntityBounceBoost);
+                continue;
+            }
+            if (cell.Type == EditorTileType::HazardZone)
+            {
+                if (gr.HazardZones)
+                {
+                    const HazardEffectType eff = (cell.HazardEffect == 1) ? HazardEffectType::CameraTilt : HazardEffectType::ScreenGlitch;
+                    SpawnHazardZone(pos, Vector2f{cell.EntityRadius * 3.8f, cell.EntityRadius * 1.1f}, eff, 1.25f);
+                }
+                continue;
+            }
+
             BrickType bType = BrickType::Light;
             bool isSpecial = false;
+            uint32_t texId = m_brickTexId;
 
             switch (cell.Type)
             {
-            case EditorTileType::Light:   bType = BrickType::Light; break;
-            case EditorTileType::Medium:  bType = BrickType::Medium; break;
-            case EditorTileType::Hard:    bType = BrickType::Hard; break;
-            case EditorTileType::Special: bType = BrickType::Special; isSpecial = true; break;
-            case EditorTileType::Metal:   bType = BrickType::Metal; break;
-            case EditorTileType::Bomb:    bType = BrickType::Bomb; break;
-            case EditorTileType::Turret:  bType = BrickType::Hard; break;
-            case EditorTileType::Lantern: bType = BrickType::Lantern; break;
-            case EditorTileType::Event:   bType = BrickType::Event; break;
+            case EditorTileType::Light:       bType = BrickType::Light; break;
+            case EditorTileType::Medium:      bType = BrickType::Medium; break;
+            case EditorTileType::Hard:        bType = BrickType::Hard; break;
+            case EditorTileType::Special:     bType = BrickType::Special; isSpecial = true; break;
+            case EditorTileType::Metal:       bType = BrickType::Metal; break;
+            case EditorTileType::Bomb:        bType = BrickType::Bomb; if (cell.VisualSkin == 1 && m_plasmaCellTexId != 0) texId = m_plasmaCellTexId; break;
+            case EditorTileType::Turret:      bType = BrickType::Hard; break;
+            case EditorTileType::Lantern:     bType = BrickType::Lantern; break;
+            case EditorTileType::Event:       bType = BrickType::Event; break;
+            case EditorTileType::PatrolDrone: bType = BrickType::Hard; if (m_droneTexId != 0) texId = m_droneTexId; break;
+            case EditorTileType::PlasmaCell:  bType = BrickType::Bomb; if (m_plasmaCellTexId != 0) texId = m_plasmaCellTexId; break;
             default: break;
             }
 
-            Entity bEntity = BrickFactory::Create(m_registry, pos.X, pos.Y, bType, isSpecial, m_brickTexId, 0, cell.HitPoints);
+            Entity bEntity = BrickFactory::Create(m_registry, pos.X, pos.Y, bType, isSpecial, texId, 0, cell.HitPoints);
+
+            if (cell.Type == EditorTileType::PatrolDrone)
+            {
+                if (m_registry.HasComponent<SpriteComponent>(bEntity))
+                    m_registry.GetComponent<SpriteComponent>(bEntity).Tint = Colors::White;
+                m_patrolDrones.push_back(PatrolDrone{
+                    bEntity, pos, pos.X, cell.MoveAmplitudeX, cell.MoveSpeed, cell.MovePhase,
+                    cell.DroneSpawnMode, cell.DroneSpawnZone, cell.DroneSpecificMob
+                });
+            }
+            else if ((cell.Type == EditorTileType::PlasmaCell || (cell.Type == EditorTileType::Bomb && cell.VisualSkin == 1)) &&
+                     m_registry.HasComponent<SpriteComponent>(bEntity))
+            {
+                m_registry.GetComponent<SpriteComponent>(bEntity).Tint = Colors::White;
+            }
 
             if (m_registry.HasComponent<BrickComponent>(bEntity))
             {
@@ -391,6 +486,8 @@ void CustomLevelPlayScene::RebuildPlayfieldFromPage(size_t pageIdx, GameContext&
             }
         }
     }
+
+    m_initialBrickCount = std::max(1, m_brickCount);
 }
 
 void CustomLevelPlayScene::OnUpdate(float dt, GameContext& context)
@@ -456,11 +553,34 @@ void CustomLevelPlayScene::OnUpdate(float dt, GameContext& context)
     {
         m_levelElapsed += dt;
         const auto& nextEv = queue[m_nextQueuedEventIdx];
-        if (m_levelElapsed >= nextEv.TriggerDelay && !mp_eventSystem->IsEventActive())
+        if (m_levelElapsed >= nextEv.TriggerDelay)
         {
-            mp_eventSystem->TriggerEvent(LevelData::MapEditorEventToArenaEvent(nextEv.Type), false);
-            m_levelElapsed = 0.0f;
-            ++m_nextQueuedEventIdx;
+            if (nextEv.Type == EditorEventType::OrbitalBrickWave)
+            {
+                m_act3Encounter.ConfigureOrbitalWaves(m_levelData.GetGamerules().OrbitalBrickWaves,
+                                                      m_levelData.GetGamerules().OrbitalBrickInterval,
+                                                      m_levelData.GetGamerules().OrbitalBrickWaveCount);
+                m_act3Encounter.TriggerOrbitalBrickWave(m_levelData.GetGamerules().OrbitalBrickWaveCount);
+                m_levelElapsed = 0.0f;
+                ++m_nextQueuedEventIdx;
+            }
+            else if (!mp_eventSystem->IsEventActive())
+            {
+                mp_eventSystem->TriggerEvent(LevelData::MapEditorEventToArenaEvent(nextEv.Type), false);
+                m_levelElapsed = 0.0f;
+                ++m_nextQueuedEventIdx;
+            }
+        }
+    }
+
+    m_animTime += dt;
+    {
+        const auto& thm = m_levelData.GetTheme();
+        if (thm.BackgroundStyle == EditorBackgroundStyle::Zone1NeonCity ||
+            thm.BackgroundStyle == EditorBackgroundStyle::Zone1OrbitalAscent ||
+            thm.BackgroundStyle == EditorBackgroundStyle::Zone1DeepSpace)
+        {
+            m_zone1Env.Update(dt, static_cast<int>(thm.BackgroundStyle) - 1, thm.BackgroundStageVariant);
         }
     }
 
@@ -470,6 +590,40 @@ void CustomLevelPlayScene::OnUpdate(float dt, GameContext& context)
     }
 
     UpdateTurrets(dt, context);
+    UpdateCampaignEntities(dt, context);
+}
+
+bool CustomLevelPlayScene::RenderCustomArenaBackground(GameContext& context, const Color& /*bgColor*/, const Vector2f& camPos, const Vector2f& paddlePos)
+{
+    const auto& thm = m_levelData.GetTheme();
+    if (thm.BackgroundStyle == EditorBackgroundStyle::Zone1NeonCity ||
+        thm.BackgroundStyle == EditorBackgroundStyle::Zone1OrbitalAscent ||
+        thm.BackgroundStyle == EditorBackgroundStyle::Zone1DeepSpace)
+    {
+        m_zone1Env.Render(context.Render, static_cast<int>(thm.BackgroundStyle) - 1, thm.BackgroundStageVariant, camPos, paddlePos);
+        return true;
+    }
+    return false;
+}
+
+void CustomLevelPlayScene::RenderCustomLights(GameContext& context, const Vector2f& camPos, const Vector2f& paddlePos) const
+{
+    const auto& thm = m_levelData.GetTheme();
+    if (thm.BackgroundStyle == EditorBackgroundStyle::Zone1NeonCity ||
+        thm.BackgroundStyle == EditorBackgroundStyle::Zone1OrbitalAscent ||
+        thm.BackgroundStyle == EditorBackgroundStyle::Zone1DeepSpace)
+    {
+        m_zone1Env.RenderLights(context.Render, static_cast<int>(thm.BackgroundStyle) - 1, thm.BackgroundStageVariant, camPos, paddlePos);
+    }
+    for (const auto& b : m_orbitalBumpers)
+    {
+        const float flash = std::clamp(b.FlashTimer / 0.25f, 0.0f, 1.0f);
+        context.Render.DrawPointLight(b.Position, 115.0f + flash * 90.0f, b.Accent, 0.65f + flash * 0.9f, BlendMode::Add);
+    }
+    if (m_act3Encounter.IsActive())
+    {
+        m_act3Encounter.RenderLights(context.Render);
+    }
 }
 
 void CustomLevelPlayScene::OnRender(GameContext& context)
@@ -477,50 +631,231 @@ void CustomLevelPlayScene::OnRender(GameContext& context)
     GameScene::OnRender(context);
 }
 
-void CustomLevelPlayScene::RenderSceneSpecificHUD(GameContext& context)
+void CustomLevelPlayScene::RenderSceneWorldOverlay(GameContext& context)
 {
-    // World-space overlays (turrets & triangle missiles; paddle damage feedback is rendered by GameScene)
-    if (m_registry.IsAlive(m_camera) && m_registry.HasComponent<Camera2D>(m_camera))
-    {
-        context.Render.SetCamera(m_registry.GetComponent<Camera2D>(m_camera));
-    }
     RenderTurrets(context);
+    RenderCampaignEntities(context);
+}
 
-    // Screen-space concise level / playlist badge
-    Camera2D uiCam{};
-    uiCam.Position = Vector2f{0.0f, 0.0f};
-    uiCam.Zoom = 1.0f;
-    uiCam.Rotation = 0.0f;
-    context.Render.SetCamera(uiCam);
-
-    const Vector2f viewSize = context.Render.GetLogicalViewSize();
-    const float topY = -viewSize.Y * 0.5f + 26.0f;
-
-    std::string header;
-    if (m_isPlaylist)
+void CustomLevelPlayScene::UpdateCampaignEntities(float dt, GameContext& context)
+{
+    const int droneFrameIdx = static_cast<int>(m_animTime * 8.0f) % 4;
+    for (auto it = m_patrolDrones.begin(); it != m_patrolDrones.end(); )
     {
-        header = std::to_string(m_currentSlot + 1) + "/" + std::to_string(m_levelIds.size()) + "  " + m_levelData.GetLevelName();
-    }
-    else
-    {
-        const std::string idStr = !m_levelIds.empty() ? m_levelIds[0] : m_levelData.GetLevelId();
-        header = idStr + "  " + m_levelData.GetLevelName();
+        if (!m_registry.IsAlive(it->EntityId) || !m_registry.HasComponent<Transform2D>(it->EntityId))
+        {
+            if (it->SpawnMode > 0)
+            {
+                const uint32_t sfx = m_act3Encounter.TriggerDroneReinforcement(
+                    it->LastPosition, it->SpawnMode, it->SpawnZone, it->SpecificMob);
+                SpawnExplosionParticles(it->LastPosition, Color{255, 70, 90, 255}, 18);
+                if (m_audioEnabled && sfx != 0)
+                {
+                    context.Audio.PlaySfx(sfx, 78.0f, 1.0f);
+                }
+            }
+            it = m_patrolDrones.erase(it);
+            continue;
+        }
+        auto& tr = m_registry.GetComponent<Transform2D>(it->EntityId);
+        if (!m_registry.HasComponent<BrickComponent>(it->EntityId) || !m_registry.GetComponent<BrickComponent>(it->EntityId).IsDescending)
+        {
+            tr.Position.X = std::clamp(it->BaseX + std::sin(m_animTime * it->Speed + it->Phase) * it->Amplitude, -715.0f, 715.0f);
+        }
+        it->LastPosition = tr.Position;
+        if (m_droneFrames[droneFrameIdx] != 0 && m_registry.HasComponent<SpriteComponent>(it->EntityId))
+        {
+            m_registry.GetComponent<SpriteComponent>(it->EntityId).TextureId = m_droneFrames[droneFrameIdx];
+        }
+        ++it;
     }
 
-    if (m_levelData.GetPageCount() > 1)
+    for (auto& b : m_orbitalBumpers)
     {
-        header += "  [P" + std::to_string(m_activePageIndex + 1) + "/" + std::to_string(m_levelData.GetPageCount()) + "]";
+        if (b.FlashTimer > 0.0f) b.FlashTimer = std::max(0.0f, b.FlashTimer - dt);
+        if (b.HitCooldown > 0.0f) b.HitCooldown = std::max(0.0f, b.HitCooldown - dt);
+        if (b.MoveAmpX > 0.5f && b.MoveSpeed > 0.01f)
+            b.Position.X = std::clamp(b.BasePosition.X + std::sin(m_animTime * b.MoveSpeed + b.MovePhase) * b.MoveAmpX, -730.0f, 730.0f);
     }
 
-    const Vector2f badgePos{0.0f, topY};
-    context.Render.DrawRectangle(340.0f, 30.0f, Transform2D{badgePos}, Color{14, 18, 28, 195});
-    context.Render.DrawRectangleOutline(340.0f, 30.0f, Transform2D{badgePos}, Color{80, 220, 255, 170}, 1.5f);
-    context.Render.DrawTextCentered(header, m_fontId, 19.0f, Transform2D{badgePos}, Color{225, 245, 255, 245});
+    if (!m_orbitalBumpers.empty() && mp_ballSystem)
+    {
+        for (Entity ballEnt : mp_ballSystem->GetBalls())
+        {
+            if (!m_registry.IsAlive(ballEnt) || m_registry.IsPendingDestroy(ballEnt)) continue;
+            if (!m_registry.HasComponent<Transform2D>(ballEnt) || !m_registry.HasComponent<RigidBody>(ballEnt)) continue;
+            auto& trans = m_registry.GetComponent<Transform2D>(ballEnt);
+            auto& rb = m_registry.GetComponent<RigidBody>(ballEnt);
+            for (auto& b : m_orbitalBumpers)
+            {
+                if (b.HitCooldown > 0.0f) continue;
+                const Vector2f diff = trans.Position - b.Position;
+                const float hitR = b.Radius + 14.0f;
+                if (diff.X * diff.X + diff.Y * diff.Y <= hitR * hitR)
+                {
+                    const float dist = std::max(diff.Length(), 0.001f);
+                    const Vector2f n = diff / dist;
+                    const float speed = std::clamp(rb.Velocity.Length() * b.BounceBoost, 520.0f, 920.0f);
+                    trans.Position = b.Position + n * (hitR + 2.0f);
+                    rb.Velocity = n * speed;
+                    b.FlashTimer = 0.25f;
+                    b.HitCooldown = 0.08f;
+                    m_scoreManager.AddScore(40);
+                    SpawnExplosionParticles(b.Position + n * b.Radius, b.Accent, 10);
+                    if (m_audioEnabled && m_bumperSfxId != 0) context.Audio.PlaySfx(m_bumperSfxId, 72.0f, 1.0f);
+                    break;
+                }
+            }
+        }
+    }
+
+    if (m_act3Encounter.IsActive())
+    {
+        Vector2f paddlePos{0.0f, 350.0f};
+        Vector2f paddleHalfSize{62.0f, 12.0f};
+        const bool hasPaddle = m_registry.IsAlive(m_paddle) && !IsPaddleExploding() &&
+                               m_registry.HasComponent<Transform2D>(m_paddle) && m_registry.HasComponent<BoxCollider>(m_paddle);
+        if (hasPaddle)
+        {
+            const auto& pTr = m_registry.GetComponent<Transform2D>(m_paddle);
+            const auto& pCol = m_registry.GetComponent<BoxCollider>(m_paddle);
+            paddlePos = pTr.Position;
+            paddleHalfSize = pCol.GetEffectiveSize(pTr.Scale) * 0.5f;
+        }
+        std::vector<BallPhysicsProxy> proxies;
+        std::vector<Entity> ents;
+        if (mp_ballSystem)
+        {
+            for (Entity ballEnt : mp_ballSystem->GetBalls())
+            {
+                if (!m_registry.IsAlive(ballEnt) || m_registry.IsPendingDestroy(ballEnt)) continue;
+                if (!m_registry.HasComponent<Transform2D>(ballEnt) || !m_registry.HasComponent<RigidBody>(ballEnt)) continue;
+                proxies.push_back(BallPhysicsProxy{
+                    static_cast<uint32_t>(ballEnt),
+                    m_registry.GetComponent<Transform2D>(ballEnt).Position,
+                    m_registry.GetComponent<RigidBody>(ballEnt).Velocity,
+                    14.0f, false
+                });
+                ents.push_back(ballEnt);
+            }
+        }
+        const bool allowCombat = !IsCountdownActive() && !IsPaddleExploding() && !IsBallDying() && !IsBallAttached();
+        const Act3StepResult res = m_act3Encounter.Step(dt, allowCombat, paddlePos, paddleHalfSize, proxies);
+        for (size_t i = 0; i < proxies.size(); ++i)
+        {
+            if (!proxies[i].Modified || !m_registry.IsAlive(ents[i])) continue;
+            m_registry.GetComponent<Transform2D>(ents[i]).Position = proxies[i].Position;
+            m_registry.GetComponent<RigidBody>(ents[i]).Velocity = proxies[i].Velocity;
+        }
+        if (res.BonusScore > 0) m_scoreManager.AddScore(res.BonusScore);
+        for (const auto& p : res.Particles) SpawnExplosionParticles(p.Position, p.Tint, p.Count);
+        if (m_audioEnabled)
+        {
+            for (const auto& sfx : res.SfxTriggers)
+                if (sfx.SfxId != 0) context.Audio.PlaySfx(sfx.SfxId, sfx.Volume, sfx.Pitch);
+        }
+        if (res.ScreenShakeIntensity > 0.1f) TweenEffects::Shake(m_registry, m_camera, 0.20f, res.ScreenShakeIntensity);
+        if (res.PaddleDamage > 0.0f && hasPaddle && !IsPaddleExploding()) DamagePaddle(res.PaddleDamage, res.PaddleHitPos, context);
+
+        // Laser Power-Up hits against Act III mobs & orbital bricks
+        if (allowCombat && mp_ballSystem)
+        {
+            auto& lasers = mp_ballSystem->GetLasers();
+            if (!lasers.empty())
+            {
+                std::vector<std::pair<uint32_t, Vector2f>> laserPositions;
+                laserPositions.reserve(lasers.size());
+                for (Entity lEnt : lasers)
+                {
+                    if (m_registry.IsAlive(lEnt) && !m_registry.IsPendingDestroy(lEnt) && m_registry.HasComponent<Transform2D>(lEnt))
+                    {
+                        laserPositions.emplace_back(static_cast<uint32_t>(lEnt), m_registry.GetComponent<Transform2D>(lEnt).Position);
+                    }
+                }
+                std::vector<uint32_t> consumed;
+                const Act3StepResult lRes = m_act3Encounter.CheckLaserHits(laserPositions, consumed);
+                for (uint32_t id : consumed)
+                {
+                    Entity lEnt = static_cast<Entity>(id);
+                    if (m_registry.IsAlive(lEnt)) m_registry.DestroyEntityDeferred(lEnt);
+                    std::erase(lasers, lEnt);
+                }
+                if (lRes.BonusScore > 0) m_scoreManager.AddScore(lRes.BonusScore);
+                for (const auto& p : lRes.Particles) SpawnExplosionParticles(p.Position, p.Tint, p.Count);
+                for (const auto& drop : lRes.PowerUpDrops) SpawnPowerUp(drop.Position);
+                if (m_audioEnabled)
+                {
+                    for (const auto& sfx : lRes.SfxTriggers)
+                        if (sfx.SfxId != 0) context.Audio.PlaySfx(sfx.SfxId, sfx.Volume, sfx.Pitch);
+                }
+                if (lRes.ScreenShakeIntensity > 0.1f) TweenEffects::Shake(m_registry, m_camera, 0.20f, lRes.ScreenShakeIntensity);
+            }
+        }
+    }
+}
+
+void CustomLevelPlayScene::RenderCampaignEntities(GameContext& context) const
+{
+    auto& registry = const_cast<Registry&>(m_registry);
+    for (const auto& d : m_patrolDrones)
+    {
+        if (!registry.IsAlive(d.EntityId) || !registry.HasComponent<Transform2D>(d.EntityId)) continue;
+        const Vector2f pos = registry.GetComponent<Transform2D>(d.EntityId).Position;
+        const float eyePulse = 0.5f + 0.5f * std::sin(m_animTime * 8.5f + d.Phase);
+        context.Render.DrawPointLight(pos, 52.0f, Color{255, 40, 60, 220}, 0.45f + 0.30f * eyePulse, BlendMode::Add);
+    }
+
+    for (const auto& b : m_orbitalBumpers)
+    {
+        const float flash = std::clamp(b.FlashTimer / 0.25f, 0.0f, 1.0f);
+        const bool useHex = (b.VisualSkin == 1 && m_bumperHexTexId != 0);
+        const uint32_t texId = useHex ? m_bumperHexTexId : m_bumperTexId;
+        const float baseTexPx = useHex ? 128.0f : 96.0f;
+        const float scale = (b.Radius * 2.25f * (1.0f + 0.18f * flash)) / baseTexPx;
+        if (texId != 0)
+        {
+            context.Render.DrawSprite(SpriteComponent{texId, (flash > 0.15f) ? Colors::White : Color{235, 245, 255, 255}},
+                                      Transform2D{b.Position, m_animTime * 28.0f, Vector2f{scale, scale}}, BlendMode::Alpha);
+        }
+        else
+        {
+            context.Render.DrawCircle(b.Radius, Transform2D{b.Position}, Color{24, 28, 54, 245});
+            context.Render.DrawCircleOutline(b.Radius, Transform2D{b.Position}, b.Accent, 3.0f);
+        }
+    }
+    if (m_act3Encounter.IsActive())
+    {
+        m_act3Encounter.Render(context.Render);
+    }
+}
+
+void CustomLevelPlayScene::PopulateHudFrameState(GameplayHudState& out) const
+{
+    GameScene::PopulateHudFrameState(out);
+
+    out.StageCode = "1-" + std::to_string(m_currentSlot + 1);
+    out.CurrentWave = static_cast<int>(m_activePageIndex) + 1;
+    out.TotalWaves = std::max(1, static_cast<int>(m_levelData.GetPageCount()));
+    if (m_initialBrickCount > 0)
+    {
+        const float pageCleared = std::clamp(
+            static_cast<float>(std::max(0, m_initialBrickCount - m_brickCount)) /
+            static_cast<float>(m_initialBrickCount), 0.0f, 1.0f);
+        out.LevelProgress = std::clamp(
+            (static_cast<float>(out.CurrentWave - 1) + pageCleared) / static_cast<float>(out.TotalWaves),
+            0.0f, 1.0f);
+    }
+}
+
+void CustomLevelPlayScene::RenderSceneSpecificHUD(GameContext& /*context*/)
+{
+    // Stage code, page progress, score, hearts, ultimate, and Back/Pause buttons live in the CRT HUD frame.
 }
 
 void CustomLevelPlayScene::ResetTurretsAndProjectiles()
 {
     m_turretBullets.clear();
+    m_act3Encounter.ResetTransientOnLifeLost();
     float stagger = 0.0f;
     for (auto& tb : m_turretBricks)
     {
@@ -617,6 +952,7 @@ void CustomLevelPlayScene::UpdateTurrets(float dt, GameContext& context)
                     proj.Velocity = vel;
                     proj.Size = 16.0f;
                     proj.Damage = it->Damage;
+                    proj.RotationDeg = 0.0f;
                     m_turretBullets.push_back(proj);
 
                     SpawnExplosionParticles(spawnPos, Color{255, 80, 40, 255}, 12);
@@ -646,6 +982,9 @@ void CustomLevelPlayScene::UpdateTurrets(float dt, GameContext& context)
     for (auto it = m_turretBullets.begin(); it != m_turretBullets.end(); )
     {
         it->Position += it->Velocity * dt;
+        const float targetDeg = std::atan2(-it->Velocity.X, std::max(1.0f, it->Velocity.Y)) * 57.2957795f;
+        const float tLerp = std::clamp(dt * 12.0f, 0.0f, 1.0f);
+        it->RotationDeg += (targetDeg - it->RotationDeg) * tLerp;
 
         if (it->Position.Y > 450.0f || std::abs(it->Position.X) > 760.0f)
         {
@@ -718,18 +1057,27 @@ void CustomLevelPlayScene::RenderTurrets(GameContext& context) const
         const Vector2f pos = proj.Position;
         const float w = proj.Size * 0.75f;
         const float h = proj.Size * 0.85f;
+        const float rad = proj.RotationDeg * 0.0174532925f;
+        const float cs = std::cos(rad);
+        const float sn = std::sin(rad);
+        auto rotPt = [&](float lx, float ly) -> Vector2f {
+            return Vector2f{pos.X + lx * cs - ly * sn, pos.Y + lx * sn + ly * cs};
+        };
+        const Vector2f p0 = rotPt(-w, -h * 0.6f);
+        const Vector2f p1 = rotPt(w, -h * 0.6f);
+        const Vector2f p2 = rotPt(0.0f, h * 0.8f);
 
         std::vector<Vertex> verts = {
-            Vertex{pos.X - w, pos.Y - h * 0.6f, Color{255, 50, 40, 245}, 0.0f, 0.0f},
-            Vertex{pos.X + w, pos.Y - h * 0.6f, Color{255, 50, 40, 245}, 0.0f, 0.0f},
-            Vertex{pos.X, pos.Y + h * 0.8f, Color{255, 220, 80, 255}, 0.0f, 0.0f}
+            Vertex{p0.X, p0.Y, Color{255, 50, 40, 245}, 0.0f, 0.0f},
+            Vertex{p1.X, p1.Y, Color{255, 50, 40, 245}, 0.0f, 0.0f},
+            Vertex{p2.X, p2.Y, Color{255, 220, 80, 255}, 0.0f, 0.0f}
         };
         context.Render.DrawVertices(verts, PrimitiveType::Triangles);
 
         const Color outlineCol{255, 240, 160, 255};
-        context.Render.DrawLine(Vector2f{pos.X - w, pos.Y - h * 0.6f}, Vector2f{pos.X + w, pos.Y - h * 0.6f}, outlineCol, 2.0f);
-        context.Render.DrawLine(Vector2f{pos.X + w, pos.Y - h * 0.6f}, Vector2f{pos.X, pos.Y + h * 0.8f}, outlineCol, 2.0f);
-        context.Render.DrawLine(Vector2f{pos.X, pos.Y + h * 0.8f}, Vector2f{pos.X - w, pos.Y - h * 0.6f}, outlineCol, 2.0f);
+        context.Render.DrawLine(p0, p1, outlineCol, 2.0f);
+        context.Render.DrawLine(p1, p2, outlineCol, 2.0f);
+        context.Render.DrawLine(p2, p0, outlineCol, 2.0f);
         context.Render.DrawPointLight(pos, 45.0f, Color{255, 60, 40, 200}, 0.8f, BlendMode::Add);
     }
 }
@@ -742,6 +1090,36 @@ void CustomLevelPlayScene::OnPaddleShattered(GameContext& /*context*/)
 void CustomLevelPlayScene::OnLifeLost(GameContext& /*context*/)
 {
     ResetTurretsAndProjectiles();
+}
+
+void CustomLevelPlayScene::OnStormStrikePath(const std::vector<Vector2f>& nodes, float strikeRadius, int damage)
+{
+    if (!mp_context || !m_act3Encounter.IsActive() || nodes.empty()) return;
+    const Act3StepResult res = m_act3Encounter.ApplySegmentDamage(nodes, strikeRadius + 12.0f, std::max(2, damage));
+    if (res.BonusScore > 0) m_scoreManager.AddScore(res.BonusScore);
+    for (const auto& p : res.Particles) SpawnExplosionParticles(p.Position, p.Tint, p.Count);
+    for (const auto& drop : res.PowerUpDrops) SpawnPowerUp(drop.Position);
+    if (m_audioEnabled)
+    {
+        for (const auto& sfx : res.SfxTriggers)
+            if (sfx.SfxId != 0) mp_context->Audio.PlaySfx(sfx.SfxId, sfx.Volume, sfx.Pitch);
+    }
+    if (res.ScreenShakeIntensity > 0.1f) TweenEffects::Shake(m_registry, m_camera, 0.20f, res.ScreenShakeIntensity);
+}
+
+void CustomLevelPlayScene::OnAreaDamagePulse(const Vector2f& center, float radius, int damage, bool continuous)
+{
+    if (!mp_context || !m_act3Encounter.IsActive()) return;
+    const Act3StepResult res = m_act3Encounter.ApplyAreaDamage(center, radius, damage, continuous);
+    if (res.BonusScore > 0) m_scoreManager.AddScore(res.BonusScore);
+    for (const auto& p : res.Particles) SpawnExplosionParticles(p.Position, p.Tint, p.Count);
+    for (const auto& drop : res.PowerUpDrops) SpawnPowerUp(drop.Position);
+    if (m_audioEnabled)
+    {
+        for (const auto& sfx : res.SfxTriggers)
+            if (sfx.SfxId != 0) mp_context->Audio.PlaySfx(sfx.SfxId, sfx.Volume, sfx.Pitch);
+    }
+    if (res.ScreenShakeIntensity > 0.1f) TweenEffects::Shake(m_registry, m_camera, 0.20f, res.ScreenShakeIntensity);
 }
 
 void CustomLevelPlayScene::ReturnToRobostock(GameContext& context)

@@ -70,7 +70,7 @@ jobs:
           ${{ matrix.cmake_args }}
 
       - name: Build
-        run: cmake --build build --config Release --parallel
+        run: cmake --build build --config Release --parallel 4
 
       - name: Run Tests (Linux)
         if: runner.os == 'Linux'

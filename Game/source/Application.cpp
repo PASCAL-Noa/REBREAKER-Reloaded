@@ -8,6 +8,7 @@
 #include "Scenes/MenuScene.h"
 #include "Scenes/GameScene.h"
 #include "Scenes/StoryScene.h"
+#include "Scenes/StoryMapScene.h"
 #include "Scenes/EndlessScene.h"
 #include "Scenes/EditorScene.h"
 #include "Scenes/RobostockScene.h"
@@ -195,8 +196,14 @@ bool Application::RunSmokeTest()
     stepFrames(60);
     std::cout << "[SmokeTest] AchievementScene active and running stably!" << std::endl;
 
-    // Step 2: Launch Campaign (StoryScene) with transition
+    // Step 2: Launch Campaign World Map (StoryMapScene) and StoryScene with transition
+    std::cout << "[SmokeTest] Triggering transition to StoryMapScene (Campaign Overworld)..." << std::endl;
+    m_context.Scenes.LoadSceneWithTransition<StoryMapScene>(SceneTransitionType::StaticSnow, 0.55f);
+    stepFrames(60);
+    std::cout << "[SmokeTest] StoryMapScene active and running stably!" << std::endl;
+
     std::cout << "[SmokeTest] Triggering transition to StoryScene (StoryMode)..." << std::endl;
+    StoryScene::SetLaunchNodeIndex(2); // Also exercises Chapter 1 Boss encounter
     m_context.Scenes.LoadSceneWithTransition<StoryScene>(SceneTransitionType::StaticSnow, 0.65f);
     stepFrames(70);
     std::cout << "[SmokeTest] StoryScene (StoryMode) active and running stably!" << std::endl;

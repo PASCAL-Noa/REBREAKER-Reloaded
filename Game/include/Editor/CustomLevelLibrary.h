@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <optional>
 #include "Editor/LevelData.h"
+#include "Story/CampaignLevelConverter.h"
 
 struct CustomPreviewBrick
 {
@@ -26,6 +27,7 @@ struct CustomLevelEntry
     int BrickCount = 0;
     Color BgColor{10, 14, 26, 255};
     std::vector<CustomPreviewBrick> PreviewBricks;
+    bool IsCampaign = false;
 };
 
 struct CustomPlaylist
@@ -172,6 +174,11 @@ public:
         // Always recover any RBK-*.txt level files present in m_baseDir that were missing from robostock.manifest
         const bool recoveredOrphans = RecoverOrphanedLevelFiles();
 
+        if (m_isDefaultBaseDir)
+        {
+            LoadCampaignVault(CampaignLevelConverter::kDefaultCampaignDir);
+        }
+
         PruneOrphanedPlaylistSlots();
         EnsureCountersAboveExisting();
 
@@ -243,6 +250,23 @@ public:
 
     bool UpdateExistingLevel(const std::string& id, LevelData& data)
     {
+        if (CampaignLevelConverter::IsCampaignLevelId(id))
+        {
+            for (auto& cEntry : m_campaignLevels)
+            {
+                if (cEntry.Id == id)
+                {
+                    if (data.GetLevelName().empty()) data.SetLevelName(cEntry.Name);
+                    else { cEntry.Name = SanitizeName(data.GetLevelName(), cEntry.Name); data.SetLevelName(cEntry.Name); }
+                    data.SetLevelId(cEntry.Id);
+                    if (!data.SaveToFile(cEntry.FilePath)) return false;
+                    RefreshEntryPreview(cEntry, data);
+                    return true;
+                }
+            }
+            return false;
+        }
+
         auto it = FindLevelIter(id);
         if (it == m_levels.end()) return false;
 
@@ -332,6 +356,10 @@ public:
         {
             if (lvl.Id == id) return &lvl;
         }
+        for (const auto& lvl : m_campaignLevels)
+        {
+            if (lvl.Id == id) return &lvl;
+        }
         return nullptr;
     }
 
@@ -342,6 +370,67 @@ public:
             if (m_levels[i].Id == id) return i;
         }
         return std::nullopt;
+    }
+
+    [[nodiscard]] std::optional<size_t> FindCampaignLevelIndex(const std::string& id) const
+    {
+        for (size_t i = 0; i < m_campaignLevels.size(); ++i)
+        {
+            if (m_campaignLevels[i].Id == id) return i;
+        }
+        return std::nullopt;
+    }
+
+    void LoadCampaignVault(const std::string& campaignDir = CampaignLevelConverter::kDefaultCampaignDir)
+    {
+        m_campaignDir = campaignDir;
+        m_campaignLevels.clear();
+        CampaignLevelConverter::EnsureCampaignVaultPopulated(campaignDir);
+
+        for (const auto& node : StoryData::GetCampaignNodes())
+        {
+            if (node.IsBossNode || !StoryData::IsChapterPlayable(node.ChapterIndex)) continue;
+            const std::string id = CampaignLevelConverter::MakeCampaignLevelId(node);
+            const std::string path = CampaignLevelConverter::GetCampaignLevelFilePath(id, campaignDir);
+            LevelData data;
+            if (!data.LoadFromFile(path)) continue;
+
+            CustomLevelEntry entry;
+            entry.Id = id;
+            entry.Name = SanitizeName(data.GetLevelName().empty() ? (node.Code + " " + node.Name) : data.GetLevelName(), id);
+            entry.FilePath = path;
+            entry.IsCampaign = true;
+            RefreshEntryPreview(entry, data);
+            m_campaignLevels.push_back(std::move(entry));
+        }
+    }
+
+    bool ResetCampaignLevel(const std::string& id)
+    {
+        const std::string dir = m_campaignDir.empty() ? CampaignLevelConverter::kDefaultCampaignDir : m_campaignDir;
+        if (!CampaignLevelConverter::ResetCampaignLevelToDefault(id, dir)) return false;
+        for (auto& entry : m_campaignLevels)
+        {
+            if (entry.Id == id)
+            {
+                LevelData data;
+                if (data.LoadFromFile(entry.FilePath))
+                {
+                    entry.Name = SanitizeName(data.GetLevelName(), entry.Id);
+                    RefreshEntryPreview(entry, data);
+                }
+                return true;
+            }
+        }
+        return true;
+    }
+
+    std::string DuplicateCampaignLevelToCustom(const std::string& id)
+    {
+        LevelData data;
+        if (!LoadLevelData(id, data)) return "";
+        const std::string baseName = data.GetLevelName().empty() ? id : data.GetLevelName();
+        return SaveNewLevel(baseName + " EDIT", data);
     }
 
     // Special Playlists (max 10 slots per list)
@@ -438,6 +527,7 @@ public:
     }
 
     [[nodiscard]] const std::vector<CustomLevelEntry>& GetLevels() const noexcept { return m_levels; }
+    [[nodiscard]] const std::vector<CustomLevelEntry>& GetCampaignLevels() const noexcept { return m_campaignLevels; }
     [[nodiscard]] const std::vector<CustomPlaylist>& GetPlaylists() const noexcept { return m_playlists; }
 
     static void RefreshEntryPreview(CustomLevelEntry& entry, const LevelData& data)
@@ -776,11 +866,13 @@ private:
     }
 
     std::string m_baseDir;
+    std::string m_campaignDir = CampaignLevelConverter::kDefaultCampaignDir;
     bool m_isDefaultBaseDir = false;
     bool m_autoImportLegacy = true;
     int m_nextLevelCounter = 1;
     int m_nextPlaylistCounter = 1;
     std::vector<CustomLevelEntry> m_levels;
+    std::vector<CustomLevelEntry> m_campaignLevels;
     std::vector<CustomPlaylist> m_playlists;
 };
 

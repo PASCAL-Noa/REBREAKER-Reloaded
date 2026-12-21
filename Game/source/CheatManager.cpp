@@ -11,6 +11,10 @@
 #include "PowerUps/PowerUpConfig.h"
 #include "Core/ProfileManager.h"
 #include "Core/AchievementManager.h"
+#include "Story/StoryCampaignManager.h"
+#include "Scenes/SurvivorBricksScene.h"
+#include "Scenes/CrashBallScene.h"
+#include "Core/SceneManager.h"
 #include <optional>
 
 CheatManager::CheatManager(GameContext& context)
@@ -261,6 +265,33 @@ bool CheatManager::TryCheat(const std::string& code, const GameContext& context)
         m_activeCheatName = "ALL ITEMS MAXED OUT";
         m_cheatWasActivated = true;
         success = true;
+    }
+    else if (upperCode == "STORY100" || upperCode == "CAMPAIGN100" || upperCode == "STORY" || upperCode == "CAMPAIGN" || upperCode == "ALLSTARS")
+    {
+        StoryCampaignManager::Get().CompleteAllNodes();
+        if (ProfileManager::Get().GetUltimateLevel(UltimateAbilityType::PlasmaOrb) < 1)
+        {
+            ProfileManager::Get().SetUltimateLevel(UltimateAbilityType::PlasmaOrb, 1);
+        }
+        m_activeCheatName = "CAMPAIGN 100% COMPLETE";
+        m_cheatWasActivated = true;
+        success = true;
+    }
+    else if (upperCode == "NOEL26-ETHAN" || upperCode == "NOEL26ETHAN")
+    {
+        // Secret Easter Egg: launch SURVIVOR BRICKS.io directly with fake glitch sequence!
+        m_cheatTimer = 0.0f;
+        context.Audio.StopMusic();
+        context.Scenes.LoadScene<SurvivorBricksScene>();
+        return true;
+    }
+    else if (upperCode == "NOEL26-TRISTAN" || upperCode == "NOEL26TRISTAN")
+    {
+        // Secret Easter Egg #2: launch MULTI PLAYER ? (4-player Crash Bash style arena)!
+        m_cheatTimer = 0.0f;
+        context.Audio.StopMusic();
+        context.Scenes.LoadScene<CrashBallScene>();
+        return true;
     }
 
     if (success)

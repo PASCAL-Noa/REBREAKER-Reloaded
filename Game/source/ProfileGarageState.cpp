@@ -4,6 +4,7 @@
 #include "Core/PlayerPrefs.h"
 #include "LevelManager.h"
 #include "LeaderboardManager.h"
+#include "Story/StoryCampaignManager.h"
 #include "PowerUps/PowerUpConfig.h"
 #include <algorithm>
 #include <array>
@@ -320,8 +321,9 @@ void ProfileGarageState::ConfirmResetData()
     // 4. Reset profile (nickname, lifetime stats, ultimates, endless stats/perks, cosmetics) & persist profile.json
     ProfileManager::Get().ResetToDefaults();
 
-    // 5. Reset narrative lore progression
+    // 5. Reset narrative lore and story campaign map progression
     LoreManager::Get().ResetToDefaults();
+    StoryCampaignManager::Get().ResetToDefaults();
 
     // 6. Reset campaign level unlocks and per-level high scores
     {

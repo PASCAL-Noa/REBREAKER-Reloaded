@@ -264,6 +264,13 @@ void GameScene::OnInit(GameContext& context)
         {
             HandleBrickCollision(bEntity, NULL_ENTITY, false, true, 1);
         });
+        mp_eventSystem->SetPaddleHitCallback([this](float dmg, const Vector2f& hitPos)
+        {
+            if (mp_context && !IsPaddleExploding())
+            {
+                DamagePaddle(dmg, hitPos, *mp_context);
+            }
+        });
         mp_eventSystem->SetScoreCallback([this](uint32_t s, uint32_t m)
         {
             m_scoreManager.AddScore(s * m);
@@ -477,6 +484,13 @@ void GameScene::OnInit(GameContext& context)
     {
         m_uiController = std::make_unique<GameUIController>(m_registry, *mp_context, *this);
         m_uiController->OnInit(m_fontId, m_heartTexId, m_fireTexId, m_bounceSfxId, m_scoreRecordedSfxId);
+        m_uiController->SetUseExternalHudFrame(true);
+
+        m_hudBodyFontId = context.Resources.LoadResource("Resources/font/arial.ttf");
+        if (m_hudBodyFontId == 0) m_hudBodyFontId = m_fontId;
+        m_hudFrame.LoadAssets(context.Resources, m_fontId, m_hudBodyFontId,
+                              m_heartTexId, m_uiController->GetHeartYellowTexId(),
+                              m_uiController->GetHeartGreenTexId(), m_fireTexId);
     }
 
     m_systemManager.OnInit();
@@ -612,6 +626,36 @@ void GameScene::OnUpdate(const float dt, GameContext& context)
         UISystem::SetNavigationEnabled(false);
     }
     UISystem::OnUpdate(dt, m_registry, context);
+
+    if (m_renderGameUI)
+    {
+        GameplayHudState hudState;
+        if (m_registry.IsAlive(m_camera) && m_registry.HasComponent<Camera2D>(m_camera))
+        {
+            hudState.CameraZoom = m_registry.GetComponent<Camera2D>(m_camera).Zoom;
+        }
+        PopulateHudFrameState(hudState);
+        const GameplayHudAction hudAction = m_hudFrame.Update(dt, context, hudState);
+        if (hudAction == GameplayHudAction::TogglePause && mp_state_machine)
+        {
+            if (currentState == static_cast<int>(SceneState::Playing) ||
+                currentState == static_cast<int>(SceneState::Countdown))
+            {
+                mp_state_machine->SetState(static_cast<int>(SceneState::Paused));
+            }
+            else if (currentState == static_cast<int>(SceneState::Paused) && CanUnpause())
+            {
+                mp_state_machine->SetState(IsCountdownActive()
+                    ? static_cast<int>(SceneState::Countdown)
+                    : static_cast<int>(SceneState::Playing));
+            }
+        }
+        else if (hudAction == GameplayHudAction::TriggerUltimate &&
+                 currentState == static_cast<int>(SceneState::Playing))
+        {
+            TryTriggerUltimate();
+        }
+    }
 
     if (currentState == static_cast<int>(SceneState::Countdown))
     {
@@ -1083,7 +1127,10 @@ void GameScene::OnRender(GameContext& context)
     }
 
     // Render ambient background layer (behind gameplay entities)
-    m_ambientBackground.OnRender(context.Render, effectiveBgColor, cameraComp.Position, paddlePos);
+    if (!RenderCustomArenaBackground(context, effectiveBgColor, cameraComp.Position, paddlePos))
+    {
+        m_ambientBackground.OnRender(context.Render, effectiveBgColor, cameraComp.Position, paddlePos);
+    }
 
     // Wandering yellow musical note particles in the background
     RenderDiscoBackgroundMusicNotes(context);
@@ -1616,6 +1663,8 @@ void GameScene::OnRender(GameContext& context)
             context.Render.DrawCapsuleLight(Vector2f{-740.0f, -445.0f}, Vector2f{740.0f, -445.0f}, 230.0f, topCol, 1.35f * m_topSpawnLightAlpha, BlendMode::Add);
         }
 
+        RenderCustomLights(context, cameraComp.Position, paddlePos);
+
         context.Render.EndLightingPass(BlendMode::Multiply);
     }
 
@@ -1631,6 +1680,9 @@ void GameScene::OnRender(GameContext& context)
     {
         mp_eventSystem->RenderProjectiles(context);
     }
+
+    // World-space scene overlays (Boss spaceship, turrets, Story obstacles) stay framed INSIDE the TV glass
+    RenderSceneWorldOverlay(context);
 
     context.Render.ResetCamera();
 
@@ -1689,22 +1741,27 @@ void GameScene::OnRender(GameContext& context)
 
     if (m_renderGameUI)
     {
+        // 0. Retro-CRT TV Bezel Chassis & Unified Gameplay HUD (frames the TV playfield, behind modals!)
+        GameplayHudState hudState;
+        if (m_registry.IsAlive(m_camera) && m_registry.HasComponent<Camera2D>(m_camera))
+        {
+            hudState.CameraZoom = m_registry.GetComponent<Camera2D>(m_camera).Zoom;
+        }
+        PopulateHudFrameState(hudState);
+        m_hudFrame.Render(context.Render, hudState);
+
         if (m_uiController)
         {
             m_uiController->RenderCountdown(context);
         }
-
-        // 1. In-game HUDs (Ultimate meter, arena event terminal messages, scene-specific HUD)
-        // MUST be rendered BEFORE Canvas UI (UISystem::OnRender) so that Pause Menu,
-        // modal menus, and submenus are strictly always rendered in the foreground!
-        RenderUltimateMeterHUD(context);
 
         const bool isPaused = IsPaused();
         const bool isModalOpen = (m_uiController && m_uiController->IsModalOrSubMenuOpen());
 
         if (m_arenaEventsAllowed && mp_eventSystem && m_renderGameUI && !isPaused && !isModalOpen)
         {
-            mp_eventSystem->RenderUI(context, m_fontId);
+            // Center-screen terminal warning only; persistent event + timer lives in the CRT bezel HUD bay
+            mp_eventSystem->RenderUI(context, m_fontId, false);
         }
 
         if (m_arenaEventsAllowed && !isPaused && !isModalOpen)
@@ -1714,7 +1771,7 @@ void GameScene::OnRender(GameContext& context)
 
         RenderSceneSpecificHUD(context);
 
-        // 2. Canvases (Pause menu, Options, Level Select, Game Over, etc.)
+        // 2. Canvases (Pause menu, Options, Level Select, Game Over, floating popups)
         UISystem::OnRender(m_registry, context);
         if (m_uiController)
         {
@@ -2086,6 +2143,9 @@ void GameScene::ExplodeFireBall(Entity ballEntity, const Vector2f& explosionCent
         HandleBrickCollision(brickEntity, NULL_ENTITY, /*isLaser=*/false, /*isExplosion=*/true);
     }
 
+    OnFireBallExploded(explosionCenter, aoeRadius);
+    OnAreaDamagePulse(explosionCenter, aoeRadius, 3, false);
+
     SpawnFireExplosionParticles(explosionCenter, aoeRadius, 45);
     SpawnLightFlash(explosionCenter, 500.0f, Color{255, 170, 60, 255}, 2.2f, 0.45f);
 
@@ -2253,6 +2313,8 @@ void GameScene::LoadLevel(int levelIndex, bool preserveStats)
     if (mp_context)
     {
         m_brickCount = mp_levelGenerator->Generate(m_registry, *mp_context, m_brickTexId);
+        m_initialBrickCount = std::max(1, m_brickCount);
+        m_hudFrame.Reset();
     }
 
     ResetPaddleDurability(0.0f);
@@ -3020,6 +3082,7 @@ void GameScene::DetonateBombBrick(Entity initialBomb)
         const float blastLightRadius = (blastTier == 0) ? 450.0f : (blastTier == 2 ? 850.0f : 650.0f);
         SpawnFireExplosionParticles(bombPos, blastVisualRadius, blastTier == 2 ? 48 : 35);
         SpawnLightFlash(bombPos, blastLightRadius, Color{255, 210, 110, 255}, 2.6f, 0.55f);
+        OnAreaDamagePulse(bombPos, std::max(blastVisualRadius, 125.0f) + 32.0f, 3, false);
 
         m_registry.DestroyEntityDeferred(currentBomb);
 
@@ -3570,6 +3633,25 @@ void GameScene::HandleBallBottomCollision(Entity ballEntity)
     if (m_ballState != BallState::Active) return;
     if (ballEntity == NULL_ENTITY || !m_registry.IsAlive(ballEntity) || m_registry.IsPendingDestroy(ballEntity)) return;
 
+    // Victory / Boss Defeat Cinematic Protection: balls bounce safely off the bottom and can never be lost!
+    if (IsBottomBallLossProtected())
+    {
+        if (m_registry.HasComponent<RigidBody>(ballEntity) && m_registry.HasComponent<Transform2D>(ballEntity))
+        {
+            auto& rb = m_registry.GetComponent<RigidBody>(ballEntity);
+            auto& trans = m_registry.GetComponent<Transform2D>(ballEntity);
+            if (!std::isfinite(trans.Position.X)) trans.Position.X = 0.0f;
+            trans.Position.Y = 415.0f;
+            float currentSpeed = std::sqrt(rb.Velocity.X * rb.Velocity.X + rb.Velocity.Y * rb.Velocity.Y);
+            if (!std::isfinite(currentSpeed) || currentSpeed < 450.0f) currentSpeed = 600.0f;
+            rb.Velocity.Y = -std::abs(rb.Velocity.Y);
+            if (rb.Velocity.Y > -240.0f) rb.Velocity.Y = -420.0f;
+            const float len = std::sqrt(rb.Velocity.X * rb.Velocity.X + rb.Velocity.Y * rb.Velocity.Y);
+            if (len > 1.0f) rb.Velocity = (rb.Velocity / len) * currentSpeed;
+        }
+        return;
+    }
+
     // Ghost Ball: immortal only while the power-up duration or brick-overlap expiry grace is active
     const bool ghostWindowActive = (m_ghostBallDuration > 0.0f || m_ghostBallPendingExpiry);
     bool isGhost = (m_ghostBallDuration > 0.0f);
@@ -3824,6 +3906,16 @@ void GameScene::SanitizeActiveBallsAndCheckOutOfBounds(GameContext& context)
 
 Entity GameScene::CreateBall(const Vector2f& position, const Vector2f& velocity)
 {
+    const int sceneBallCap = GetMaxSimultaneousBalls();
+    if (sceneBallCap > 0 && mp_ballSystem)
+    {
+        mp_ballSystem->PruneDeadBalls();
+        if (mp_ballSystem->GetActiveBallCount() >= static_cast<size_t>(sceneBallCap))
+        {
+            return NULL_ENTITY;
+        }
+    }
+
     const bool isBig = (m_bigBallDuration > 0.0f);
     const float bigScale = isBig ? PowerUpManager::Get().Big().GetEffectiveScale() : 1.0f;
     const bool isTempo = (m_tempoBallDuration > 0.0f);
@@ -4176,6 +4268,8 @@ void GameScene::TriggerStormStrike()
     TriggerPostProcessFlash(0.025f, 0.40f, Color{240, 250, 255, 255}, 0.15f, Color{255, 240, 100, 255});
     TweenEffects::Shake(m_registry, m_camera, 0.25f, 10.0f);
 
+    OnStormStrikePath(bolt.Nodes, strikeRadius, stormDmg);
+
     if (m_activeLightningBolts.size() >= 4)
     {
         m_activeLightningBolts.erase(m_activeLightningBolts.begin());
@@ -4241,7 +4335,12 @@ void GameScene::ApplyPowerUp(PowerUpType type)
             if (m_ballState == BallState::Dying || m_isPaddleExploding) break;
 
             const auto& cfg = PowerUpManager::Get().MultiBall();
-            const size_t maxBalls = static_cast<size_t>(cfg.MaxTotalBalls);
+            size_t maxBalls = static_cast<size_t>(cfg.MaxTotalBalls);
+            const int sceneBallCap = GetMaxSimultaneousBalls();
+            if (sceneBallCap > 0)
+            {
+                maxBalls = std::min(maxBalls, static_cast<size_t>(sceneBallCap));
+            }
             if (!mp_ballSystem) break;
             mp_ballSystem->PruneDeadBalls();
             if (mp_ballSystem->GetActiveBallCount() >= maxBalls) break;
@@ -4621,6 +4720,8 @@ void GameScene::ApplyPowerUp(PowerUpType type)
         default:
             break;
     }
+
+    OnPowerUpCollected(type);
 }
 
 void GameScene::UpdatePaddleSpeed()
@@ -5120,7 +5221,71 @@ void GameScene::RespawnBricks()
     if (mp_levelGenerator && mp_context)
     {
         m_brickCount = mp_levelGenerator->Generate(m_registry, *mp_context, m_brickTexId);
+        m_initialBrickCount = std::max(1, m_brickCount);
     }
+}
+
+void GameScene::PopulateHudFrameState(GameplayHudState& out) const
+{
+    const int curState = mp_state_machine
+        ? mp_state_machine->GetCurrentState()
+        : static_cast<int>(SceneState::Playing);
+    const bool isPaused = (curState == static_cast<int>(SceneState::Paused));
+    const bool isModalOpen = (m_uiController && m_uiController->IsModalOrSubMenuOpen());
+
+    out.Score = m_scoreManager.GetScore();
+    const uint32_t levelBest = m_levelManager.GetHighScoreForLevel(m_levelManager.GetCurrentLevelNumber());
+    const uint32_t globalBest = m_scoreManager.GetHighScore();
+    out.BestScore = (levelBest > 0) ? levelBest : globalBest;
+
+    out.ComboMultiplier = std::max<uint32_t>(1u, m_scoreManager.GetComboMultiplier());
+    out.Lives = m_lives;
+
+    const int lvlNum = std::max(1, m_levelManager.GetCurrentLevelNumber());
+    out.StageCode = "1-" + std::to_string(lvlNum);
+
+    out.IsBossBar = false;
+    out.CurrentWave = 1;
+    out.TotalWaves = 1;
+    if (m_initialBrickCount > 0)
+    {
+        const float cleared = static_cast<float>(std::max(0, m_initialBrickCount - m_brickCount));
+        out.LevelProgress = std::clamp(cleared / static_cast<float>(m_initialBrickCount), 0.0f, 1.0f);
+    }
+    else
+    {
+        out.LevelProgress = (m_brickCount <= 0) ? 1.0f : 0.0f;
+    }
+
+    out.UltimateRatio = std::clamp(m_ultimateCharge / std::max(1.0f, m_ultimateMaxCharge), 0.0f, 1.0f);
+    out.UltimateReady = m_ultimateReady;
+    out.UltimateActive = IsUltimateActive();
+    out.UltimateDrainFlash = (m_ultimateDrainFlashTimer > 0.0f);
+    out.UltimateBlocked = (m_arenaEventsAllowed && mp_eventSystem && mp_eventSystem->IsUltimateBlocked());
+
+    if (m_arenaEventsAllowed && mp_eventSystem)
+    {
+        const auto activeEvents = mp_eventSystem->GetActiveEvents();
+        for (size_t i = 0; i < activeEvents.size() && i < GameplayHudState::kMaxEventSlots; ++i)
+        {
+            const auto& ev = activeEvents[i];
+            auto& slot = out.Events[i];
+            slot.Active = (ev.State == ArenaEventState::Active);
+            slot.Warning = (ev.State == ArenaEventState::Warning);
+            slot.Name = GetArenaEventName(ev.Type);
+            slot.TimeRemaining = ev.TimeRemaining;
+            slot.Duration = std::max(0.1f, ev.Duration);
+            slot.Tint = GetArenaEventColor(ev.Type);
+        }
+    }
+
+    out.AccentColor = Color{72, 220, 255, 255};
+    out.IsPaused = isPaused;
+    out.AudioEnabled = m_audioEnabled;
+    out.AllowButtons = !isModalOpen &&
+                       (curState == static_cast<int>(SceneState::Playing) ||
+                        curState == static_cast<int>(SceneState::Countdown) ||
+                        curState == static_cast<int>(SceneState::Paused));
 }
 
 void GameScene::SpawnLightFlash(const Vector2f& position, float radius, const Color& color, float intensity, float duration)
@@ -5760,6 +5925,7 @@ void GameScene::UpdateUltimateAbilities(float dt)
                 SpawnExplosionParticles(it->Position, Color{80, 200, 255, 230}, 4);
             }
         }
+        OnAreaDamagePulse(it->Position, hitRadius + 16.0f, std::max(1, it->Damage), true);
 
         // Wall collisions (same rules as ball: playfield bounds are [-800, 800] in X, [-450, 450] in Y)
         const float minX = -800.0f + it->Radius;
@@ -6631,85 +6797,84 @@ void GameScene::RenderUltimateMeterHUD(GameContext& context)
 {
     const Vector2f viewSize = context.Render.GetLogicalViewSize();
     const float centerX = viewSize.X * 0.5f;
-    const float centerY = 130.0f;
-    const float barWidth = 360.0f;
-    const float barHeight = 22.0f;
+    // Sleek bottom-center placement: completely separated from top Boss HUD and Score/Lives
+    const float centerY = viewSize.Y - 46.0f;
+    const float barWidth = 340.0f;
+    const float barHeight = 14.0f;
 
+    const bool ultActive = IsUltimateActive();
+    const float fillRatio = std::clamp(m_ultimateCharge / m_ultimateMaxCharge, 0.0f, 1.0f);
+    const float readyPulse = (std::sin(m_ultimateReadyPulseTime * 8.5f) + 1.0f) * 0.5f;
+    const float activePulse = (std::sin(m_gameplayTime * 9.0f) + 1.0f) * 0.5f;
+
+    // Backing plate
     Transform2D bgTrans{Vector2f{centerX, centerY}};
-    context.Render.DrawRectangle(barWidth + 8.0f, barHeight + 8.0f, bgTrans, Color{10, 15, 25, 210});
+    context.Render.DrawRectangle(barWidth + 14.0f, barHeight + 12.0f, bgTrans, Color{8, 12, 22, 220});
 
-    bool ultActive = IsUltimateActive();
-    Color borderColor{40, 75, 120, 220};
+    Color borderColor{62, 92, 138, 220};
+    Color fillColor{65, 220, 255, 235};
     if (m_ultimateDrainFlashTimer > 0.0f)
     {
-        float pulse = (std::sin(m_gameplayTime * 18.0f) + 1.0f) * 0.5f;
-        borderColor = Color{255, static_cast<uint8_t>(30 + 30 * pulse), static_cast<uint8_t>(70 * pulse), 255};
+        const float p = (std::sin(m_gameplayTime * 20.0f) + 1.0f) * 0.5f;
+        borderColor = Color{255, static_cast<uint8_t>(45 + 40 * p), static_cast<uint8_t>(85 * p), 255};
+        fillColor = Color{255, 65, 110, 245};
     }
     else if (m_ultimateReady)
     {
-        float pulse = (std::sin(m_ultimateReadyPulseTime * 8.0f) + 1.0f) * 0.5f;
-        borderColor = Color{255, static_cast<uint8_t>(200 + 55 * pulse), static_cast<uint8_t>(50 * pulse), 255};
+        borderColor = Color{255, static_cast<uint8_t>(205 + 50 * readyPulse), static_cast<uint8_t>(65 + 45 * readyPulse), 255};
+        fillColor = Color{255, static_cast<uint8_t>(215 + 35 * readyPulse), 65, 255};
+        // Soft golden ready aura behind the gauge (pure visual readiness cue!)
+        context.Render.DrawRectangle(barWidth + 24.0f, barHeight + 20.0f, bgTrans,
+                                     Color{255, 215, 65, static_cast<uint8_t>(26 + 34 * readyPulse)}, BlendMode::Add);
     }
     else if (ultActive)
     {
-        float pulse = (std::sin(m_gameplayTime * 8.0f) + 1.0f) * 0.5f;
-        borderColor = Color{0, static_cast<uint8_t>(180 + 75 * pulse), 255, 255};
+        borderColor = Color{110, static_cast<uint8_t>(205 + 50 * activePulse), 255, 255};
+        fillColor = Color{185, 105, 255, 250};
     }
-    context.Render.DrawRectangleOutline(barWidth + 8.0f, barHeight + 8.0f, bgTrans, borderColor, (m_ultimateDrainFlashTimer > 0.0f || m_ultimateReady || ultActive) ? -2.5f : -1.5f);
 
-    float fillRatio = std::clamp(m_ultimateCharge / m_ultimateMaxCharge, 0.0f, 1.0f);
-    if (fillRatio > 0.0f)
+    context.Render.DrawRectangleOutline(barWidth + 14.0f, barHeight + 12.0f, bgTrans, borderColor,
+                                        (m_ultimateReady || ultActive || m_ultimateDrainFlashTimer > 0.0f) ? 2.4f : 1.6f);
+
+    // Charge fill bar + bright leading edge spark
+    if (fillRatio > 0.005f)
     {
-        float filledW = barWidth * fillRatio;
-        float filledCenterX = centerX - (barWidth - filledW) * 0.5f;
-        Color barColor = (m_ultimateDrainFlashTimer > 0.0f)
-            ? Color{255, 60, 100, 240}
-            : (m_ultimateReady 
-                ? Color{255, 225, 50, 255} 
-                : Color{0, 210, 255, 230});
-        context.Render.DrawRectangle(filledW, barHeight, Transform2D{Vector2f{filledCenterX, centerY}}, barColor);
+        const float filledW = barWidth * fillRatio;
+        const float filledCenterX = centerX - (barWidth - filledW) * 0.5f;
+        context.Render.DrawRectangle(filledW, barHeight, Transform2D{Vector2f{filledCenterX, centerY}}, fillColor);
+        context.Render.DrawRectangle(filledW, 3.0f, Transform2D{Vector2f{filledCenterX, centerY - barHeight * 0.28f}},
+                                     Color{255, 255, 255, 115});
+        if (fillRatio < 0.995f)
+        {
+            const float tipX = centerX - barWidth * 0.5f + filledW;
+            context.Render.DrawCircle(5.5f, Transform2D{Vector2f{tipX, centerY}}, Color{235, 250, 255, 230}, BlendMode::Add);
+        }
     }
 
+    // Subtle quarter-segment ticks
     for (int i = 1; i <= 3; ++i)
     {
-        float tickX = centerX - barWidth * 0.5f + (barWidth * 0.25f * static_cast<float>(i));
-        context.Render.DrawLine(Vector2f{tickX, centerY - barHeight * 0.5f}, Vector2f{tickX, centerY + barHeight * 0.5f}, Color{15, 25, 40, 180}, 2.0f);
+        const float tickX = centerX - barWidth * 0.5f + (barWidth * 0.25f * static_cast<float>(i));
+        context.Render.DrawLine(Vector2f{tickX, centerY - barHeight * 0.5f},
+                                Vector2f{tickX, centerY + barHeight * 0.5f}, Color{10, 16, 28, 195}, 2.0f);
     }
 
-    std::string ultLabel;
-    UltimateAbilityType ultType = ProfileManager::Get().GetEquippedUltimate();
-    std::string ultName = ProfileManager::Get().GetUltimateName(ultType);
-    if (m_ultimateDrainFlashTimer > 0.0f)
+    // Iconic visual emblem on the left side of the gauge (pulses & radiates ring when READY)
+    const Vector2f emblemPos{centerX - barWidth * 0.5f - 28.0f, centerY};
+    context.Render.DrawCircle(13.0f, Transform2D{emblemPos}, Color{12, 16, 30, 235});
+    context.Render.DrawCircleOutline(13.0f, Transform2D{emblemPos}, borderColor, 2.2f);
+    context.Render.DrawCircle(6.5f * (0.6f + 0.4f * fillRatio), Transform2D{emblemPos}, fillColor);
+    if (m_ultimateReady)
     {
-        ultLabel = "[!] ENERGY DRAINED: -10% [!]";
-        float pulse = (std::sin(m_gameplayTime * 18.0f) + 1.0f) * 0.5f;
-        Color textColor{255, static_cast<uint8_t>(60 + 50 * pulse), static_cast<uint8_t>(90 * pulse), 255};
-        context.Render.DrawTextCentered(ultLabel, m_fontId, 24.0f, Transform2D{Vector2f{centerX, centerY + 28.0f}}, textColor);
-    }
-    else if (m_ultimateReady)
-    {
-        ultLabel = "[ ULTIMATE READY : PRESS SPACE ]";
-        float pulse = (std::sin(m_ultimateReadyPulseTime * 10.0f) + 1.0f) * 0.5f;
-        Color textColor{255, static_cast<uint8_t>(220 + 35 * pulse), static_cast<uint8_t>(80 * pulse), 255};
-        context.Render.DrawTextCentered(ultLabel, m_fontId, 28.0f, Transform2D{Vector2f{centerX, centerY + 28.0f}}, textColor);
-    }
-    else if (ultActive)
-    {
-        ultLabel = ultName + " : [ ACTIVE ]";
-        float pulse = (std::sin(m_gameplayTime * 8.0f) + 1.0f) * 0.5f;
-        Color textColor{0, static_cast<uint8_t>(210 + 45 * pulse), 255, 255};
-        context.Render.DrawTextCentered(ultLabel, m_fontId, 24.0f, Transform2D{Vector2f{centerX, centerY + 28.0f}}, textColor);
-    }
-    else
-    {
-        ultLabel = ultName + " : " + std::to_string(static_cast<int>(fillRatio * 100.0f)) + "%";
-        context.Render.DrawTextCentered(ultLabel, m_fontId, 22.0f, Transform2D{Vector2f{centerX, centerY + 26.0f}}, Color{180, 220, 255, 210});
+        const float ringR = 15.0f + readyPulse * 11.0f;
+        context.Render.DrawCircleOutline(ringR, Transform2D{emblemPos},
+                                         Color{255, 225, 85, static_cast<uint8_t>((1.0f - readyPulse) * 230.0f)}, 2.2f);
     }
 }
 
 void GameScene::RenderActiveUltimateVisuals(GameContext& context)
 {
-    // 0. Fullscreen High-Voltage Plasma Storm Shader Overlay & HUD Banner
+    // 0. Fullscreen High-Voltage Plasma Storm Shader Overlay (pure visual, no text banner!)
     if (m_plasmaActiveTimer > 0.0f)
     {
         if (m_plasmaShaderId != 0 && context.Rules.GetRule(Rule::Graphics::EnableShader))
@@ -6718,11 +6883,6 @@ void GameScene::RenderActiveUltimateVisuals(GameContext& context)
             Color plasmaColor{190, 90, 255, static_cast<uint8_t>(std::clamp(m_plasmaActiveTimer * 50.0f, 0.0f, 215.0f))};
             context.Render.DrawScannerEffect(viewSize.X, viewSize.Y, Transform2D{Vector2f{0.0f, 0.0f}}, plasmaColor, m_plasmaAnimTime, m_plasmaShaderId);
         }
-
-        // Plasma High-Voltage Banner
-        float bannerPulse = 0.5f + 0.5f * std::sin(m_gameplayTime * 16.0f);
-        Color bannerGlow = (bannerPulse > 0.5f) ? Color{180, 80, 255, 245} : Color{0, 220, 255, 245};
-        context.Render.DrawTextCentered("[ * HIGH-VOLTAGE PLASMA ANNIHILATION * ]", m_fontId, 28.0f, Transform2D{Vector2f{0.0f, -220.0f}}, bannerGlow);
     }
 
     // 1. Plasma Orbs Rendering
@@ -7696,11 +7856,30 @@ void GameScene::TriggerEventBrick(Entity entity, const Vector2f& pos)
     {
         if (brick.RandomEvent)
         {
-            fired = mp_eventSystem->TriggerRandomEvent(/*skipWarning=*/true, /*subtleNotification=*/true);
+            // Try up to 6 candidates to stack a distinct concurrent event (rule: max 3 simultaneous!)
+            const int count = static_cast<int>(ArenaEventType::Count) - 1;
+            ArenaEventType picked = ArenaEventType::GravityShiftLeft;
+            for (int tries = 0; tries < 6 && count > 0; ++tries)
+            {
+                const auto candidate = static_cast<ArenaEventType>(1 + (std::rand() % count));
+                if (!mp_eventSystem->IsEventTypeActive(candidate))
+                {
+                    picked = candidate;
+                    break;
+                }
+            }
+            if (mp_eventSystem->TryTriggerConcurrentEvent(picked, /*skipWarning=*/true, /*subtleNotification=*/true))
+            {
+                fired = picked;
+            }
+            else
+            {
+                fired = mp_eventSystem->GetCurrentEventType();
+            }
         }
         else
         {
-            mp_eventSystem->TriggerEvent(brick.TriggeredEvent, /*skipWarning=*/true, /*subtleNotification=*/true);
+            mp_eventSystem->TryTriggerConcurrentEvent(brick.TriggeredEvent, /*skipWarning=*/true, /*subtleNotification=*/true);
             fired = brick.TriggeredEvent;
         }
     }

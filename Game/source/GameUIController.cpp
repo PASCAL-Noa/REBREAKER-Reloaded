@@ -158,7 +158,7 @@ void GameUIController::ShowState(GameUIState state)
 
     if (m_levelClearCanvas != NULL_ENTITY && m_registry.HasComponent<CanvasComponent>(m_levelClearCanvas))
     {
-        bool isLevelClear = (state == GameUIState::LevelTransition);
+        bool isLevelClear = !m_disableLevelClearUI && (state == GameUIState::LevelTransition);
         m_registry.GetComponent<CanvasComponent>(m_levelClearCanvas).IsEnabled = isLevelClear;
         if (isLevelClear)
         {
@@ -381,7 +381,7 @@ void GameUIController::OnUpdate(float dt)
         }
     }
 
-    if (m_currentState == GameUIState::LevelTransition)
+    if (m_currentState == GameUIState::LevelTransition && !m_disableLevelClearUI)
     {
         if (m_levelClearTimerText != NULL_ENTITY && m_registry.HasComponent<TextComponent>(m_levelClearTimerText))
         {
@@ -394,6 +394,42 @@ void GameUIController::OnUpdate(float dt)
     if (m_currentState == GameUIState::Playing && m_textFeedback)
     {
         m_textFeedback->OnUpdate(dt, m_scene.GetScoreManager().GetComboMultiplier(), m_scene.GetScoreManager().GetScore());
+    }
+}
+
+void GameUIController::TriggerQuitToMenu()
+{
+    if (m_onQuitOverride)
+    {
+        m_onQuitOverride();
+        return;
+    }
+    m_context.Audio.FadeToMusic("Resources/audio/music/Game-menu.ogg", 1.0f, AudioMixer::kNominalMusicLevel, true);
+    MenuScene::SetReturnWithDezoom(true);
+    m_context.Scenes.LoadSceneWithTransition<MenuScene>(SceneTransitionType::StaticSnow, 0.65f);
+}
+
+void GameUIController::SetUseExternalHudFrame(bool enabled)
+{
+    m_useExternalHudFrame = enabled;
+    if (m_scoreTextEntity != NULL_ENTITY && m_registry.HasComponent<RectTransform>(m_scoreTextEntity))
+    {
+        m_registry.GetComponent<RectTransform>(m_scoreTextEntity).IsActive = !enabled;
+    }
+    for (Entity heart : m_heartEntities)
+    {
+        if (m_registry.IsAlive(heart) && m_registry.HasComponent<RectTransform>(heart))
+        {
+            m_registry.GetComponent<RectTransform>(heart).IsActive = !enabled;
+        }
+    }
+    if (m_textFeedback)
+    {
+        m_textFeedback->SetFlameVisible(!enabled);
+    }
+    if (!enabled)
+    {
+        UpdateHearts(m_scene.GetLives());
     }
 }
 
@@ -423,7 +459,7 @@ void GameUIController::UpdateHearts(int lives)
 
         if (m_registry.HasComponent<RectTransform>(heart))
         {
-            m_registry.GetComponent<RectTransform>(heart).IsActive = (tier > 0);
+            m_registry.GetComponent<RectTransform>(heart).IsActive = (!m_useExternalHudFrame && tier > 0);
         }
 
         if (tier > 0 && m_registry.HasComponent<SpriteComponent>(heart))
@@ -1444,14 +1480,7 @@ void GameUIController::CreatePauseMenu()
     UIFactory::CreateButton(m_registry, m_pauseCanvas, ButtonDescriptor{
         .Text = "QUIT",
         .OnClick = [this]() {
-            if (m_onQuitOverride)
-            {
-                m_onQuitOverride();
-                return;
-            }
-            m_context.Audio.FadeToMusic("Resources/audio/music/Game-menu.ogg", 1.0f, AudioMixer::kNominalMusicLevel, true);
-            MenuScene::SetReturnWithDezoom(true);
-            m_context.Scenes.LoadSceneWithTransition<MenuScene>(SceneTransitionType::StaticSnow, 0.65f);
+            TriggerQuitToMenu();
         },
         .Position = {0, 100.0f},
         .FontId = m_fontId

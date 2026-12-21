@@ -145,9 +145,12 @@ public:
     [[nodiscard]] uint32_t GetLifetimeCredits() const;
     void AddLifetimeCredits(uint32_t credits);
 
-    // Ultimate Ability Selection & Upgrades (Levels 1 to 5)
+    // Ultimate Ability Selection, Unlocks & Upgrades (Levels 1 to 5)
     [[nodiscard]] UltimateAbilityType GetEquippedUltimate() const;
     void SetEquippedUltimate(UltimateAbilityType type);
+
+    [[nodiscard]] bool IsUltimateUnlocked(UltimateAbilityType type) const;
+    void UnlockUltimate(UltimateAbilityType type);
 
     [[nodiscard]] int GetUltimateLevel(UltimateAbilityType type) const;
     void SetUltimateLevel(UltimateAbilityType type, int level);

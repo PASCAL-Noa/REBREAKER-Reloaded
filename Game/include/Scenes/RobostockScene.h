@@ -21,6 +21,12 @@ protected:
     [[nodiscard]] bool PreservesMusicOnDestroy() const override { return true; }
 
 private:
+    enum class VaultSection : uint8_t
+    {
+        Custom = 0,
+        Campaign = 1
+    };
+
     enum class DragKind : uint8_t
     {
         None = 0,
@@ -66,10 +72,16 @@ private:
     void DrawIconRename(GameContext& context, const Vector2f& pos, float size, Color color) const;
     void DrawBotBadge(GameContext& context, const Vector2f& pos, float size) const;
 
+    [[nodiscard]] const std::vector<CustomLevelEntry>& GetActiveVaultLevels() const noexcept
+    {
+        return (m_vaultSection == VaultSection::Campaign) ? m_library.GetCampaignLevels() : m_library.GetLevels();
+    }
+
     [[nodiscard]] CardRect GetVaultCardRect(int visibleSlot, const Vector2f& viewSize) const;
     [[nodiscard]] CardRect GetPlaylistSlotRect(int slotIdx, const Vector2f& viewSize) const;
 
     CustomLevelLibrary m_library;
+    VaultSection       m_vaultSection = VaultSection::Custom;
     std::string        m_initialSelectedId;
     int                m_selectedLevelIdx = 0;
     int                m_vaultPage = 0;

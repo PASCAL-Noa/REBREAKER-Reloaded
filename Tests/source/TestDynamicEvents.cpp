@@ -312,7 +312,7 @@ TEST_SUITE("Dynamic Arena Event Engine Tests")
         CHECK(eventSystem.GetCurrentEventType() != ArenaEventType::None);
     }
 
-    TEST_CASE("Meteor Deflection by Paddle and Destruction of Bricks via Callbacks")
+    TEST_CASE("Meteor Impact Damages Paddle (Non-Deflectable) and Destroys Bricks via Callbacks")
     {
         Registry registry;
         DynamicEventSystem eventSystem(registry, nullptr);
@@ -329,9 +329,9 @@ TEST_SUITE("Dynamic Arena Event Engine Tests")
         registry.AddComponent<BoxCollider>(brick, BoxCollider{Vector2f{60.0f, 25.0f}, Vector2f{0.0f, 0.0f}, false, false});
         registry.AddComponent<BrickComponent>(brick, BrickComponent{});
 
-        uint32_t awardedScore = 0;
-        eventSystem.SetScoreCallback([&](uint32_t s, uint32_t m) {
-            awardedScore += s * m;
+        float paddleDamageReceived = 0.0f;
+        eventSystem.SetPaddleHitCallback([&](float dmg, const Vector2f&) {
+            paddleDamageReceived += dmg;
         });
 
         Entity hitBrickEntity = NULL_ENTITY;
@@ -339,28 +339,48 @@ TEST_SUITE("Dynamic Arena Event Engine Tests")
             hitBrickEntity = b;
         });
 
-        // Spawn meteor falling downwards onto paddle
+        // 1. Meteor hitting paddle deals damage & detonates (cannot be deflected!)
         Entity meteor = eventSystem.SpawnMeteor(Vector2f{200.0f, 285.0f}, Vector2f{0.0f, 300.0f});
         REQUIRE(registry.IsAlive(meteor));
 
-        // Run system update -> should collide with paddle and deflect upward
         eventSystem.OnUpdate(0.016f);
+        CHECK(paddleDamageReceived > 0.0f);
+        registry.ProcessDeferredCommands();
+        CHECK_FALSE(registry.IsAlive(meteor));
 
-        auto& epc = registry.GetComponent<EnvironmentalProjectileComponent>(meteor);
-        auto& rb = registry.GetComponent<RigidBody>(meteor);
-        CHECK(epc.IsDeflected);
-        CHECK(rb.Velocity.Y < 0.0f); // Velocity inverted upwards!
-        CHECK(awardedScore == 150);
-
-        // Move meteor into the brick
-        auto& trans = registry.GetComponent<Transform2D>(meteor);
-        trans.Position = Vector2f{200.0f, 150.0f};
-
-        // Run update -> should collide with brick and trigger callback
+        // 2. Meteor hitting brick triggers brick callback & detonates
+        Entity meteor2 = eventSystem.SpawnMeteor(Vector2f{200.0f, 150.0f}, Vector2f{0.0f, 300.0f});
+        REQUIRE(registry.IsAlive(meteor2));
         eventSystem.OnUpdate(0.016f);
 
         CHECK(hitBrickEntity == brick);
         registry.ProcessDeferredCommands();
-        CHECK_FALSE(registry.IsAlive(meteor));
+        CHECK_FALSE(registry.IsAlive(meteor2));
+    }
+
+    TEST_CASE("Up to 3 simultaneous active events rule enforced cleanly")
+    {
+        Registry registry;
+        DynamicEventSystem eventSystem(registry, nullptr);
+        eventSystem.SetEventDuration(6.0f);
+
+        CHECK(eventSystem.TryTriggerConcurrentEvent(ArenaEventType::GravityShiftLeft, true, true));
+        CHECK(eventSystem.TryTriggerConcurrentEvent(ArenaEventType::MeteorShower, true, true));
+        CHECK(eventSystem.TryTriggerConcurrentEvent(ArenaEventType::SolarFlareBlackout, true, true));
+        CHECK(eventSystem.GetActiveEventCount() == 3);
+        CHECK(eventSystem.GetActiveEvents().size() == 3);
+
+        // 4th simultaneous event must be rejected by the 3-event cap!
+        CHECK_FALSE(eventSystem.TryTriggerConcurrentEvent(ArenaEventType::CameraEarthquake, true, true));
+        CHECK(eventSystem.GetActiveEventCount() == 3);
+
+        // Duplicate event type must also be ignored
+        CHECK_FALSE(eventSystem.TryTriggerConcurrentEvent(ArenaEventType::MeteorShower, true, true));
+        CHECK(eventSystem.GetActiveEventCount() == 3);
+
+        // StopActiveEvent clears all concurrent events cleanly
+        eventSystem.StopActiveEvent();
+        CHECK(eventSystem.GetActiveEventCount() == 0);
+        CHECK(eventSystem.GetActiveEvents().empty());
     }
 }

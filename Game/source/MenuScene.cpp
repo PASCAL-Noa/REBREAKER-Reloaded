@@ -2,6 +2,9 @@
 #include "Scenes/IntroScene.h"
 #include "Scenes/GameScene.h"
 #include "Scenes/StoryScene.h"
+#include "Scenes/StoryMapScene.h"
+#include "Story/StoryCampaignManager.h"
+#include "Story/StoryData.h"
 #include "Scenes/EndlessScene.h"
 #include "Scenes/CustomGameScene.h"
 #include "Scenes/PreviewScene.h"
@@ -118,6 +121,27 @@ void MenuScene::OnInit(GameContext& context)
     m_paddleTexId = context.Resources.LoadResource("Resources/sprite/paddle.png");
     m_ballTexId = context.Resources.LoadResource("Resources/sprite/ball.png");
     m_brickTexId = context.Resources.LoadResource("Resources/sprite/brick.png");
+    m_storyCityFarTexId = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_city_far.png");
+    m_storyCityMidTexId = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_city_mid.png");
+    m_storyCityNearTexId = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_city_near.png");
+    m_storyStratoCloudTexId = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_strato_cloud_layer.png");
+    m_storyAuroraTexId = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_aurora_ribbon.png");
+    m_storyOrbitalRingTexId = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_orbital_ring_gate.png");
+    m_storyOrbitalStationTexId = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_orbital_station.png");
+    m_storyNebulaTexId = context.Resources.LoadResource("Resources/sprite/boss/space_nebula_cloud.png");
+    m_storyGalaxyTexId = context.Resources.LoadResource("Resources/sprite/boss/space_galaxy_f0.png");
+    m_storyPlanetTexId = context.Resources.LoadResource("Resources/sprite/boss/space_planet_ringed.png");
+    m_storyBumperTexId = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_bumper_node.png");
+    m_storyDroneFrames[0] = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_drone_f0.png");
+    m_storyDroneFrames[1] = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_drone_f1.png");
+    m_storyDroneFrames[2] = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_drone_f2.png");
+    m_storyDroneFrames[3] = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_drone_f3.png");
+    m_storySkirmisherTexId = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_mob_skirmisher.png");
+    m_storyDasherTexId = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_mob_dasher.png");
+    m_storyOrbitalBrickTexId = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_orbital_brick.png");
+    m_storyPlasmaCellTexId = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_plasma_cell_f0.png");
+    m_storyBossHullTexId = context.Resources.LoadResource("Resources/sprite/boss/plasma_ship_hull.png");
+    m_storyBossCoreTexId = context.Resources.LoadResource("Resources/sprite/boss/plasma_ship_core.png");
     m_brickCrackTexId = context.Resources.LoadResource("Resources/sprite/brick_crack.png");
     m_fireTexId = context.Resources.LoadResource("Resources/sprite/fire.png");
     m_heartTexId = context.Resources.LoadResource("Resources/sprite/heart.png");
@@ -1023,13 +1047,13 @@ void MenuScene::InitTVChannels()
     const float rowY[3] = {295.0f, 520.0f, 745.0f};
     const Vector2f cardSize{355.0f, 196.0f};
 
-    // 0: Campaign
+    // 0: Story Mode
     m_tvChannels.push_back(TVChannel{
         .Type = ChannelType::Campaign,
         .ChannelNumber = "CH 01",
-        .Title = "CAMPAIGN",
-        .Subtitle = "ARCADE ODYSSEY",
-        .Description = "Embark on the core arcade journey across dynamic arenas with temporal events!",
+        .Title = "STORY MODE",
+        .Subtitle = "SECTOR 01 ODYSSEY",
+        .Description = "Progress from neon skylines to deep space, fight mobile drones, and defeat the Plasma Dreadnought!",
         .ThemeColor = Color{80, 220, 255, 255},
         .CardBgColor = Color{18, 26, 42, 245},
         .Position = Vector2f{colX[0], rowY[0]},
@@ -1161,258 +1185,194 @@ void MenuScene::InitTVChannels()
 
 void MenuScene::InitCampaignPreviewLevel()
 {
-    int unlocked = m_levelManager.GetUnlockedLevel();
-    if (m_campaignLoadedLevel == unlocked && !m_campaignBricks.empty()) return;
+    // Resolve the player's last played Story Mode stage to mirror its real Zone 1 parallax!
+    auto& campaign = StoryCampaignManager::Get();
+    const auto& nodes = StoryData::GetCampaignNodes();
+    int refIdx = campaign.GetSelectedNodeIndex();
+    if (refIdx < 0 || refIdx >= static_cast<int>(nodes.size()) || !StoryData::IsNodePlayable(refIdx))
+    {
+        refIdx = std::max(0, campaign.GetLastClearedNodeIndex());
+    }
+    if (refIdx >= 0 && refIdx < static_cast<int>(nodes.size()))
+    {
+        const auto& n = nodes[static_cast<size_t>(refIdx)];
+        m_storyLastSubBiome = n.IsBossNode ? 2 : std::clamp(n.SubBiome, 0, 2);
+    }
+    else
+    {
+        m_storyLastSubBiome = 0;
+    }
 
-    m_campaignLoadedLevel = unlocked;
+    // Build a clean 3x8 wall of authentic Zone 1 orbital bricks & plasma cells across center-stage
     m_campaignBricks.clear();
     m_campaignSparks.clear();
     m_campaignShots.clear();
+    m_storyShockwaves.clear();
     m_campaignTrailCount = 0;
 
-    std::string levelPath = m_levelManager.GetLevelPath(unlocked - 1);
-    std::ifstream file(levelPath);
-    std::string line;
-    std::vector<std::string> lines;
-    if (file.is_open())
+    constexpr int kRows = 3;
+    constexpr int kCols = 8;
+    for (int r = 0; r < kRows; ++r)
     {
-        while (std::getline(file, line))
+        for (int c = 0; c < kCols; ++c)
         {
-            while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
-            if (!line.empty()) lines.push_back(line);
-        }
-    }
-
-    if (lines.empty())
-    {
-        lines = {
-            "33T333333T33",
-            "2222B22B2222",
-            "1111S11S1111",
-            "110011110011"
-        };
-    }
-
-    int rows = static_cast<int>(lines.size());
-    int maxCols = 0;
-    for (const auto& l : lines) maxCols = std::max(maxCols, static_cast<int>(l.length()));
-    if (maxCols == 0) maxCols = 1;
-
-    int turretCount = 0;
-    for (int r = 0; r < rows; ++r)
-    {
-        const auto& l = lines[r];
-        for (int c = 0; c < static_cast<int>(l.length()); ++c)
-        {
-            char ch = l[c];
-            if (ch == '0' || ch == ' ') continue;
-
-            Color brickCol{80, 200, 255, 245};
-            bool isTurret = false;
-            if (ch == '1') brickCol = Color{75, 195, 255, 245};
-            else if (ch == '2') brickCol = Color{55, 225, 120, 245};
-            else if (ch == '3') brickCol = Color{255, 130, 45, 245};
-            else if (ch == 'B' || ch == 'b') brickCol = Color{255, 80, 20, 245};
-            else if (ch == 'S' || ch == 's') brickCol = Color{255, 0, 255, 245};
-            else if (ch == 'M' || ch == 'm') brickCol = Color{180, 195, 210, 245};
-            else if (ch == 'T' || ch == 't')
-            {
-                brickCol = Color{255, 45, 55, 255};
-                isTurret = true;
-                turretCount++;
-            }
-
-            float normX = ((static_cast<float>(c) + 0.5f) / static_cast<float>(maxCols) - 0.5f) * 1.68f;
-            float normY = -0.68f + (static_cast<float>(r) / std::max(1.0f, static_cast<float>(rows))) * 0.52f;
+            const float normX = ((static_cast<float>(c) + 0.5f) / static_cast<float>(kCols) - 0.5f) * 1.48f;
+            const float normY = -0.18f + static_cast<float>(r) * 0.16f;
+            const bool isPlasmaCell = (r == 1 && (c == 2 || c == 5));
+            const Color col = isPlasmaCell
+                ? Color{235, 95, 255, 255}
+                : ((m_storyLastSubBiome == 0) ? Color{85, 225, 255, 255}
+                   : ((m_storyLastSubBiome == 1) ? Color{145, 165, 255, 255} : Color{215, 110, 255, 255}));
 
             m_campaignBricks.push_back(CampaignPreviewBrick{
                 .RelX = normX,
                 .RelY = normY,
-                .BaseColor = brickCol,
+                .BaseColor = col,
                 .Alive = true,
-                .IsTurret = isTurret,
+                .IsTurret = isPlasmaCell,
                 .HitFlash = 0.0f
             });
         }
     }
 
-    // Ensure at least two active crimson turret bricks showcase Campaign combat action
-    if (turretCount == 0 && m_campaignBricks.size() >= 6)
-    {
-        const size_t tA = m_campaignBricks.size() / 4;
-        const size_t tB = (m_campaignBricks.size() * 3) / 4;
-        m_campaignBricks[tA].IsTurret = true;
-        m_campaignBricks[tA].BaseColor = Color{255, 45, 55, 255};
-        m_campaignBricks[tB].IsTurret = true;
-        m_campaignBricks[tB].BaseColor = Color{255, 45, 55, 255};
-    }
-
+    m_storyCutsceneTime = 0.0f;
     m_campaignPreviewTimer = 0.0f;
-    m_campaignBallPos = Vector2f{0.0f, 0.56f};
-    m_campaignBallVel = Vector2f{0.58f, -0.78f};
-    m_campaignPaddleX = 0.0f;
-    m_campaignTurretCooldown = 1.4f;
-    m_campaignPaddleFlash = 0.0f;
 }
 
 void MenuScene::UpdateCampaignPreviewSimulation(float dt)
 {
-    InitCampaignPreviewLevel();
+    m_storyParallaxScroll += dt;
 
-    m_campaignPreviewTimer += dt;
-    m_campaignPaddleFlash = std::max(0.0f, m_campaignPaddleFlash - dt * 3.5f);
+    const bool isStoryZoomed =
+        (m_zoomState == ChannelZoomState::ZoomingIn ||
+         m_zoomState == ChannelZoomState::ZoomedView ||
+         m_zoomState == ChannelZoomState::LaunchingFullScreen) &&
+        m_selectedChannel >= 0 && m_selectedChannel < static_cast<int>(m_tvChannels.size()) &&
+        m_tvChannels[static_cast<size_t>(m_selectedChannel)].Type == ChannelType::Campaign;
 
-    int aliveCount = 0;
-    for (auto& b : m_campaignBricks)
+    // Trigger fresh choreography ONLY when the player clicks/zooms into the Story channel!
+    if (isStoryZoomed && !m_storyCutsceneActive)
     {
-        if (b.Alive) ++aliveCount;
-        if (b.HitFlash > 0.0f) b.HitFlash = std::max(0.0f, b.HitFlash - dt * 4.0f);
+        m_storyCutsceneActive = true;
+        InitCampaignPreviewLevel();
     }
-
-    if (m_campaignPreviewTimer >= 12.0f || aliveCount <= 3)
+    else if (!isStoryZoomed && m_storyCutsceneActive)
     {
-        m_campaignPreviewTimer = 0.0f;
-        for (auto& b : m_campaignBricks)
-        {
-            b.Alive = true;
-            b.HitFlash = 0.0f;
-        }
+        m_storyCutsceneActive = false;
+        m_storyCutsceneTime = 0.0f;
         m_campaignSparks.clear();
         m_campaignShots.clear();
-        m_campaignTrailCount = 0;
-        m_campaignBallPos = Vector2f{0.0f, 0.56f};
-        m_campaignBallVel = Vector2f{0.58f, -0.78f};
-        m_campaignPaddleX = 0.0f;
-        m_campaignTurretCooldown = 1.3f;
+        m_storyShockwaves.clear();
     }
 
-    // Record ball motion trail
-    m_campaignTrailAccum += dt;
-    if (m_campaignTrailAccum >= 0.022f)
+    // Keep last-played sub-biome synced even in grid view
+    if (!m_storyCutsceneActive)
     {
-        m_campaignTrailAccum = 0.0f;
-        for (size_t i = m_campaignBallTrail.size() - 1; i > 0; --i)
+        auto& campaign = StoryCampaignManager::Get();
+        const auto& nodes = StoryData::GetCampaignNodes();
+        int refIdx = campaign.GetSelectedNodeIndex();
+        if (refIdx < 0 || refIdx >= static_cast<int>(nodes.size()) || !StoryData::IsNodePlayable(refIdx))
+            refIdx = std::max(0, campaign.GetLastClearedNodeIndex());
+        if (refIdx >= 0 && refIdx < static_cast<int>(nodes.size()))
+            m_storyLastSubBiome = nodes[static_cast<size_t>(refIdx)].IsBossNode ? 2 : std::clamp(nodes[static_cast<size_t>(refIdx)].SubBiome, 0, 2);
+        return;
+    }
+
+    const float prevT = m_storyCutsceneTime;
+    m_storyCutsceneTime += dt;
+    const float t = m_storyCutsceneTime;
+
+    auto shatterBrick = [&](CampaignPreviewBrick& b) {
+        if (!b.Alive) return;
+        b.Alive = false;
+        m_storyShockwaves.push_back(StoryPreviewShockwave{Vector2f{b.RelX, b.RelY}, 0.0f, 0.34f, b.BaseColor});
+        for (int k = 0; k < 8; ++k)
         {
-            m_campaignBallTrail[i] = m_campaignBallTrail[i - 1];
+            const float ang = static_cast<float>(k) * 0.7854f + t * 2.5f;
+            const float spd = 0.34f + 0.22f * static_cast<float>(k % 3);
+            m_campaignSparks.push_back(CampaignPreviewSpark{
+                .RelPos = Vector2f{b.RelX, b.RelY},
+                .RelVel = Vector2f{std::cos(ang) * spd, std::sin(ang) * spd},
+                .Col = (k % 2 == 0) ? b.BaseColor : Colors::White,
+                .Life = 0.55f,
+                .MaxLife = 0.55f
+            });
         }
-        m_campaignBallTrail[0] = m_campaignBallPos;
-        if (m_campaignTrailCount < m_campaignBallTrail.size())
+    };
+
+    // 1. Skirmisher plasma volleys firing into the brick wall (0.75s..1.75s)
+    const float volleyTimes[4] = {0.75f, 1.05f, 1.35f, 1.65f};
+    for (int v = 0; v < 4; ++v)
+    {
+        if (prevT < volleyTimes[v] && t >= volleyTimes[v])
         {
-            ++m_campaignTrailCount;
-        }
-    }
-
-    // Ball movement
-    m_campaignBallPos += m_campaignBallVel * dt;
-
-    // Smooth AI paddle tracking
-    const float desiredPaddleX = std::clamp(m_campaignBallPos.X + std::sin(m_animTime * 1.9f) * 0.06f, -0.76f, 0.76f);
-    m_campaignPaddleX += (desiredPaddleX - m_campaignPaddleX) * std::min(1.0f, dt * 8.5f);
-
-    // Wall bounces inside normalized [-0.90, 0.90] x [-0.84, 0.72] playfield
-    if (m_campaignBallPos.X < -0.90f)
-    {
-        m_campaignBallPos.X = -0.90f;
-        m_campaignBallVel.X = std::abs(m_campaignBallVel.X);
-    }
-    else if (m_campaignBallPos.X > 0.90f)
-    {
-        m_campaignBallPos.X = 0.90f;
-        m_campaignBallVel.X = -std::abs(m_campaignBallVel.X);
-    }
-
-    if (m_campaignBallPos.Y < -0.84f)
-    {
-        m_campaignBallPos.Y = -0.84f;
-        m_campaignBallVel.Y = std::abs(m_campaignBallVel.Y);
-    }
-    else if (m_campaignBallPos.Y > 0.66f)
-    {
-        m_campaignBallPos.Y = 0.66f;
-        m_campaignBallVel.Y = -std::abs(m_campaignBallVel.Y);
-        m_campaignBallVel.X = std::clamp((m_campaignBallPos.X - m_campaignPaddleX) * 3.1f, -0.88f, 0.88f);
-        if (std::abs(m_campaignBallVel.X) < 0.22f)
-        {
-            m_campaignBallVel.X = (m_campaignBallVel.X >= 0.0f) ? 0.28f : -0.28f;
-        }
-        m_campaignPaddleFlash = 1.0f;
-    }
-
-    // Brick hits + debris sparks
-    for (auto& b : m_campaignBricks)
-    {
-        if (!b.Alive) continue;
-        if (std::abs(m_campaignBallPos.X - b.RelX) < 0.095f && std::abs(m_campaignBallPos.Y - b.RelY) < 0.065f)
-        {
-            b.Alive = false;
-            m_campaignBallVel.Y = -m_campaignBallVel.Y;
-            for (int k = 0; k < 6; ++k)
-            {
-                const float ang = static_cast<float>(k) * 1.0472f + m_animTime * 2.0f;
-                const float spd = 0.28f + 0.14f * static_cast<float>(k % 3);
-                m_campaignSparks.push_back(CampaignPreviewSpark{
-                    .RelPos = Vector2f{b.RelX, b.RelY},
-                    .RelVel = Vector2f{std::cos(ang) * spd, std::sin(ang) * spd},
-                    .Col = b.BaseColor,
-                    .Life = 0.45f,
-                    .MaxLife = 0.45f
-                });
-            }
-            break;
+            const float sx = (v % 2 == 0) ? -0.58f : 0.58f;
+            m_campaignShots.push_back(CampaignPreviewShot{Vector2f{sx, -0.58f}, 1.35f});
+            m_campaignShots.push_back(CampaignPreviewShot{Vector2f{sx * 0.45f, -0.56f}, 1.45f});
         }
     }
 
-    // Periodic crimson turret missile volleys
-    m_campaignTurretCooldown -= dt;
-    if (m_campaignTurretCooldown <= 0.0f)
-    {
-        m_campaignTurretCooldown = 1.75f;
-        for (const auto& b : m_campaignBricks)
-        {
-            if (b.Alive && b.IsTurret)
-            {
-                m_campaignShots.push_back(CampaignPreviewShot{
-                    .RelPos = Vector2f{b.RelX, b.RelY + 0.05f},
-                    .RelVy = 0.56f
-                });
-            }
-        }
-    }
-
-    // Update turret projectiles
+    // Move plasma bolts & shatter bricks they strike
     for (auto it = m_campaignShots.begin(); it != m_campaignShots.end(); )
     {
         it->RelPos.Y += it->RelVy * dt;
-        if (it->RelPos.Y > 0.86f)
+        bool hit = false;
+        for (auto& b : m_campaignBricks)
         {
-            it = m_campaignShots.erase(it);
+            if (b.Alive && std::abs(it->RelPos.X - b.RelX) < 0.14f && std::abs(it->RelPos.Y - b.RelY) < 0.11f)
+            {
+                shatterBrick(b);
+                hit = true;
+                break;
+            }
         }
-        else
+        if (hit || it->RelPos.Y > 0.85f) it = m_campaignShots.erase(it);
+        else ++it;
+    }
+
+    // 2. Plasma Dasher swoops straight through the brick wall (1.35s..2.25s), shattering every brick in its path!
+    if (t >= 1.35f && t <= 2.35f)
+    {
+        const float u = std::clamp((t - 1.35f) / 0.85f, 0.0f, 1.0f);
+        const Vector2f dashPos{-0.95f + u * 1.90f, -0.25f + u * 0.55f};
+        for (auto& b : m_campaignBricks)
         {
-            ++it;
+            if (b.Alive && std::abs(dashPos.X - b.RelX) < 0.24f && std::abs(dashPos.Y - b.RelY) < 0.22f)
+            {
+                shatterBrick(b);
+            }
         }
     }
 
-    // Update shatter sparks
+    // 3. Final breach blast at 2.05s clears remaining center bricks to reveal the STORY title cleanly!
+    if (prevT < 2.05f && t >= 2.05f)
+    {
+        for (auto& b : m_campaignBricks)
+        {
+            if (b.Alive) shatterBrick(b);
+        }
+        m_storyShockwaves.push_back(StoryPreviewShockwave{Vector2f{0.0f, 0.0f}, 0.0f, 0.52f, Color{95, 235, 255, 255}});
+    }
+
+    // Update sparks & shockwaves
     for (auto it = m_campaignSparks.begin(); it != m_campaignSparks.end(); )
     {
         it->RelPos += it->RelVel * dt;
-        it->RelVel.Y += 0.45f * dt;
+        it->RelVel.Y += 0.35f * dt;
         it->Life -= dt;
-        if (it->Life <= 0.0f)
-        {
-            it = m_campaignSparks.erase(it);
-        }
-        else
-        {
-            ++it;
-        }
+        if (it->Life <= 0.0f) it = m_campaignSparks.erase(it);
+        else ++it;
+    }
+    for (auto it = m_storyShockwaves.begin(); it != m_storyShockwaves.end(); )
+    {
+        it->Timer += dt;
+        if (it->Timer >= it->Duration) it = m_storyShockwaves.erase(it);
+        else ++it;
     }
 }
 
 void MenuScene::RenderCampaignPreview(GameContext& context, const Vector2f& pos, float sc, bool isZoomed) const
 {
-    // Cleanly fills either the 355x196 grid tile interior or the 1390x910 zoomed TV screen with zero overflow
     const float arenaW = isZoomed ? (1220.0f * sc) : (326.0f * sc);
     const float arenaH = isZoomed ? (720.0f * sc) : (120.0f * sc);
     const float halfAW = arenaW * 0.5f;
@@ -1422,128 +1382,272 @@ void MenuScene::RenderCampaignPreview(GameContext& context, const Vector2f& pos,
         return pos + Vector2f{rx * halfAW, ry * halfAH};
     };
 
-    // Deep atmospheric arena backdrop + subtle vertical cyber-grid
-    context.Render.DrawRectangle(arenaW, arenaH, Transform2D{pos}, Color{8, 12, 22, 240});
-    context.Render.DrawRectangle(arenaW, arenaH * 0.38f, Transform2D{pos + Vector2f{0.0f, -arenaH * 0.31f}}, Color{18, 30, 52, 95});
+    // Helper: draw a pixel-exact horizontally scrolling parallax strip strictly clipped inside [pos.X - halfAW, pos.X + halfAW]
+    auto drawScrollingLayer = [&](uint32_t texId, float heightRatio, float centerYOffset, float speedPxPerSec, Color tint, BlendMode blend = BlendMode::Alpha) {
+        if (texId == 0) return;
+        const Vector2f tSz = context.Render.GetTextureSize(texId);
+        if (tSz.X <= 1.0f || tSz.Y <= 1.0f) return;
+        const int texW = static_cast<int>(tSz.X);
+        const int texH = static_cast<int>(tSz.Y);
+        const float targetH = arenaH * heightRatio;
+        const float scaleX = arenaW / tSz.X;
+        const float scaleY = targetH / tSz.Y;
 
-    const int vLines = isZoomed ? 12 : 6;
-    for (int g = -vLines / 2; g <= vLines / 2; ++g)
-    {
-        const float gx = pos.X + static_cast<float>(g) * (arenaW / static_cast<float>(vLines));
-        context.Render.DrawLine(Vector2f{gx, pos.Y - halfAH}, Vector2f{gx, pos.Y + halfAH}, Color{80, 170, 255, 16}, 1.0f);
-    }
-    const int hLines = isZoomed ? 8 : 4;
-    for (int g = -hLines / 2; g <= hLines / 2; ++g)
-    {
-        const float gy = pos.Y + static_cast<float>(g) * (arenaH / static_cast<float>(hLines));
-        context.Render.DrawLine(Vector2f{pos.X - halfAW, gy}, Vector2f{pos.X + halfAW, gy}, Color{80, 170, 255, 14}, 1.0f);
-    }
+        const float frac = std::fmod(m_storyParallaxScroll * speedPxPerSec / std::max(1.0f, tSz.X), 1.0f);
+        const int splitTexX = std::clamp(static_cast<int>(frac * static_cast<float>(texW)), 0, texW - 1);
+        const int leftTexW = texW - splitTexX;
+        const float leftDrawW = static_cast<float>(leftTexW) * scaleX;
+        const float rightDrawW = arenaW - leftDrawW;
+        const float drawY = pos.Y + centerYOffset;
 
-    // Dynamic paddle spotlight cone illuminating the playfield
-    const Vector2f padPos = toArena(m_campaignPaddleX, 0.74f);
-    const float coneHalfW = arenaW * 0.24f;
-    const float coneH = arenaH * 0.62f;
-    std::vector<Vertex> coneVerts = {
-        Vertex{padPos.X, padPos.Y, Color{80, 225, 255, 58}, 0.0f, 0.0f},
-        Vertex{padPos.X - coneHalfW, padPos.Y - coneH, Color{80, 225, 255, 0}, 0.0f, 0.0f},
-        Vertex{padPos.X + coneHalfW, padPos.Y - coneH, Color{80, 225, 255, 0}, 0.0f, 0.0f}
+        if (leftTexW > 0 && leftDrawW > 0.5f)
+        {
+            SpriteComponent sp{texId, tint};
+            sp.TextureRect = IntRect{splitTexX, 0, leftTexW, texH};
+            context.Render.DrawSprite(sp, Transform2D{Vector2f{pos.X - halfAW + leftDrawW * 0.5f, drawY}, 0.0f, Vector2f{scaleX, scaleY}}, blend);
+        }
+        if (splitTexX > 0 && rightDrawW > 0.5f)
+        {
+            SpriteComponent sp{texId, tint};
+            sp.TextureRect = IntRect{0, 0, splitTexX, texH};
+            context.Render.DrawSprite(sp, Transform2D{Vector2f{pos.X - halfAW + leftDrawW + rightDrawW * 0.5f, drawY}, 0.0f, Vector2f{scaleX, scaleY}}, blend);
+        }
     };
-    context.Render.DrawVertices(coneVerts, PrimitiveType::Triangles);
 
-    // Bricks rendered using actual in-game brick sprite texture
-    const float bW = arenaW * 0.072f;
-    const float bH = arenaH * 0.056f;
-    const Vector2f brickTexSz = (m_brickTexId != 0) ? context.Render.GetTextureSize(m_brickTexId) : Vector2f{0.0f, 0.0f};
-    const bool hasBrickTex = (m_brickTexId != 0 && brickTexSz.X > 0.0f && brickTexSz.Y > 0.0f);
-
-    for (const auto& b : m_campaignBricks)
+    // 1. LIVE MOVING PARALLAX OF THE LAST PLAYED STORY MODE LEVEL (Act I Neon City / Act II Orbital / Act III Deep Space)
+    if (m_storyLastSubBiome == 0)
     {
-        if (!b.Alive) continue;
-        const Vector2f bp = toArena(b.RelX, b.RelY);
-        if (hasBrickTex)
+        // Act I: Neon City Skyline (scrolling 3-layer city parallax + night stars)
+        context.Render.DrawRectangle(arenaW, arenaH, Transform2D{pos}, Color{7, 11, 26, 250});
+        context.Render.DrawRectangle(arenaW, arenaH * 0.52f, Transform2D{pos + Vector2f{0.0f, -arenaH * 0.24f}}, Color{18, 28, 62, 125});
+        context.Render.DrawRectangle(arenaW, arenaH * 0.26f, Transform2D{pos + Vector2f{0.0f, arenaH * 0.37f}}, Color{22, 58, 92, 90});
+
+        const int starCount = isZoomed ? 28 : 12;
+        for (int i = 0; i < starCount; ++i)
         {
-            context.Render.DrawSprite(
-                SpriteComponent{m_brickTexId, b.BaseColor},
-                Transform2D{bp, 0.0f, Vector2f{bW / brickTexSz.X, bH / brickTexSz.Y}},
-                BlendMode::Alpha);
-        }
-        else
-        {
-            context.Render.DrawRectangle(bW, bH, Transform2D{bp}, b.BaseColor);
+            const float fx = std::fmod(static_cast<float>(i * 73 + 19) * 0.0137f - m_storyParallaxScroll * 0.018f + 100.0f, 1.0f) * 1.92f - 0.96f;
+            const float fy = std::fmod(static_cast<float>(i * 41 + 7) * 0.0211f, 1.0f) * 0.95f - 0.92f;
+            const float tw = 0.5f + 0.5f * std::sin(m_animTime * (2.4f + (i % 4)) + static_cast<float>(i));
+            const float stSz = (isZoomed ? 3.0f : 1.4f) * sc;
+            context.Render.DrawRectangle(stSz, stSz, Transform2D{toArena(fx, fy)}, Color{175, 235, 255, static_cast<uint8_t>(110 + 130 * tw)});
         }
 
-        if (b.IsTurret)
+        drawScrollingLayer(m_storyCityFarTexId,  0.52f, halfAH - arenaH * 0.26f, 24.0f, Color{95, 145, 225, 165});
+        drawScrollingLayer(m_storyCityMidTexId,  0.44f, halfAH - arenaH * 0.22f, 48.0f, Color{125, 185, 245, 195});
+        drawScrollingLayer(m_storyCityNearTexId, 0.36f, halfAH - arenaH * 0.18f, 82.0f, Color{165, 220, 255, 230});
+    }
+    else if (m_storyLastSubBiome == 1)
+    {
+        // Act II: Orbital Ascent (scrolling clouds, aurora ribbon, orbital ring gate & station)
+        context.Render.DrawRectangle(arenaW, arenaH, Transform2D{pos}, Color{9, 12, 34, 250});
+        context.Render.DrawRectangle(arenaW, arenaH * 0.54f, Transform2D{pos + Vector2f{0.0f, -arenaH * 0.23f}}, Color{28, 22, 74, 130});
+        drawScrollingLayer(m_storyAuroraTexId, 0.45f, -arenaH * 0.18f, 30.0f, Color{110, 225, 255, 145}, BlendMode::Add);
+        if (m_storyOrbitalRingTexId != 0)
         {
-            const float tw = bW * 0.16f;
-            const float th = bH * 0.42f;
-            std::vector<Vertex> tri = {
-                Vertex{bp.X - tw, bp.Y - th * 0.4f, Color{255, 230, 230, 240}, 0.0f, 0.0f},
-                Vertex{bp.X + tw, bp.Y - th * 0.4f, Color{255, 230, 230, 240}, 0.0f, 0.0f},
-                Vertex{bp.X, bp.Y + th * 0.75f, Colors::White, 0.0f, 0.0f}
-            };
-            context.Render.DrawVertices(tri, PrimitiveType::Triangles);
+            const Vector2f rSz = context.Render.GetTextureSize(m_storyOrbitalRingTexId);
+            if (rSz.X > 0.0f)
+            {
+                const float rScale = (arenaH * 0.48f) / rSz.Y;
+                const float rx = std::fmod(m_storyParallaxScroll * 0.08f, 2.2f) - 1.1f;
+                context.Render.DrawSprite(SpriteComponent{m_storyOrbitalRingTexId, Color{185, 220, 255, 185}},
+                                          Transform2D{toArena(-rx, -0.22f), m_animTime * 6.0f, Vector2f{rScale, rScale}}, BlendMode::Alpha);
+            }
         }
-    }
-
-    // Brick shatter sparks
-    for (const auto& sp : m_campaignSparks)
-    {
-        const float ratio = std::clamp(sp.Life / sp.MaxLife, 0.0f, 1.0f);
-        const float sz = (isZoomed ? 7.5f : 2.6f) * sc * ratio;
-        Color c = sp.Col;
-        c.a = static_cast<uint8_t>(255.0f * ratio);
-        context.Render.DrawRectangle(sz, sz, Transform2D{toArena(sp.RelPos.X, sp.RelPos.Y), m_animTime * 8.0f}, c);
-    }
-
-    // Downward glowing crimson turret triangle projectiles
-    for (const auto& shot : m_campaignShots)
-    {
-        const Vector2f sp = toArena(shot.RelPos.X, shot.RelPos.Y);
-        const float pw = (isZoomed ? 12.0f : 3.5f) * sc;
-        const float ph = (isZoomed ? 15.0f : 4.5f) * sc;
-        std::vector<Vertex> pv = {
-            Vertex{sp.X - pw, sp.Y - ph * 0.6f, Color{255, 50, 40, 245}, 0.0f, 0.0f},
-            Vertex{sp.X + pw, sp.Y - ph * 0.6f, Color{255, 50, 40, 245}, 0.0f, 0.0f},
-            Vertex{sp.X, sp.Y + ph * 0.8f, Color{255, 225, 90, 255}, 0.0f, 0.0f}
-        };
-        context.Render.DrawVertices(pv, PrimitiveType::Triangles);
-        context.Render.DrawPointLight(sp, pw * 3.0f, Color{255, 70, 45, 190}, 0.7f, BlendMode::Add);
-    }
-
-    // Glowing Ball Motion Trail
-    const float ballR = (isZoomed ? 11.5f : 3.6f) * sc;
-    for (size_t i = 0; i < m_campaignTrailCount; ++i)
-    {
-        const float t = 1.0f - (static_cast<float>(i) / static_cast<float>(m_campaignBallTrail.size()));
-        const Vector2f tp = toArena(m_campaignBallTrail[i].X, m_campaignBallTrail[i].Y);
-        context.Render.DrawCircle(ballR * (0.35f + 0.55f * t), Transform2D{tp},
-            Color{80, 225, 255, static_cast<uint8_t>(115.0f * t * t)});
-    }
-
-    // Energy Ball + Halo
-    const Vector2f ballPos = toArena(m_campaignBallPos.X, m_campaignBallPos.Y);
-    context.Render.DrawPointLight(ballPos, ballR * 4.5f, Color{90, 230, 255, 210}, 0.75f, BlendMode::Add);
-    context.Render.DrawCircle(ballR, Transform2D{ballPos}, Colors::White);
-    context.Render.DrawCircleOutline(ballR * 1.45f, Transform2D{ballPos}, Color{80, 225, 255, 190}, (isZoomed ? 2.2f : 1.0f) * sc);
-
-    // Paddle with impact pulse
-    const float padW = arenaW * 0.145f;
-    const float padH = arenaH * 0.036f;
-    const Color padTint = (m_campaignPaddleFlash > 0.01f)
-        ? Color{static_cast<uint8_t>(140 + 115 * m_campaignPaddleFlash), 255, 255, 255}
-        : Color{80, 235, 255, 255};
-    const Vector2f padTexSz = (m_paddleTexId != 0) ? context.Render.GetTextureSize(m_paddleTexId) : Vector2f{0.0f, 0.0f};
-    if (m_paddleTexId != 0 && padTexSz.X > 0.0f && padTexSz.Y > 0.0f)
-    {
-        context.Render.DrawSprite(
-            SpriteComponent{m_paddleTexId, padTint},
-            Transform2D{padPos, 0.0f, Vector2f{padW / padTexSz.X, padH / padTexSz.Y}},
-            BlendMode::Alpha);
+        drawScrollingLayer(m_storyStratoCloudTexId, 0.40f, halfAH - arenaH * 0.20f, 65.0f, Color{170, 200, 255, 180});
     }
     else
     {
-        context.Render.DrawRectangle(padW, padH, Transform2D{padPos}, padTint);
-        context.Render.DrawRectangleOutline(padW, padH, Transform2D{padPos}, Colors::White, 1.2f * sc);
+        // Act III & Boss: Deep Space (scrolling nebula, galaxy, ringed planet & Plasma Dreadnought silhouette)
+        context.Render.DrawRectangle(arenaW, arenaH, Transform2D{pos}, Color{6, 7, 20, 250});
+        drawScrollingLayer(m_storyNebulaTexId, 0.78f, -arenaH * 0.05f, 22.0f, Color{155, 65, 245, 95}, BlendMode::Add);
+        const int starCount = isZoomed ? 40 : 18;
+        for (int i = 0; i < starCount; ++i)
+        {
+            const float fx = std::fmod(static_cast<float>(i * 67 + 11) * 0.0149f - m_storyParallaxScroll * (0.03f + (i % 3) * 0.025f) + 100.0f, 1.0f) * 1.94f - 0.97f;
+            const float fy = std::fmod(static_cast<float>(i * 37 + 5) * 0.0231f, 1.0f) * 1.84f - 0.92f;
+            const float stSz = (isZoomed ? 3.2f : 1.5f) * sc;
+            context.Render.DrawRectangle(stSz, stSz, Transform2D{toArena(fx, fy)}, (i % 2 == 0) ? Color{110, 235, 255, 210} : Color{235, 170, 255, 210});
+        }
+        if (m_storyGalaxyTexId != 0)
+        {
+            const Vector2f gSz = context.Render.GetTextureSize(m_storyGalaxyTexId);
+            if (gSz.X > 0.0f)
+            {
+                const float gScale = (arenaH * 0.42f) / gSz.Y;
+                context.Render.DrawSprite(SpriteComponent{m_storyGalaxyTexId, Color{215, 195, 255, 165}},
+                                          Transform2D{toArena(-0.46f, -0.34f), m_animTime * 8.0f, Vector2f{gScale, gScale}}, BlendMode::Add);
+            }
+        }
+        if (m_storyPlanetTexId != 0)
+        {
+            const Vector2f pSz = context.Render.GetTextureSize(m_storyPlanetTexId);
+            if (pSz.X > 0.0f)
+            {
+                const float pScale = (arenaH * 0.44f) / pSz.Y;
+                context.Render.DrawSprite(SpriteComponent{m_storyPlanetTexId, Color{225, 210, 255, 210}},
+                                          Transform2D{toArena(0.52f, -0.22f), -10.0f, Vector2f{pScale, pScale}}, BlendMode::Alpha);
+            }
+        }
+    }
+
+    // 2. CHOREOGRAPHED CUTSCENE (ONLY PLAYED WHEN CLICKED / ZOOMED!)
+    if (isZoomed && m_storyCutsceneActive)
+    {
+        const float t = m_storyCutsceneTime;
+
+        // 2a. Authentic Zone 1 Brick Wall (Orbital Bricks + Plasma Cells) before enemies smash it
+        const float bW = arenaW * 0.088f;
+        const float bH = arenaH * 0.056f;
+        for (const auto& b : m_campaignBricks)
+        {
+            if (!b.Alive) continue;
+            const Vector2f bp = toArena(b.RelX, b.RelY);
+            const uint32_t texId = b.IsTurret ? m_storyPlasmaCellTexId : m_storyOrbitalBrickTexId;
+            if (texId != 0)
+            {
+                const Vector2f sz = context.Render.GetTextureSize(texId);
+                if (sz.X > 0.0f && sz.Y > 0.0f)
+                {
+                    context.Render.DrawSprite(SpriteComponent{texId, Colors::White},
+                                              Transform2D{bp, 0.0f, Vector2f{bW / sz.X, bH / sz.Y}}, BlendMode::Alpha);
+                }
+            }
+            else
+            {
+                context.Render.DrawRectangle(bW, bH, Transform2D{bp}, b.BaseColor);
+            }
+        }
+
+        // 2b. 3 Patrol Drones chasing each other in a lively undulating pursuit!
+        const uint32_t droneTex = m_storyDroneFrames[static_cast<int>(m_animTime * 8.5f) % 4];
+        if (droneTex != 0)
+        {
+            const Vector2f drSz = context.Render.GetTextureSize(droneTex);
+            if (drSz.X > 0.0f)
+            {
+                const float drW = arenaW * 0.082f;
+                const float drScale = drW / drSz.X;
+                for (int d = 0; d < 3; ++d)
+                {
+                    const float phase = t * 1.45f - static_cast<float>(d) * 0.42f;
+                    const float rx = std::fmod(phase * 0.55f + 2.4f, 2.4f) - 1.2f;
+                    const float ry = -0.54f + std::sin(phase * 2.8f) * 0.14f + static_cast<float>(d) * 0.04f;
+                    if (rx < -1.02f || rx > 1.02f) continue;
+                    const Vector2f dp = toArena(rx, ry);
+                    // Engine chase trail behind each patrolling drone
+                    context.Render.DrawLine(dp - Vector2f{drW * 0.75f, 0.0f}, dp, Color{255, 55, 85, 165}, 3.5f * sc);
+                    context.Render.DrawSprite(SpriteComponent{droneTex, Colors::White},
+                                              Transform2D{dp, std::sin(phase * 2.8f) * 7.0f, Vector2f{drScale, drScale}}, BlendMode::Alpha);
+                    context.Render.DrawPointLight(dp, drW * 0.9f, Color{255, 45, 75, 200}, 0.52f, BlendMode::Add);
+                }
+            }
+        }
+
+        // 2c. Two Plasma Skirmishers swooping in to fire plasma bolts at the wall (0.3s..2.5s)
+        if (m_storySkirmisherTexId != 0 && t < 2.9f)
+        {
+            const Vector2f skSz = context.Render.GetTextureSize(m_storySkirmisherTexId);
+            if (skSz.X > 0.0f)
+            {
+                const float skW = arenaW * 0.095f;
+                const float skScale = skW / skSz.X;
+                const float enter = std::clamp(t / 0.55f, 0.0f, 1.0f);
+                const float exit = (t > 2.2f) ? std::clamp((t - 2.2f) / 0.7f, 0.0f, 1.0f) : 0.0f;
+                const float yOff = -0.56f - (1.0f - enter) * 0.45f - exit * 0.55f;
+                const Vector2f skL = toArena(-0.58f + std::sin(t * 2.4f) * 0.08f, yOff);
+                const Vector2f skR = toArena( 0.58f - std::sin(t * 2.4f) * 0.08f, yOff);
+                context.Render.DrawSprite(SpriteComponent{m_storySkirmisherTexId, Colors::White},
+                                          Transform2D{skL, 0.0f, Vector2f{skScale, skScale}}, BlendMode::Alpha);
+                context.Render.DrawSprite(SpriteComponent{m_storySkirmisherTexId, Colors::White},
+                                          Transform2D{skR, 0.0f, Vector2f{skScale, skScale}}, BlendMode::Alpha);
+            }
+        }
+
+        // 2d. Plasma Dasher streaking diagonally through the brick wall (1.35s..2.35s)!
+        if (m_storyDasherTexId != 0 && t >= 1.25f && t <= 2.45f)
+        {
+            const Vector2f daSz = context.Render.GetTextureSize(m_storyDasherTexId);
+            if (daSz.X > 0.0f)
+            {
+                const float u = std::clamp((t - 1.35f) / 0.85f, 0.0f, 1.0f);
+                const Vector2f dp = toArena(-0.95f + u * 1.90f, -0.25f + u * 0.55f);
+                const float daW = arenaW * 0.088f;
+                const float daScale = daW / daSz.X;
+                context.Render.DrawLine(dp - Vector2f{arenaW * 0.14f, arenaH * 0.04f}, dp, Color{255, 75, 195, 210}, 9.0f * sc);
+                context.Render.DrawSprite(SpriteComponent{m_storyDasherTexId, Colors::White},
+                                          Transform2D{dp, -72.0f, Vector2f{daScale, daScale}}, BlendMode::Alpha);
+                context.Render.DrawPointLight(dp, daW * 1.4f, Color{255, 75, 195, 235}, 0.95f, BlendMode::Add);
+            }
+        }
+
+        // 2e. Glowing enemy plasma bolts
+        for (const auto& shot : m_campaignShots)
+        {
+            const Vector2f sp = toArena(shot.RelPos.X, shot.RelPos.Y);
+            context.Render.DrawCircle(8.5f * sc, Transform2D{sp}, Color{255, 85, 225, 240});
+            context.Render.DrawCircle(4.2f * sc, Transform2D{sp}, Colors::White);
+            context.Render.DrawPointLight(sp, 42.0f * sc, Color{245, 80, 255, 210}, 0.85f, BlendMode::Add);
+        }
+
+        // 2f. Shatter sparks & expanding shockwaves
+        for (const auto& sw : m_storyShockwaves)
+        {
+            const float p = std::clamp(sw.Timer / sw.Duration, 0.0f, 1.0f);
+            const float r = (18.0f + p * 95.0f) * sc;
+            const uint8_t a = static_cast<uint8_t>((1.0f - p) * 235.0f);
+            context.Render.DrawCircleOutline(r, Transform2D{toArena(sw.RelPos.X, sw.RelPos.Y)},
+                                             Color{sw.Tint.r, sw.Tint.g, sw.Tint.b, a}, 3.2f * sc);
+        }
+        for (const auto& sp : m_campaignSparks)
+        {
+            const float ratio = std::clamp(sp.Life / sp.MaxLife, 0.0f, 1.0f);
+            const float sz = 8.5f * sc * ratio;
+            Color c = sp.Col;
+            c.a = static_cast<uint8_t>(255.0f * ratio);
+            context.Render.DrawRectangle(sz, sz, Transform2D{toArena(sp.RelPos.X, sp.RelPos.Y), m_animTime * 10.0f}, c);
+        }
+    }
+
+    // 3. ICONIC "STORY" TITLE (Same bold retro-arcade presence as ENDLESS! Always visible on grid; dramatically revealed & stays on click!)
+    const float es = isZoomed ? (sc * 5.2f) : (sc * 1.25f);
+    float titleAlpha = 1.0f;
+    float titleScale = 1.0f;
+    if (isZoomed && m_storyCutsceneActive)
+    {
+        if (m_storyCutsceneTime < 1.90f)
+        {
+            titleAlpha = 0.0f;
+        }
+        else
+        {
+            const float rev = std::clamp((m_storyCutsceneTime - 1.90f) / 0.42f, 0.0f, 1.0f);
+            const float inv = 1.0f - rev;
+            const float eased = 1.0f - inv * inv * inv;
+            titleAlpha = eased;
+            titleScale = 1.38f - 0.38f * eased;
+        }
+    }
+
+    if (titleAlpha > 0.02f)
+    {
+        const Vector2f titlePos = pos + Vector2f{0.0f, -4.0f * es};
+        const float pulse = 0.5f + 0.5f * std::sin(m_animTime * 4.0f);
+        const uint8_t aMain = static_cast<uint8_t>(255.0f * titleAlpha);
+        const uint8_t aAccent = static_cast<uint8_t>((195.0f + 55.0f * pulse) * titleAlpha);
+        const Color titleCol = (pulse > 0.85f)
+            ? Color{235, 250, 255, aMain}
+            : Color{90, 232, 255, aMain};
+        const Color accentCol{215, 95, 255, aAccent};
+        const float fontSz = 24.0f * es * titleScale;
+        const float barHalfW = 54.0f * es * titleScale;
+        const float barOffY = 14.5f * es * titleScale;
+
+        context.Render.DrawPointLight(titlePos, 78.0f * es, Color{90, 215, 255, aAccent}, 0.55f * titleAlpha, BlendMode::Add);
+        context.Render.DrawTextCentered("STORY", m_fontId, fontSz, Transform2D{titlePos + Vector2f{2.2f * es, 2.6f * es}},
+                                        Color{8, 6, 18, aMain});
+        context.Render.DrawLine(titlePos + Vector2f{-barHalfW, -barOffY}, titlePos + Vector2f{barHalfW, -barOffY}, accentCol, 2.2f * es);
+        context.Render.DrawLine(titlePos + Vector2f{-barHalfW,  barOffY}, titlePos + Vector2f{barHalfW,  barOffY}, accentCol, 2.2f * es);
+        context.Render.DrawTextCentered("STORY", m_fontId, fontSz, Transform2D{titlePos}, titleCol);
     }
 
     // Crisp neon arena border
@@ -2293,7 +2397,7 @@ void MenuScene::LaunchChannel(int channelIndex, GameContext& context)
     switch (ch.Type)
     {
     case ChannelType::Campaign:
-        context.Scenes.LoadSceneWithTransition<StoryScene>(SceneTransitionType::StaticSnow, 0.65f);
+        context.Scenes.LoadSceneWithTransition<StoryMapScene>(SceneTransitionType::StaticSnow, 0.65f);
         break;
     case ChannelType::LevelSelect:
         context.Scenes.LoadSceneWithTransition<LevelSelectScene>(SceneTransitionType::StaticSnow, 0.65f);
@@ -4937,6 +5041,11 @@ void MenuScene::CreateWorkshopModal(const GameContext& /*context*/)
             .Text = "UPGRADE",
             .OnClick = [this, cardIdx, ultType]() {
                 if (m_showDescriptionModal) return;
+                if (!ProfileManager::Get().IsUltimateUnlocked(ultType))
+                {
+                    if (m_bounceSfxId != 0 && mp_context) mp_context->Audio.PlaySfx(m_bounceSfxId, 14.0f, 0.55f);
+                    return;
+                }
                 if (ProfileManager::Get().CanUpgradeUltimate(ultType))
                 {
                     ProfileManager::Get().UpgradeUltimate(ultType);
@@ -4968,6 +5077,11 @@ void MenuScene::CreateWorkshopModal(const GameContext& /*context*/)
             .Text = "EQUIP ULTIMATE",
             .OnClick = [this, ultType]() {
                 if (m_showDescriptionModal) return;
+                if (!ProfileManager::Get().IsUltimateUnlocked(ultType))
+                {
+                    if (m_bounceSfxId != 0 && mp_context) mp_context->Audio.PlaySfx(m_bounceSfxId, 14.0f, 0.55f);
+                    return;
+                }
                 ProfileManager::Get().SetEquippedUltimate(ultType);
                 m_lastInspectedUltimate = ultType;
                 m_lastEquippedUltimate = ultType;
@@ -5456,27 +5570,42 @@ void MenuScene::RefreshWorkshopUI()
             }
         }
 
+        const bool isUltUnlocked = ProfileManager::Get().IsUltimateUnlocked(card.Type);
+
         // CurTierText
         if (m_registry.HasComponent<TextComponent>(card.CurTierText))
         {
-            m_registry.GetComponent<TextComponent>(card.CurTierText).Text =
-                "CURRENT LEVEL (" + std::to_string(curLvl) + "): " + ProfileManager::GetUltimateTierInfo(card.Type, curLvl);
+            auto& curT = m_registry.GetComponent<TextComponent>(card.CurTierText);
+            if (!isUltUnlocked)
+            {
+                curT.Text = "LOCKED: Defeat the Plasma Boss (1-B) in Story Mode to unlock Level 1";
+            }
+            else
+            {
+                curT.Text = "CURRENT LEVEL (" + std::to_string(curLvl) + "): " + ProfileManager::GetUltimateTierInfo(card.Type, curLvl);
+            }
         }
 
         // NextTierText
         if (m_registry.HasComponent<TextComponent>(card.NextTierText))
         {
-            std::string status = (card.InspectedLevel == curLvl) ? " [CURRENT]" : ((card.InspectedLevel < curLvl) ? " [UNLOCKED]" : " [LOCKED]");
+            std::string status = !isUltUnlocked ? " [LOCKED]"
+                : ((card.InspectedLevel == curLvl) ? " [CURRENT]" : ((card.InspectedLevel < curLvl) ? " [UNLOCKED]" : " [LOCKED]"));
             auto& nextT = m_registry.GetComponent<TextComponent>(card.NextTierText);
             nextT.Text = "VIEWING LEVEL (" + std::to_string(card.InspectedLevel) + status + "): " + ProfileManager::GetUltimateTierInfo(card.Type, card.InspectedLevel);
-            nextT.Tint = (card.InspectedLevel <= curLvl) ? Colors::Gold : Color{255, 175, 100, 255};
+            nextT.Tint = (isUltUnlocked && card.InspectedLevel <= curLvl) ? Colors::Gold : Color{255, 175, 100, 255};
         }
 
         // CostText
         if (m_registry.HasComponent<TextComponent>(card.CostText))
         {
             auto& costT = m_registry.GetComponent<TextComponent>(card.CostText);
-            if (curLvl >= maxLvl)
+            if (!isUltUnlocked)
+            {
+                costT.Text = "STORY REWARD: DEFEAT PLASMA BOSS (STAGE 1-B)";
+                costT.Tint = Color{255, 145, 105, 255};
+            }
+            else if (curLvl >= maxLvl)
             {
                 costT.Text = "ALL TIERS UNLOCKED (MAX LEVEL)";
                 costT.Tint = Colors::Gold;
@@ -5495,7 +5624,14 @@ void MenuScene::RefreshWorkshopUI()
             auto& btnText = m_registry.GetComponent<TextComponent>(card.UpgradeBtn);
             auto& btnComp = m_registry.GetComponent<ButtonComponent>(card.UpgradeBtn);
 
-            if (curLvl >= maxLvl)
+            if (!isUltUnlocked)
+            {
+                btnText.Text = "LOCKED (DEFEAT PLASMA BOSS)";
+                btnText.Tint = Color{180, 188, 210, 230};
+                btnComp.DefaultColor = Color{42, 46, 62, 255};
+                btnComp.HoverColor = Color{52, 56, 74, 255};
+            }
+            else if (curLvl >= maxLvl)
             {
                 btnText.Text = "[ MAXIMUM LEVEL REACHED ]";
                 btnText.Tint = Colors::Gold;
@@ -5527,7 +5663,14 @@ void MenuScene::RefreshWorkshopUI()
         {
             auto& textComp = m_registry.GetComponent<TextComponent>(card.EquipBtn);
             auto& btnComp = m_registry.GetComponent<ButtonComponent>(card.EquipBtn);
-            if (card.Type == equipped)
+            if (!isUltUnlocked)
+            {
+                textComp.Text = "LOCKED";
+                textComp.Tint = Color{150, 160, 185, 220};
+                btnComp.DefaultColor = Color{35, 40, 54, 255};
+                btnComp.HoverColor = Color{44, 50, 66, 255};
+            }
+            else if (card.Type == equipped)
             {
                 textComp.Text = "[ EQUIPPED & ACTIVE ]";
                 textComp.Tint = Colors::Gold;

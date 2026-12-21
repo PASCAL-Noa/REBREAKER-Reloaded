@@ -44,7 +44,9 @@ void DynamicEventSystem::OnInit()
     if (mp_context)
     {
         m_klaxonSfxId = mp_context->Resources.LoadResource("Resources/audio/sfx/alarm_klaxon.wav");
-        m_meteorTexId = mp_context->Resources.LoadResource("Resources/sprite/hazards/hazard_meteor.png");
+        m_meteorTexId = mp_context->Resources.LoadResource("Resources/sprite/boss/space_meteor.png");
+        m_meteorTriggerSfxId = mp_context->Resources.LoadResource("Resources/audio/sfx/boss/boss_meteor_trigger.wav");
+        m_meteorShatterSfxId = mp_context->Resources.LoadResource("Resources/audio/sfx/boss/boss_paddle_impact.wav");
         m_deflectSfxId = mp_context->Resources.LoadResource("Resources/audio/sfx/paddle_hit.wav");
         m_meteorExplodeSfxId = mp_context->Resources.LoadResource("Resources/audio/sfx/fireball_explode.wav");
     }
@@ -103,13 +105,114 @@ ArenaEventType DynamicEventSystem::SelectRandomEvent()
     return static_cast<ArenaEventType>(dist(m_rng));
 }
 
+float DynamicEventSystem::GetDurationForEvent(ArenaEventType type) const noexcept
+{
+    if (type == ArenaEventType::TemporalFlux)     return 20.0f;
+    if (type == ArenaEventType::UltimateLockdown) return 45.0f;
+    return m_eventDuration;
+}
+
+bool DynamicEventSystem::IsEventTypeActive(ArenaEventType type) const noexcept
+{
+    if ((m_state == ArenaEventState::Active || m_state == ArenaEventState::Warning) && m_currentEvent == type)
+    {
+        return true;
+    }
+    for (const auto& sec : m_secondaryEvents)
+    {
+        if (sec.Type == type && (sec.State == ArenaEventState::Active || sec.State == ArenaEventState::Warning))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+size_t DynamicEventSystem::GetActiveEventCount() const noexcept
+{
+    size_t count = (m_state == ArenaEventState::Active || m_state == ArenaEventState::Warning) ? 1u : 0u;
+    count += m_secondaryEvents.size();
+    return std::min(count, kMaxSimultaneousEvents);
+}
+
+std::vector<DynamicEventSystem::ActiveEventSlot> DynamicEventSystem::GetActiveEvents() const
+{
+    std::vector<ActiveEventSlot> result;
+    result.reserve(kMaxSimultaneousEvents);
+    if ((m_state == ArenaEventState::Active || m_state == ArenaEventState::Warning) &&
+        m_currentEvent != ArenaEventType::None)
+    {
+        result.push_back(ActiveEventSlot{m_currentEvent, m_state, m_stateTimer, std::max(0.1f, m_stateDuration)});
+    }
+    for (const auto& sec : m_secondaryEvents)
+    {
+        if (result.size() >= kMaxSimultaneousEvents) break;
+        result.push_back(sec);
+    }
+    return result;
+}
+
+bool DynamicEventSystem::TryTriggerConcurrentEvent(ArenaEventType type, bool skipWarning, bool subtleNotification)
+{
+    if (type <= ArenaEventType::None || type >= ArenaEventType::Count) return false;
+    if (IsEventTypeActive(type)) return false;
+
+    if (m_state != ArenaEventState::Active && m_state != ArenaEventState::Warning)
+    {
+        TriggerEvent(type, skipWarning, subtleNotification);
+        return true;
+    }
+
+    // Strict rule: at most kMaxSimultaneousEvents (3) simultaneous active events!
+    if (GetActiveEventCount() >= kMaxSimultaneousEvents)
+    {
+        return false;
+    }
+
+    const float dur = GetDurationForEvent(type);
+    ActiveEventSlot slot;
+    slot.Type = type;
+    slot.State = ArenaEventState::Active;
+    slot.Duration = dur;
+    slot.TimeRemaining = dur;
+    m_secondaryEvents.push_back(slot);
+    ActivateEvent(type);
+
+    if (mp_context)
+    {
+        if (m_klaxonSfxId != 0)
+        {
+            mp_context->Audio.PlaySfx(m_klaxonSfxId, 72.0f, 1.12f);
+        }
+        mp_context->Events.Publish(ArenaEventActivatedEvent{type, dur});
+    }
+    return true;
+}
+
+void DynamicEventSystem::ReapplyAllActiveEventEffects()
+{
+    RestoreStandardPhysics();
+    if (m_state == ArenaEventState::Active && m_currentEvent != ArenaEventType::None)
+    {
+        ActivateEvent(m_currentEvent);
+    }
+    for (const auto& sec : m_secondaryEvents)
+    {
+        if (sec.State == ArenaEventState::Active && sec.Type != ArenaEventType::None)
+        {
+            ActivateEvent(sec.Type);
+        }
+    }
+}
+
 void DynamicEventSystem::TriggerEvent(ArenaEventType type, bool skipWarning, bool subtleNotification)
 {
     if (type <= ArenaEventType::None || type >= ArenaEventType::Count) return;
 
-    // Cleanly reset any active event's physics before activating the new event
+    // Cleanly reset any active event's physics before activating the new primary event
     if (m_state == ArenaEventState::Active || m_state == ArenaEventState::Warning)
     {
+        m_secondaryEvents.clear();
         RestoreStandardPhysics();
     }
 
@@ -135,6 +238,7 @@ ArenaEventType DynamicEventSystem::TriggerRandomEvent(bool skipWarning, bool sub
 void DynamicEventSystem::StopActiveEvent()
 {
     m_subtleNotification = false;
+    m_secondaryEvents.clear();
     RestoreStandardPhysics();
     EnterState(ArenaEventState::Cooldown);
 }
@@ -142,6 +246,7 @@ void DynamicEventSystem::StopActiveEvent()
 void DynamicEventSystem::ResetLifecycle()
 {
     m_subtleNotification = false;
+    m_secondaryEvents.clear();
     RestoreStandardPhysics();
     EnterState(ArenaEventState::Idle);
 }
@@ -329,7 +434,11 @@ void DynamicEventSystem::ActivateEvent(ArenaEventType type)
             break;
 
         case ArenaEventType::MeteorShower:
-            m_meteorSpawnTimer = 0.15f;
+            m_meteorSpawnTimer = 0.12f;
+            if (mp_context && m_meteorTriggerSfxId != 0)
+            {
+                mp_context->Audio.PlaySfx(m_meteorTriggerSfxId, 78.0f, 1.0f);
+            }
             break;
 
         case ArenaEventType::UltimateLockdown:
@@ -374,6 +483,30 @@ void DynamicEventSystem::UpdateLifecycle(float dt)
     if (m_stateTimer > 0.0f)
     {
         m_stateTimer -= dt;
+    }
+
+    // Tick concurrent secondary active events (up to 3 simultaneous total)
+    bool secondaryExpired = false;
+    for (auto it = m_secondaryEvents.begin(); it != m_secondaryEvents.end(); )
+    {
+        it->TimeRemaining -= dt;
+        if (it->TimeRemaining <= 0.0f)
+        {
+            if (mp_context)
+            {
+                mp_context->Events.Publish(ArenaEventEndedEvent{it->Type});
+            }
+            it = m_secondaryEvents.erase(it);
+            secondaryExpired = true;
+        }
+        else
+        {
+            ++it;
+        }
+    }
+    if (secondaryExpired)
+    {
+        ReapplyAllActiveEventEffects();
     }
 
     switch (m_state)
@@ -454,7 +587,25 @@ void DynamicEventSystem::UpdateLifecycle(float dt)
 
             if (m_stateTimer <= 0.0f)
             {
-                StopActiveEvent();
+                if (!m_secondaryEvents.empty())
+                {
+                    // Promote the oldest remaining secondary event into the primary slot cleanly!
+                    const ActiveEventSlot promoted = m_secondaryEvents.front();
+                    m_secondaryEvents.erase(m_secondaryEvents.begin());
+                    if (mp_context)
+                    {
+                        mp_context->Events.Publish(ArenaEventEndedEvent{m_currentEvent});
+                    }
+                    m_currentEvent = promoted.Type;
+                    m_state = ArenaEventState::Active;
+                    m_stateDuration = promoted.Duration;
+                    m_stateTimer = promoted.TimeRemaining;
+                    ReapplyAllActiveEventEffects();
+                }
+                else
+                {
+                    StopActiveEvent();
+                }
             }
             break;
         }
@@ -471,10 +622,14 @@ void DynamicEventSystem::UpdateLifecycle(float dt)
 
 void DynamicEventSystem::OnUpdate(float dt)
 {
+    if (dt > 0.0f)
+    {
+        UpdateMeteorVfx(dt);
+    }
     if (m_state != ArenaEventState::Active || dt <= 0.0f)
     {
         // Meteors can continue to dissipate even during cooldown if any remain
-        if (!m_activeProjectiles.empty())
+        if (!m_activeProjectiles.empty() && dt > 0.0f)
         {
             UpdateMeteors(dt);
         }
@@ -494,7 +649,7 @@ void DynamicEventSystem::OnUpdate(float dt)
     }
 
     // 2. Camera Earthquake Vibration & Ball Agitation
-    if (m_currentEvent == ArenaEventType::CameraEarthquake)
+    if (IsEventTypeActive(ArenaEventType::CameraEarthquake))
     {
         const float t = m_eventDuration - m_stateTimer;
         const float shakeX = (std::sin(t * 54.0f) * 0.65f + std::sin(t * 92.0f) * 0.35f) * 11.0f;
@@ -511,7 +666,7 @@ void DynamicEventSystem::OnUpdate(float dt)
     }
 
     // 3. Solar Flare & Blackout
-    if (m_currentEvent == ArenaEventType::SolarFlareBlackout)
+    if (IsEventTypeActive(ArenaEventType::SolarFlareBlackout))
     {
         m_searchlightTime += dt;
         // Smoothly fade in blackout in the first 0.4s
@@ -519,17 +674,17 @@ void DynamicEventSystem::OnUpdate(float dt)
         m_blackoutIntensity = std::clamp(elapsed / 0.4f, 0.0f, 1.0f);
     }
 
-    // 4. Meteor Shower Projectiles
-    if (m_currentEvent == ArenaEventType::MeteorShower)
+    // 4. Boss-Grade Space Meteor Shower Projectiles (diagonal fiery plasma meteors, non-deflectable)
+    if (IsEventTypeActive(ArenaEventType::MeteorShower))
     {
         m_meteorSpawnTimer -= dt;
         if (m_meteorSpawnTimer <= 0.0f)
         {
-            m_meteorSpawnTimer = 0.48f;
-            std::uniform_real_distribution<float> distX(-660.0f, 660.0f);
-            std::uniform_real_distribution<float> distVelX(-45.0f, 45.0f);
-            std::uniform_real_distribution<float> distVelY(310.0f, 410.0f);
-            SpawnMeteor(Vector2f{distX(m_rng), -420.0f}, Vector2f{distVelX(m_rng), distVelY(m_rng)});
+            m_meteorSpawnTimer = 0.42f;
+            std::uniform_real_distribution<float> distX(-680.0f, 680.0f);
+            std::uniform_real_distribution<float> distVelX(-135.0f, 135.0f);
+            std::uniform_real_distribution<float> distVelY(275.0f, 415.0f);
+            SpawnMeteor(Vector2f{distX(m_rng), -440.0f}, Vector2f{distVelX(m_rng), distVelY(m_rng)});
         }
         UpdateMeteors(dt);
     }
@@ -558,28 +713,29 @@ void DynamicEventSystem::ApplyBallAgitationKicks()
 
 Entity DynamicEventSystem::SpawnMeteor(const Vector2f& position, const Vector2f& velocity)
 {
+    std::uniform_real_distribution<float> radDist(19.0f, 26.0f);
+    const float radius = radDist(m_rng);
+    const float scale = (radius * 2.45f) / 160.0f;
+
     Entity meteor = m_registry.CreateEntity();
-    m_registry.AddComponent<Transform2D>(meteor, Transform2D{position, 0.0f, Vector2f{1.0f, 1.0f}});
-    m_registry.AddComponent<CircleCollider>(meteor, CircleCollider{16.0f, Vector2f{0.0f, 0.0f}, false, true});
+    m_registry.AddComponent<Transform2D>(meteor, Transform2D{position, 0.0f, Vector2f{scale, scale}});
+    m_registry.AddComponent<CircleCollider>(meteor, CircleCollider{radius, Vector2f{0.0f, 0.0f}, false, true});
     m_registry.AddComponent<RigidBody>(meteor, RigidBody{velocity, 1.0f, 1.0f, true});
     m_registry.AddComponent<EnvironmentalProjectileComponent>(meteor, EnvironmentalProjectileComponent{
-        .Radius = 16.0f,
-        .Damage = 1,
+        .Radius = radius,
+        .Damage = 22,
         .IsDeflected = false,
         .Lifetime = 7.0f,
-        .TrailColor = Color{255, 120, 30, 255}
+        .TrailColor = Color{255, 85, 195, 255}
     });
 
-    if (m_meteorTexId != 0)
-    {
-        m_registry.AddComponent<SpriteComponent>(meteor, SpriteComponent{m_meteorTexId, Colors::White, 2});
-    }
+    // Sprite & comet tail are rendered together in RenderProjectiles() so the tail always sits cleanly behind the rock.
 
     LightSourceComponent light{};
     light.Type = LightType::Point;
-    light.LightColor = Color{255, 150, 40, 255};
-    light.Radius = 130.0f;
-    light.Intensity = 1.35f;
+    light.LightColor = Color{255, 95, 195, 255};
+    light.Radius = radius * 4.2f;
+    light.Intensity = 1.15f;
     m_registry.AddComponent<LightSourceComponent>(meteor, light);
 
     m_activeProjectiles.push_back(meteor);
@@ -596,11 +752,54 @@ void DynamicEventSystem::ClearProjectiles()
         }
     }
     m_activeProjectiles.clear();
+    m_meteorShockwaves.clear();
+    m_meteorSparks.clear();
+}
+
+void DynamicEventSystem::UpdateMeteorVfx(float dt)
+{
+    for (auto& sw : m_meteorShockwaves)
+    {
+        sw.Timer += dt;
+    }
+    std::erase_if(m_meteorShockwaves, [](const MeteorShockwave& sw) { return sw.Timer >= sw.Duration; });
+
+    for (auto& p : m_meteorSparks)
+    {
+        p.Position += p.Velocity * dt;
+        p.Life -= dt;
+    }
+    std::erase_if(m_meteorSparks, [](const MeteorSpark& p) { return p.Life <= 0.0f; });
+}
+
+void DynamicEventSystem::EmitMeteorBurst(const Vector2f& pos, const Color& tint, int count, float minSpeed, float maxSpeed)
+{
+    std::uniform_real_distribution<float> angDist(0.0f, 6.283185f);
+    std::uniform_real_distribution<float> spdDist(minSpeed, maxSpeed);
+    std::uniform_real_distribution<float> lifeDist(0.20f, 0.42f);
+    std::uniform_real_distribution<float> sizeDist(2.8f, 6.0f);
+    for (int i = 0; i < count; ++i)
+    {
+        const float a = angDist(m_rng);
+        const float spd = spdDist(m_rng);
+        const float lf = lifeDist(m_rng);
+        m_meteorSparks.push_back(MeteorSpark{
+            pos, Vector2f{std::cos(a) * spd, std::sin(a) * spd}, lf, lf, sizeDist(m_rng), tint
+        });
+    }
+}
+
+void DynamicEventSystem::EmitMeteorShockwave(const Vector2f& pos, float startR, float endR, float duration, const Color& tint, float thickness)
+{
+    m_meteorShockwaves.push_back(MeteorShockwave{pos, startR, endR, 0.0f, duration, tint, thickness});
 }
 
 void DynamicEventSystem::UpdateMeteors(float dt)
 {
     std::erase_if(m_activeProjectiles, [this](Entity e) { return !m_registry.IsAlive(e); });
+    m_meteorTrailAccum -= dt;
+    const bool emitTrail = (m_meteorTrailAccum <= 0.0f);
+    if (emitTrail) m_meteorTrailAccum = 0.055f;
 
     for (Entity proj : m_activeProjectiles)
     {
@@ -611,13 +810,20 @@ void DynamicEventSystem::UpdateMeteors(float dt)
         auto& rb = m_registry.GetComponent<RigidBody>(proj);
         auto& epc = m_registry.GetComponent<EnvironmentalProjectileComponent>(proj);
 
-        // Natural movement & atmospheric tumble
+        // Boss-grade tumble & glowing magenta spark wake
         trans.Position += rb.Velocity * dt;
-        trans.Rotation += rb.Velocity.X * dt * 0.45f;
+        const float spinSign = (rb.Velocity.X >= 0.0f) ? 1.0f : -1.0f;
+        trans.Rotation += spinSign * (110.0f + std::abs(rb.Velocity.X) * 0.45f) * dt;
         epc.Lifetime -= dt;
 
-        // Despawn if fallen off playfield bottom or expired
-        if (trans.Position.Y > 480.0f || epc.Lifetime <= 0.0f)
+        if (emitTrail && rb.Velocity.Length() > 1.0f)
+        {
+            const Vector2f tailPos = trans.Position - rb.Velocity.Normalized() * (epc.Radius * 0.6f);
+            EmitMeteorBurst(tailPos, Color{255, 115, 210, 225}, 2, 20.0f, 65.0f);
+        }
+
+        // Despawn if fallen off playfield bounds or expired
+        if (trans.Position.Y > 490.0f || trans.Position.X < -820.0f || trans.Position.X > 820.0f || epc.Lifetime <= 0.0f)
         {
             m_registry.DestroyEntityDeferred(proj);
         }
@@ -638,41 +844,32 @@ void DynamicEventSystem::CheckMeteorPaddleCollisions()
 
     for (Entity proj : m_activeProjectiles)
     {
-        if (!m_registry.IsAlive(proj)) continue;
+        if (!m_registry.IsAlive(proj) || m_registry.IsPendingDestroy(proj)) continue;
         if (!m_registry.HasComponent<Transform2D>(proj) || !m_registry.HasComponent<CircleCollider>(proj) || !m_registry.HasComponent<RigidBody>(proj))
             continue;
 
-        auto& trans = m_registry.GetComponent<Transform2D>(proj);
-        auto& col = m_registry.GetComponent<CircleCollider>(proj);
-        auto& rb = m_registry.GetComponent<RigidBody>(proj);
-        auto& epc = m_registry.GetComponent<EnvironmentalProjectileComponent>(proj);
+        const auto& trans = m_registry.GetComponent<Transform2D>(proj);
+        const auto& col = m_registry.GetComponent<CircleCollider>(proj);
+        const auto& epc = m_registry.GetComponent<EnvironmentalProjectileComponent>(proj);
 
-        if (!epc.IsDeflected && rb.Velocity.Y > 0.0f)
+        // Non-deflectable Boss Meteor: impacts the paddle directly for hull damage and explodes!
+        if (Physics::IntersectCircleAABB(col, trans, pCol, pTrans).IsColliding)
         {
-            if (Physics::IntersectCircleAABB(col, trans, pCol, pTrans).IsColliding)
+            EmitMeteorBurst(trans.Position, Color{255, 95, 70, 255}, 24, 120.0f, 310.0f);
+            EmitMeteorShockwave(trans.Position, 12.0f, 88.0f, 0.36f, Color{255, 110, 85, 245}, 4.0f);
+
+            if (mp_context)
             {
-                // Player cleanly deflected the falling meteor!
-                epc.IsDeflected = true;
-                rb.Velocity.Y = -std::abs(rb.Velocity.Y) * 1.15f;
-                const float hitOffset = (trans.Position.X - pTrans.Position.X) / 60.0f;
-                rb.Velocity.X += hitOffset * 220.0f;
-                epc.TrailColor = Color{80, 220, 255, 255}; // Change trail to bright cyan on deflection
-
-                if (m_registry.HasComponent<LightSourceComponent>(proj))
-                {
-                    m_registry.GetComponent<LightSourceComponent>(proj).LightColor = Color{100, 230, 255, 255};
-                }
-
-                if (mp_context && m_deflectSfxId != 0)
-                {
-                    mp_context->Audio.PlaySfx(m_deflectSfxId, 85.0f, 1.25f);
-                }
-
-                if (m_onScoreAdded)
-                {
-                    m_onScoreAdded(150, 1);
-                }
+                const uint32_t sfx = (m_meteorShatterSfxId != 0) ? m_meteorShatterSfxId : m_meteorExplodeSfxId;
+                if (sfx != 0) mp_context->Audio.PlaySfx(sfx, 78.0f, 0.95f);
             }
+
+            if (m_onPaddleHit)
+            {
+                m_onPaddleHit(static_cast<float>(epc.Damage), trans.Position);
+            }
+
+            m_registry.DestroyEntityDeferred(proj);
         }
     }
 }
@@ -685,26 +882,29 @@ void DynamicEventSystem::CheckMeteorBrickCollisions()
 
         for (Entity proj : m_activeProjectiles)
         {
-            if (!m_registry.IsAlive(proj)) continue;
+            if (!m_registry.IsAlive(proj) || m_registry.IsPendingDestroy(proj)) continue;
             if (!m_registry.HasComponent<Transform2D>(proj) || !m_registry.HasComponent<CircleCollider>(proj))
                 continue;
 
-            auto& pTrans = m_registry.GetComponent<Transform2D>(proj);
-            auto& pCol = m_registry.GetComponent<CircleCollider>(proj);
+            const auto& pTrans = m_registry.GetComponent<Transform2D>(proj);
+            const auto& pCol = m_registry.GetComponent<CircleCollider>(proj);
 
             if (Physics::IntersectCircleAABB(pCol, pTrans, bCol, bTrans).IsColliding)
             {
+                EmitMeteorBurst(pTrans.Position, Color{255, 135, 95, 255}, 18, 110.0f, 290.0f);
+                EmitMeteorShockwave(pTrans.Position, 10.0f, 68.0f, 0.30f, Color{255, 120, 210, 240}, 3.5f);
+
                 if (m_onBrickHit)
                 {
                     m_onBrickHit(bEntity, proj);
                 }
 
-                if (mp_context && m_meteorExplodeSfxId != 0)
+                if (mp_context)
                 {
-                    mp_context->Audio.PlaySfx(m_meteorExplodeSfxId, 70.0f, 1.30f);
+                    const uint32_t sfx = (m_meteorShatterSfxId != 0) ? m_meteorShatterSfxId : m_meteorExplodeSfxId;
+                    if (sfx != 0) mp_context->Audio.PlaySfx(sfx, 70.0f, 1.15f);
                 }
 
-                // Detonate projectile
                 m_registry.DestroyEntityDeferred(proj);
                 break;
             }
@@ -763,28 +963,50 @@ void DynamicEventSystem::RenderProjectiles(GameContext& context) const
         const auto& epc = m_registry.GetComponent<EnvironmentalProjectileComponent>(proj);
         const auto& rb = m_registry.GetComponent<RigidBody>(proj);
 
-        // Draw dynamic trailing wake particles
-        const Vector2f dir = (rb.Velocity.Length() > 0.1f) ? (rb.Velocity.Normalized() * -1.0f) : Vector2f{0.0f, -1.0f};
-        for (int i = 1; i <= 3; ++i)
-        {
-            const float trailDist = static_cast<float>(i) * 9.0f;
-            const float trailRadius = epc.Radius * (1.0f - static_cast<float>(i) * 0.22f);
-            Transform2D trailTrans{trans.Position + dir * trailDist};
-            Color trailC = epc.TrailColor;
-            trailC.a = static_cast<uint8_t>(200 / (i + 1));
-            context.Render.DrawCircle(trailRadius, trailTrans, trailC);
-        }
+        // Boss-grade dual plasma-fire comet tail
+        const Vector2f dir = (rb.Velocity.Length() > 0.1f) ? rb.Velocity.Normalized() : Vector2f{0.0f, 1.0f};
+        const Vector2f tail = trans.Position - dir * (epc.Radius * 2.2f);
+        context.Render.DrawLine(tail, trans.Position, Color{255, 85, 195, 170}, epc.Radius * 0.72f);
+        context.Render.DrawLine(trans.Position - dir * (epc.Radius * 1.1f), trans.Position, Color{255, 195, 130, 220}, epc.Radius * 0.35f);
 
-        // Procedural circle if sprite is not loaded
-        if (!m_registry.HasComponent<SpriteComponent>(proj))
+        if (m_meteorTexId != 0)
         {
-            context.Render.DrawCircle(epc.Radius, trans, epc.TrailColor);
-            context.Render.DrawCircleOutline(epc.Radius, trans, Colors::White, 2.0f);
+            const float scale = (epc.Radius * 2.45f) / 160.0f;
+            context.Render.DrawSprite(SpriteComponent{m_meteorTexId, Colors::White},
+                                      Transform2D{trans.Position, trans.Rotation, Vector2f{scale, scale}}, BlendMode::Alpha);
         }
+        else
+        {
+            context.Render.DrawCircle(epc.Radius, Transform2D{trans.Position}, Color{70, 42, 85, 255});
+            context.Render.DrawCircleOutline(epc.Radius, Transform2D{trans.Position}, Color{255, 115, 200, 245}, 2.8f);
+        }
+        context.Render.DrawPointLight(trans.Position, epc.Radius * 4.2f, Color{255, 95, 195, 255}, 1.05f, BlendMode::Add);
+    }
+
+    // Expanding shockwaves on impact
+    for (const auto& sw : m_meteorShockwaves)
+    {
+        if (sw.Timer >= sw.Duration) continue;
+        const float t = std::clamp(sw.Timer / sw.Duration, 0.0f, 1.0f);
+        const float ease = 1.0f - (1.0f - t) * (1.0f - t);
+        const float r = sw.StartRadius + (sw.EndRadius - sw.StartRadius) * ease;
+        const uint8_t a = static_cast<uint8_t>((1.0f - t) * static_cast<float>(sw.Tint.a));
+        context.Render.DrawCircleOutline(r, Transform2D{sw.Position}, Color{sw.Tint.r, sw.Tint.g, sw.Tint.b, a},
+                                         std::max(1.0f, sw.Thickness * (1.0f - t * 0.55f)));
+    }
+
+    // Glowing burst & wake sparks
+    for (const auto& p : m_meteorSparks)
+    {
+        if (p.Life <= 0.0f) continue;
+        const float ratio = std::clamp(p.Life / std::max(0.01f, p.MaxLife), 0.0f, 1.0f);
+        const uint8_t a = static_cast<uint8_t>(ratio * 245.0f);
+        context.Render.DrawCircle(p.Size * (0.4f + 0.6f * ratio), Transform2D{p.Position},
+                                  Color{p.Tint.r, p.Tint.g, p.Tint.b, a}, BlendMode::Add);
     }
 }
 
-void DynamicEventSystem::RenderUI(GameContext& context, uint32_t fontId) const
+void DynamicEventSystem::RenderUI(GameContext& context, uint32_t fontId, bool renderTopBanner) const
 {
     if (m_state != ArenaEventState::Warning && m_state != ArenaEventState::Active) return;
 
@@ -867,7 +1089,7 @@ void DynamicEventSystem::RenderUI(GameContext& context, uint32_t fontId) const
 
     // --- 2. TOP HUD COMPACT BANNER ---
     // Keeps player informed during Active gameplay without obscuring arena line-of-sight
-    if (m_state == ArenaEventState::Active)
+    if (renderTopBanner && m_state == ArenaEventState::Active)
     {
         constexpr float bannerW = 640.0f;
         constexpr float bannerH = 44.0f;

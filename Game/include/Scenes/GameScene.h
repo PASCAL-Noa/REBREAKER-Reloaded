@@ -15,6 +15,7 @@
 #include "LevelManager.h"
 #include "LeaderboardManager.h"
 #include "UI/GameUIController.h"
+#include "UI/GameplayHudFrame.h"
 #include "AmbientBackground.h"
 #include "Data/PostProcessParams.h"
 #include "ECS/Components/LightSourceComponent.h"
@@ -74,7 +75,13 @@ public:
     [[nodiscard]] int     GetBrickCount() const { return m_brickCount; }
     [[nodiscard]] bool    CanUnpause() const;
     [[nodiscard]] bool    IsPaused() const;
+    virtual void          RenderSceneWorldOverlay(GameContext& context) { (void)context; }
     virtual void          RenderSceneSpecificHUD(GameContext& context) { (void)context; }
+    virtual bool          RenderCustomArenaBackground(GameContext& context, const Color& bgColor, const Vector2f& camPos, const Vector2f& paddlePos) { (void)context; (void)bgColor; (void)camPos; (void)paddlePos; return false; }
+    virtual void          RenderCustomLights(GameContext& context, const Vector2f& camPos, const Vector2f& paddlePos) const { (void)context; (void)camPos; (void)paddlePos; }
+    virtual void          PopulateHudFrameState(GameplayHudState& out) const;
+    [[nodiscard]] virtual int GetMaxSimultaneousBalls() const { return 0; }
+    [[nodiscard]] virtual bool IsBottomBallLossProtected() const { return false; }
     virtual void          FullReset();
 
     // Level Management & Progression
@@ -88,7 +95,8 @@ public:
     virtual void StartLevelTransition();
     virtual void UpdateLevelTransition();
     virtual void CompleteLevelTransition();
-    [[nodiscard]] bool                IsLevelTransitionComplete() const;
+    [[nodiscard]] virtual bool        IsLevelTransitionComplete() const;
+    [[nodiscard]] virtual bool        UsesLevelTransitionOnFinalStage() const { return false; }
     [[nodiscard]] float               GetTransitionTimer() const { return m_levelTransitionTimer; }
     void    SetTransitionTimer(float timer) { m_levelTransitionTimer = timer; }
 
@@ -226,6 +234,10 @@ protected:
     virtual void OnPaddleShattered(GameContext& context) { (void)context; }
     virtual void OnPaddleRespawned(GameContext& context) { (void)context; }
     virtual void OnLifeLost(GameContext& context) { (void)context; }
+    virtual void OnFireBallExploded(const Vector2f& center, float radius) { (void)center; (void)radius; }
+    virtual void OnStormStrikePath(const std::vector<Vector2f>& nodes, float strikeRadius, int damage) { (void)nodes; (void)strikeRadius; (void)damage; }
+    virtual void OnAreaDamagePulse(const Vector2f& center, float radius, int damage, bool continuous = false) { (void)center; (void)radius; (void)damage; (void)continuous; }
+    virtual void OnPowerUpCollected(PowerUpType type) { (void)type; }
     [[nodiscard]] bool IsBallDying() const noexcept { return m_ballState == BallState::Dying; }
     [[nodiscard]] bool IsBallAttached() const noexcept { return m_ballState == BallState::Attached; }
 
@@ -350,8 +362,11 @@ protected:
     ParticleSystem* m_particleSystem = nullptr;
     GameFeelSystem* mp_gameFeelSystem = nullptr;
 
-    // Dedicated UI Controller
+    // Dedicated UI Controller & Retro-CRT Bezel HUD Frame
     std::unique_ptr<GameUIController> m_uiController;
+    GameplayHudFrame    m_hudFrame;
+    uint32_t            m_hudBodyFontId = 0;
+    int                 m_initialBrickCount = 0;
     bool                m_musicEnabled = true;
     bool                m_audioEnabled = true;
     bool                m_renderGameUI = true;

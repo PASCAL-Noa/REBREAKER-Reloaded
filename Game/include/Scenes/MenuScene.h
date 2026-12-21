@@ -336,6 +336,38 @@ private:
     uint32_t            m_paddleTexId = 0;
     uint32_t            m_ballTexId = 0;
     uint32_t            m_brickTexId = 0;
+    uint32_t            m_storyCityFarTexId = 0;
+    uint32_t            m_storyCityMidTexId = 0;
+    uint32_t            m_storyCityNearTexId = 0;
+    uint32_t            m_storyStratoCloudTexId = 0;
+    uint32_t            m_storyAuroraTexId = 0;
+    uint32_t            m_storyOrbitalRingTexId = 0;
+    uint32_t            m_storyOrbitalStationTexId = 0;
+    uint32_t            m_storyNebulaTexId = 0;
+    uint32_t            m_storyGalaxyTexId = 0;
+    uint32_t            m_storyPlanetTexId = 0;
+    uint32_t            m_storyBumperTexId = 0;
+    uint32_t            m_storyDroneFrames[4] = {0, 0, 0, 0};
+    uint32_t            m_storySkirmisherTexId = 0;
+    uint32_t            m_storyDasherTexId = 0;
+    uint32_t            m_storyOrbitalBrickTexId = 0;
+    uint32_t            m_storyPlasmaCellTexId = 0;
+    uint32_t            m_storyBossHullTexId = 0;
+    uint32_t            m_storyBossCoreTexId = 0;
+
+    // Choreographed Story Mode channel preview state (last-played level parallax + click-triggered cutscene)
+    struct StoryPreviewShockwave
+    {
+        Vector2f RelPos{0.0f, 0.0f};
+        float    Timer = 0.0f;
+        float    Duration = 0.35f;
+        Color    Tint{225, 95, 255, 255};
+    };
+    bool                               m_storyCutsceneActive = false;
+    float                              m_storyCutsceneTime = 0.0f;
+    int                                m_storyLastSubBiome = 0; // 0: Neon City, 1: Orbital Ascent, 2: Deep Space
+    float                              m_storyParallaxScroll = 0.0f;
+    std::vector<StoryPreviewShockwave> m_storyShockwaves;
     uint32_t            m_brickCrackTexId = 0;
     uint32_t            m_fireTexId = 0;
     uint32_t            m_heartTexId = 0;

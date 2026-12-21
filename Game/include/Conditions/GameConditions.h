@@ -34,6 +34,14 @@ public:
             cleared = pOwner->GetBrickCount() <= 0;
         }
 
+        if constexpr (requires { pOwner->UsesLevelTransitionOnFinalStage(); })
+        {
+            if (pOwner->UsesLevelTransitionOnFinalStage())
+            {
+                return false;
+            }
+        }
+
         if constexpr (requires { pOwner->HasNextLevel(); })
         {
             return cleared && !pOwner->HasNextLevel();
@@ -59,6 +67,14 @@ public:
         else
         {
             cleared = pOwner->GetBrickCount() <= 0;
+        }
+
+        if constexpr (requires { pOwner->UsesLevelTransitionOnFinalStage(); })
+        {
+            if (pOwner->UsesLevelTransitionOnFinalStage())
+            {
+                return cleared;
+            }
         }
 
         if constexpr (requires { pOwner->HasNextLevel(); })
