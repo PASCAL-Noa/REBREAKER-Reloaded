@@ -12,6 +12,8 @@
 #include "Core/ProfileManager.h"
 #include "Core/AchievementManager.h"
 #include "Story/StoryCampaignManager.h"
+#include "Scenes/SurvivorBricksScene.h"
+#include "Core/SceneManager.h"
 #include <optional>
 
 CheatManager::CheatManager(GameContext& context)
@@ -273,6 +275,14 @@ bool CheatManager::TryCheat(const std::string& code, const GameContext& context)
         m_activeCheatName = "CAMPAIGN 100% COMPLETE";
         m_cheatWasActivated = true;
         success = true;
+    }
+    else if (upperCode == "NOEL26-ETHAN" || upperCode == "NOEL26ETHAN")
+    {
+        // Secret Easter Egg: launch SURVIVOR BRICKS.io directly with fake glitch sequence!
+        m_cheatTimer = 0.0f;
+        context.Audio.StopMusic();
+        context.Scenes.LoadScene<SurvivorBricksScene>();
+        return true;
     }
 
     if (success)
