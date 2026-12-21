@@ -13,6 +13,7 @@
 #include "Core/AchievementManager.h"
 #include "Story/StoryCampaignManager.h"
 #include "Scenes/SurvivorBricksScene.h"
+#include "Scenes/CrashBallScene.h"
 #include "Core/SceneManager.h"
 #include <optional>
 
@@ -282,6 +283,14 @@ bool CheatManager::TryCheat(const std::string& code, const GameContext& context)
         m_cheatTimer = 0.0f;
         context.Audio.StopMusic();
         context.Scenes.LoadScene<SurvivorBricksScene>();
+        return true;
+    }
+    else if (upperCode == "NOEL26-TRISTAN" || upperCode == "NOEL26TRISTAN")
+    {
+        // Secret Easter Egg #2: launch MULTI PLAYER ? (4-player Crash Bash style arena)!
+        m_cheatTimer = 0.0f;
+        context.Audio.StopMusic();
+        context.Scenes.LoadScene<CrashBallScene>();
         return true;
     }
 
