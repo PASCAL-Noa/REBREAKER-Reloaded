@@ -73,6 +73,10 @@ public:
     void    ResetPaddleDurability(float spawnInvuln = 0.0f);
     [[nodiscard]] virtual bool IsLevelCleared() const { return m_brickCount <= 0; }
     [[nodiscard]] int     GetBrickCount() const { return m_brickCount; }
+    [[nodiscard]] uint32_t GetRunBricksDestroyed() const noexcept { return m_runBricksDestroyed; }
+    [[nodiscard]] uint32_t GetStageBricksDestroyed() const noexcept { return m_stageBricksDestroyed; }
+    [[nodiscard]] float   GetRunElapsedTime() const noexcept { return m_runElapsedTime; }
+    [[nodiscard]] float   GetStageElapsedTime() const noexcept { return m_stageElapsedTime; }
     [[nodiscard]] bool    CanUnpause() const;
     [[nodiscard]] bool    IsPaused() const;
     virtual void          RenderSceneWorldOverlay(GameContext& context) { (void)context; }
@@ -658,4 +662,10 @@ protected:
 
     // Equipped Death / Impact Explosion Cosmetic Pool
     CosmeticExplosionPool m_cosmeticExplosions;
+
+    // Post-Match Summary Performance Tracking (#111)
+    uint32_t    m_runBricksDestroyed = 0;
+    uint32_t    m_stageBricksDestroyed = 0;
+    float       m_runElapsedTime = 0.0f;
+    float       m_stageElapsedTime = 0.0f;
 };

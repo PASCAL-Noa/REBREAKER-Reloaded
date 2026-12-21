@@ -516,7 +516,14 @@ void StoryScene::OnGameOverEnter()
 
     if (m_uiController)
     {
-        m_uiController->SetupGameOver(finalScore, m_currentNodeIndex + 1);
+        const uint32_t previousBest = StoryCampaignManager::Get().GetNodeBestScore(m_currentNodeIndex);
+        m_uiController->SetupGameOver(
+            finalScore,
+            m_currentNodeIndex + 1,
+            previousBest,
+            m_runBricksDestroyed,
+            static_cast<int>(m_scoreManager.GetMaxCombo()),
+            m_runElapsedTime);
     }
 }
 

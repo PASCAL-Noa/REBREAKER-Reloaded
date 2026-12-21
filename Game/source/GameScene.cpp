@@ -732,7 +732,11 @@ void GameScene::OnUpdate(const float dt, GameContext& context)
 
     if (currentState == static_cast<int>(SceneState::LevelTransition))
     {
-        if (m_levelTransitionTimer > 0.0f)
+        if (m_uiController && m_uiController->IsSummaryAnimationActive())
+        {
+            // Keep transition open while the kinetic summary counts up
+        }
+        else if (m_levelTransitionTimer > 0.0f && m_levelTransitionTimer < 900.0f)
         {
             m_levelTransitionTimer -= dt;
         }
@@ -777,6 +781,8 @@ void GameScene::OnUpdate(const float dt, GameContext& context)
     if (currentState == static_cast<int>(SceneState::Playing))
     {
         m_gameplayTime += dt;
+        m_runElapsedTime += dt;
+        m_stageElapsedTime += dt;
         HandleInput(dt, context);
         UpdatePowerUpTimers(dt);
         UpdateRegeneratingItemBricks(dt);
@@ -2286,12 +2292,16 @@ void GameScene::LoadLevel(int levelIndex, bool preserveStats)
         m_scoreManager.Reset();
         m_lives = PlayerPrefs::GetInt("Lives", 3);
         m_levelStartScore = 0;
+        m_runBricksDestroyed = 0;
+        m_runElapsedTime = 0.0f;
         SetUltimateCharge(0.0f);
     }
     else
     {
         m_levelStartScore = m_scoreManager.GetScore();
     }
+    m_stageBricksDestroyed = 0;
+    m_stageElapsedTime = 0.0f;
 
     if (mp_context)
     {
@@ -2351,7 +2361,9 @@ void GameScene::StartLevelTransition()
     m_scoreManager.BreakCombo();
 
     const int curLevel = m_levelManager.GetCurrentLevelNumber();
-    m_levelManager.SetHighScoreForLevel(curLevel, m_scoreManager.GetScore());
+    const uint32_t previousBest = m_levelManager.GetHighScoreForLevel(curLevel);
+    const uint32_t currentScore = m_scoreManager.GetScore();
+    m_levelManager.SetHighScoreForLevel(curLevel, currentScore);
     m_levelManager.SetHighestClearedLevel(curLevel);
     m_levelManager.UnlockLevel(curLevel + 1);
 
@@ -2370,7 +2382,20 @@ void GameScene::StartLevelTransition()
         }
     }
 
-    m_levelTransitionTimer = 10.0f;
+    if (m_uiController)
+    {
+        m_uiController->SetupStageClear(
+            currentScore,
+            previousBest,
+            m_stageBricksDestroyed,
+            static_cast<int>(m_scoreManager.GetMaxCombo()),
+            m_stageElapsedTime,
+            curLevel,
+            m_lives);
+    }
+
+    // Hold on the Post-Match Summary until the player chooses NEXT LEVEL (or presses Space after reveal)
+    m_levelTransitionTimer = 999.0f;
 }
 
 void GameScene::UpdateLevelTransition()
@@ -2446,7 +2471,9 @@ void GameScene::StartCountdown()
 
 bool GameScene::IsLevelTransitionComplete() const
 {
-    return m_levelTransitionTimer <= 0.0f || (mp_context && mp_context->Input.IsKeyPress(KeyCode::Space));
+    if (m_levelTransitionTimer <= 0.0f) return true;
+    if (m_uiController && m_uiController->IsSummaryAnimationActive()) return false;
+    return mp_context && mp_context->Input.IsKeyPress(KeyCode::Space);
 }
 
 void GameScene::OnGameOverEnter()
@@ -2469,13 +2496,21 @@ void GameScene::OnGameOverEnter()
     if (m_uiController)
     {
         uint32_t finalScore = m_scoreManager.GetScore();
+        const int curLevel = m_levelManager.GetCurrentLevelNumber();
+        const uint32_t previousBest = m_levelManager.GetHighScoreForLevel(curLevel);
         uint32_t earnedCredits = ProfileManager::ConvertScoreToCredits(finalScore);
         PowerUpManager::Get().AddCoins(static_cast<int>(earnedCredits));
         ProfileManager::Get().AddLifetimeScore(finalScore);
         ProfileManager::Get().AddLifetimeCredits(earnedCredits);
 
-        m_levelManager.SetHighScoreForLevel(m_levelManager.GetCurrentLevelNumber(), finalScore);
-        m_uiController->SetupGameOver(finalScore, m_levelManager.GetCurrentLevelNumber());
+        m_levelManager.SetHighScoreForLevel(curLevel, finalScore);
+        m_uiController->SetupGameOver(
+            finalScore,
+            curLevel,
+            previousBest,
+            m_runBricksDestroyed,
+            static_cast<int>(m_scoreManager.GetMaxCombo()),
+            m_runElapsedTime);
     }
 }
 
@@ -2505,6 +2540,7 @@ void GameScene::OnVictoryEnter()
 
     int curLevel = m_levelManager.GetCurrentLevelNumber();
     uint32_t finalScore = m_scoreManager.GetScore();
+    const uint32_t previousBest = m_levelManager.GetHighScoreForLevel(curLevel);
     uint32_t earnedCredits = ProfileManager::ConvertScoreToCredits(finalScore);
     PowerUpManager::Get().AddCoins(static_cast<int>(earnedCredits));
     ProfileManager::Get().AddLifetimeScore(finalScore);
@@ -2522,7 +2558,13 @@ void GameScene::OnVictoryEnter()
 
     if (m_uiController)
     {
-        m_uiController->SetupVictory(finalScore);
+        m_uiController->SetupVictory(
+            finalScore,
+            previousBest,
+            m_runBricksDestroyed,
+            static_cast<int>(m_scoreManager.GetMaxCombo()),
+            m_runElapsedTime,
+            m_lives);
     }
 }
 
@@ -3075,6 +3117,8 @@ void GameScene::DetonateBombBrick(Entity initialBomb)
             blastTier = std::clamp(bombComp.BombBlastTier, 0, 2);
             m_scoreManager.AddScore(bombComp.ScoreValue);
             m_brickCount--;
+            m_runBricksDestroyed++;
+            m_stageBricksDestroyed++;
             mp_context->Events.Publish(BrickHitEvent(currentBomb, true, bombComp.IsSpecial, m_scoreManager.GetComboMultiplier(), bombPos));
         }
 
@@ -3195,6 +3239,8 @@ void GameScene::DetonateBombBrick(Entity initialBomb)
 
             m_scoreManager.AddScore(nBrick.ScoreValue);
             m_brickCount--;
+            m_runBricksDestroyed++;
+            m_stageBricksDestroyed++;
 
             uint32_t bCombo = m_scoreManager.GetComboMultiplier();
             float bComboBonus = 1.0f + (bCombo > 1 ? static_cast<float>(std::min(bCombo, 10u) - 1) * 0.25f : 0.0f);
@@ -3463,6 +3509,8 @@ void GameScene::HandleBrickCollision(Entity entity, Entity ballEntity, bool isLa
 
         m_scoreManager.AddScore(brick.ScoreValue);
         m_brickCount--;
+        m_runBricksDestroyed++;
+        m_stageBricksDestroyed++;
     }
     else
     {
