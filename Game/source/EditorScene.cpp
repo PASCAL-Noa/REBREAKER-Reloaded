@@ -5468,10 +5468,10 @@ void EditorScene::RenderEventQueueTab(GameContext& context, const Vector2f& pane
         const float toggleW = cardW * 0.44f;
         const float intW = cardW * 0.27f;
         const float cntW = cardW * 0.25f;
-        const float leftX = panelCenter.X - cardW * 0.5f;
-        const Vector2f tPos{leftX + toggleW * 0.5f, owY};
-        const Vector2f iPos{leftX + toggleW + 6.0f + intW * 0.5f, owY};
-        const Vector2f cPos{leftX + toggleW + 6.0f + intW + 6.0f + cntW * 0.5f, owY};
+        const float orbitalLeftX = panelCenter.X - cardW * 0.5f;
+        const Vector2f tPos{orbitalLeftX + toggleW * 0.5f, owY};
+        const Vector2f iPos{orbitalLeftX + toggleW + 6.0f + intW * 0.5f, owY};
+        const Vector2f cPos{orbitalLeftX + toggleW + 6.0f + intW + 6.0f + cntW * 0.5f, owY};
 
         context.Render.DrawRectangle(toggleW, 38.0f, Transform2D{tPos}, gr.OrbitalBrickWaves ? Color{56, 26, 78, 255} : Color{26, 30, 42, 255});
         context.Render.DrawRectangleOutline(toggleW, 38.0f, Transform2D{tPos}, gr.OrbitalBrickWaves ? Color{225, 105, 255, 240} : Color{65, 75, 95, 200}, 1.5f);
