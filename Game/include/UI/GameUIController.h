@@ -5,6 +5,7 @@
 #include "Events/ScopedSubscription.h"
 #include "Events/GameplayEvents.h"
 #include "UI/TextFeedback.h"
+#include "UI/PostMatchSummaryState.h"
 #include "LeaderboardManager.h"
 #include "LevelThumbnail.h"
 #include "Core/InputActions.h"
@@ -33,11 +34,13 @@ public:
     void ShowState(GameUIState state);
 
     // Callbacks from StateMachine actions
-    void SetupGameOver(uint32_t finalScore, int finalLevel);
-    void SetupEndlessGameOver(uint32_t finalScore, int highestWave, float survivalTime, int maxCombo);
-    void SetupVictory(uint32_t finalScore);
+    void SetupStageClear(uint32_t currentScore, uint32_t previousBest, uint32_t bricksDestroyed, int maxCombo, float stageTime, int stageNumber, int livesRemaining);
+    void SetupGameOver(uint32_t finalScore, int finalLevel, uint32_t previousBest = 0, uint32_t bricksDestroyed = 0, int maxCombo = 0, float runTime = 0.0f);
+    void SetupEndlessGameOver(uint32_t finalScore, int highestWave, float survivalTime, int maxCombo, uint32_t previousBest = 0, uint32_t bricksDestroyed = 0);
+    void SetupVictory(uint32_t finalScore, uint32_t previousBest = 0, uint32_t bricksDestroyed = 0, int maxCombo = 0, float runTime = 0.0f, int livesRemaining = 0);
     void ResetGameOverStaging();
     [[nodiscard]] bool IsGameOverIntroActive() const noexcept;
+    [[nodiscard]] bool IsSummaryAnimationActive() const noexcept;
     void ApplyGameOverPostProcess(PostProcessParams& params) const;
 
     // Multi-tier heart HUD (Green, Yellow, Red)
@@ -114,8 +117,14 @@ private:
     static constexpr float kGameOverCardRevealTime = 1.48f;
 
     void SetupSubscriptions();
-    void ConfigureGameOverStatTiles(uint32_t finalScore, uint32_t earnedCredits, int stageOrWave, bool isEndless, bool isVictory, float survivalTime, int maxCombo);
+    void ConfigureGameOverStatTiles(uint32_t finalScore, uint32_t earnedCredits, int stageOrWave, bool isEndless, bool isVictory, float survivalTime, int maxCombo, uint32_t bricksDestroyed = 0);
+    void UpdatePostMatchSummary(float dt);
+    void SyncSummaryWidgetsToState();
     void RenderGameOverStaging(GameContext& context);
+    void RenderPostMatchOverlay(GameContext& context);
+    void RenderStageClearSummary(GameContext& context);
+    void RenderRankAndHighScoreBadges(GameContext& context, const Vector2f& cardCenter, float cardHalfW, float cardHalfH);
+    void RenderSummaryParticles(GameContext& context);
 
     // UI Builders
     void CreateHUD();
@@ -144,6 +153,11 @@ private:
     uint32_t        m_gameOverVoiceSfxId = 0;
     uint32_t        m_tvStaticSfxId = 0;
     uint32_t        m_tvSwitchSfxId = 0;
+    uint32_t        m_summaryTickSfxId = 0;
+    uint32_t        m_summaryRowSfxId = 0;
+    uint32_t        m_summaryRankSfxId = 0;
+    uint32_t        m_summaryHighScoreSfxId = 0;
+    uint32_t        m_summaryFinalizeSfxId = 0;
 
     // Canvases
     Entity          m_uiCanvas = NULL_ENTITY;
@@ -173,6 +187,7 @@ private:
     Entity          m_nameInputEntity = NULL_ENTITY;
     Entity          m_submitNameBtn = NULL_ENTITY;
     Entity          m_replayBtn = NULL_ENTITY;
+    Entity          m_gameOverStageSelectBtn = NULL_ENTITY;
     Entity          m_gameOverMainMenuBtn = NULL_ENTITY;
     std::array<GameOverStatTile, 5> m_gameOverStatTiles{};
     std::array<Entity, 5> m_leaderboardColHeaders{};
@@ -190,10 +205,19 @@ private:
     bool            m_gameOverVoicePlayed = false;
     float           m_gameOverAnimTime = 0.0f;
 
+    // Kinetic Post-Match Summary (#111)
+    PostMatchSummaryState m_summaryState;
+    PostMatchSummaryData  m_pendingSummaryData{};
+    bool                  m_summaryPendingForGameOver = false;
+    bool                  m_summaryJustSkippedThisFrame = false;
+
     // Level Clear widgets
     Entity          m_levelClearTitleText = NULL_ENTITY;
     Entity          m_levelClearStatsText = NULL_ENTITY;
     Entity          m_levelClearTimerText = NULL_ENTITY;
+    Entity          m_levelClearNextBtn = NULL_ENTITY;
+    Entity          m_levelClearStageSelectBtn = NULL_ENTITY;
+    Entity          m_levelClearMainMenuBtn = NULL_ENTITY;
     Entity          m_victoryStatsText = NULL_ENTITY;
 
     // Level Select Modal widgets

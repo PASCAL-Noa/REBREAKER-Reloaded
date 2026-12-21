@@ -783,7 +783,15 @@ void EndlessScene::OnGameOverEnter()
 
     if (m_uiController)
     {
-        m_uiController->SetupEndlessGameOver(finalScore, highestWave, survivalTime, maxCombo);
+        uint32_t previousEndlessBest = 0;
+        const auto& endlessEntries = m_leaderboard.GetEndlessEntries();
+        if (!endlessEntries.empty())
+        {
+            previousEndlessBest = endlessEntries.front().Score;
+        }
+        m_uiController->SetupEndlessGameOver(
+            finalScore, highestWave, survivalTime, maxCombo,
+            previousEndlessBest, m_runBricksDestroyed);
     }
     else
     {
@@ -802,6 +810,10 @@ void EndlessScene::OnGameOverExit()
     // Full reset specifically for Endless Mode: restart with a fresh seed, 3 red hearts, wave 1
     m_survivalTime = 0.0f;
     m_wavesCleared = 0;
+    m_runBricksDestroyed = 0;
+    m_stageBricksDestroyed = 0;
+    m_runElapsedTime = 0.0f;
+    m_stageElapsedTime = 0.0f;
     m_scoreManager.Reset();
     m_lives = 3; // Restart with 3 red hearts!
     m_endlessScoreMultiplier = 1.0f + static_cast<float>(ProfileManager::Get().GetEndlessPerkLevel(EndlessPerkType::ScoreMultiplier)) * 0.10f;

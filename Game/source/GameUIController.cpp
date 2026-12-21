@@ -57,6 +57,11 @@ void GameUIController::OnInit(uint32_t fontId, uint32_t heartTexId, uint32_t fir
     m_gameOverVoiceSfxId = m_context.Resources.LoadResource("Resources/audio/sfx/game_over_voice.wav");
     m_tvStaticSfxId = m_context.Resources.LoadResource("Resources/audio/sfx/tv_static.wav");
     m_tvSwitchSfxId = m_context.Resources.LoadResource("Resources/audio/sfx/tv_switch.wav");
+    m_summaryTickSfxId = m_context.Resources.LoadResource("Resources/audio/sfx/ui_click.wav");
+    m_summaryRowSfxId = m_context.Resources.LoadResource("Resources/audio/sfx/ui_hover.wav");
+    m_summaryRankSfxId = m_context.Resources.LoadResource("Resources/audio/sfx/powerup_buff.wav");
+    m_summaryHighScoreSfxId = m_context.Resources.LoadResource("Resources/audio/sfx/achievement_unlock.wav");
+    m_summaryFinalizeSfxId = m_context.Resources.LoadResource("Resources/audio/sfx/combo.wav");
 
     CreateHUD();
     m_textFeedback = std::make_unique<TextFeedback>(m_registry, m_context, m_fontId, m_fireTexId);
@@ -106,6 +111,11 @@ void GameUIController::ShowState(GameUIState state)
     if (state != GameUIState::GameOver && state != GameUIState::Victory && m_gameOverStagingActive)
     {
         ResetGameOverStaging();
+    }
+    if (state != GameUIState::GameOver && state != GameUIState::Victory && state != GameUIState::LevelTransition)
+    {
+        m_summaryState.Reset();
+        m_summaryPendingForGameOver = false;
     }
 
     m_currentState = state;
@@ -162,17 +172,7 @@ void GameUIController::ShowState(GameUIState state)
         m_registry.GetComponent<CanvasComponent>(m_levelClearCanvas).IsEnabled = isLevelClear;
         if (isLevelClear)
         {
-            if (m_levelClearTitleText != NULL_ENTITY && m_registry.HasComponent<TextComponent>(m_levelClearTitleText))
-            {
-                m_registry.GetComponent<TextComponent>(m_levelClearTitleText).Text =
-                    "STAGE " + std::to_string(m_scene.GetCurrentLevel()) + " CLEARED!";
-            }
-            if (m_levelClearStatsText != NULL_ENTITY && m_registry.HasComponent<TextComponent>(m_levelClearStatsText))
-            {
-                m_registry.GetComponent<TextComponent>(m_levelClearStatsText).Text =
-                    "SCORE: " + std::to_string(m_scene.GetScoreManager().GetScore()) +
-                    "   |   LIVES: " + std::to_string(m_scene.GetLives());
-            }
+            SyncSummaryWidgetsToState();
         }
     }
 
@@ -184,6 +184,8 @@ void GameUIController::ShowState(GameUIState state)
 
 void GameUIController::OnUpdate(float dt)
 {
+    m_summaryJustSkippedThisFrame = false;
+
     // 0. Settings / Rebinding update
     m_settingsController.Update(dt);
     if (m_settingsController.IsRebinding())
@@ -378,17 +380,20 @@ void GameUIController::OnUpdate(float dt)
             m_registry.HasComponent<CanvasComponent>(m_gameOverCanvas))
         {
             m_registry.GetComponent<CanvasComponent>(m_gameOverCanvas).IsEnabled = true;
+            if (m_summaryPendingForGameOver)
+            {
+                m_summaryPendingForGameOver = false;
+                m_summaryState.Begin(m_pendingSummaryData);
+                SyncSummaryWidgetsToState();
+            }
         }
     }
 
-    if (m_currentState == GameUIState::LevelTransition && !m_disableLevelClearUI)
+    if ((m_currentState == GameUIState::GameOver && !m_disableGameOverUI && !IsGameOverIntroActive()) ||
+        (m_currentState == GameUIState::Victory && !m_disableGameOverUI) ||
+        (m_currentState == GameUIState::LevelTransition && !m_disableLevelClearUI))
     {
-        if (m_levelClearTimerText != NULL_ENTITY && m_registry.HasComponent<TextComponent>(m_levelClearTimerText))
-        {
-            int remainingSecs = static_cast<int>(std::ceil(std::max(0.0f, m_scene.GetTransitionTimer())));
-            m_registry.GetComponent<TextComponent>(m_levelClearTimerText).Text =
-                "NEXT STAGE IN " + std::to_string(remainingSecs) + "s";
-        }
+        UpdatePostMatchSummary(dt);
     }
 
     if (m_currentState == GameUIState::Playing && m_textFeedback)
@@ -593,11 +598,18 @@ void GameUIController::ResetGameOverStaging()
     m_gameOverStagingActive = false;
     m_gameOverVoicePlayed = false;
     m_gameOverAnimTime = 0.0f;
+    m_summaryPendingForGameOver = false;
+    m_summaryState.Reset();
 }
 
 bool GameUIController::IsGameOverIntroActive() const noexcept
 {
     return m_gameOverStagingActive && !m_isVictoryScreen && (m_gameOverAnimTime < kGameOverCardRevealTime);
+}
+
+bool GameUIController::IsSummaryAnimationActive() const noexcept
+{
+    return m_summaryJustSkippedThisFrame || (m_summaryState.IsActive() && !m_summaryState.IsFinished());
 }
 
 void GameUIController::ApplyGameOverPostProcess(PostProcessParams& params) const
@@ -666,7 +678,8 @@ void GameUIController::ConfigureGameOverStatTiles(
     bool isEndless,
     bool isVictory,
     float survivalTime,
-    int maxCombo)
+    int maxCombo,
+    uint32_t bricksDestroyed)
 {
     struct TileSpec
     {
@@ -681,7 +694,7 @@ void GameUIController::ConfigureGameOverStatTiles(
         specs.push_back({"SCORE", std::to_string(finalScore), Colors::White});
         specs.push_back({"WAVE", std::to_string(std::max(1, stageOrWave)), Color{255, 215, 95, 255}});
         specs.push_back({"TIME", LeaderboardManager::FormatSurvivalTime(survivalTime), Color{110, 235, 255, 255}});
-        specs.push_back({"MAX COMBO", "x" + std::to_string(std::max(0, maxCombo)), Color{255, 130, 195, 255}});
+        specs.push_back({"MAX COMBO", "x" + std::to_string(std::max(1, maxCombo)), Color{255, 130, 195, 255}});
         specs.push_back({"CREDITS", "+" + std::to_string(earnedCredits) + " CR", Color{110, 255, 175, 255}});
     }
     else
@@ -692,6 +705,8 @@ void GameUIController::ConfigureGameOverStatTiles(
             isVictory ? ("ALL " + std::to_string(std::max(1, stageOrWave))) : std::to_string(std::max(1, stageOrWave)),
             isVictory ? Colors::Gold : Color{110, 235, 255, 255}
         });
+        specs.push_back({"BRICKS", std::to_string(bricksDestroyed), Color{130, 225, 255, 255}});
+        specs.push_back({"MAX COMBO", "x" + std::to_string(std::max(1, maxCombo)), Color{255, 130, 195, 255}});
         specs.push_back({"CREDITS", "+" + std::to_string(earnedCredits) + " CR", Color{255, 215, 95, 255}});
     }
 
@@ -770,7 +785,51 @@ void GameUIController::ConfigureGameOverStatTiles(
     }
 }
 
-void GameUIController::SetupGameOver(uint32_t finalScore, int finalLevel)
+void GameUIController::SetupStageClear(
+    uint32_t currentScore,
+    uint32_t previousBest,
+    uint32_t bricksDestroyed,
+    int maxCombo,
+    float stageTime,
+    int stageNumber,
+    int livesRemaining)
+{
+    if (m_disableLevelClearUI) return;
+
+    const uint32_t timeBonus = (stageTime > 0.0f && stageTime < 120.0f)
+        ? static_cast<uint32_t>((120.0f - stageTime) * 10.0f)
+        : 0u;
+    const uint32_t livesBonus = static_cast<uint32_t>(std::max(0, livesRemaining)) * 500u;
+    const uint32_t earnedCredits = ProfileManager::ConvertScoreToCredits(currentScore);
+
+    PostMatchSummaryData data{};
+    data.Mode = PostMatchMode::StageClear;
+    data.Title = "STAGE " + std::to_string(std::max(1, stageNumber)) + " CLEARED";
+    data.FinalScore = currentScore;
+    data.PreviousBestScore = previousBest;
+    data.IsNewHighScore = (currentScore > 0 && currentScore > previousBest);
+    data.BricksDestroyed = bricksDestroyed;
+    data.MaxCombo = std::max(1, maxCombo);
+    data.ElapsedSeconds = std::max(0.0f, stageTime);
+    data.StageOrWave = std::max(1, stageNumber);
+    data.LivesRemaining = std::max(0, livesRemaining);
+    data.TimeOrWaveBonus = timeBonus;
+    data.LivesBonus = livesBonus;
+    data.EarnedCredits = earnedCredits;
+    data.RankGrade = PostMatchSummaryState::ComputeRankGrade(data);
+
+    m_summaryPendingForGameOver = false;
+    m_summaryState.Begin(data);
+    SyncSummaryWidgetsToState();
+}
+
+void GameUIController::SetupGameOver(
+    uint32_t finalScore,
+    int finalLevel,
+    uint32_t previousBest,
+    uint32_t bricksDestroyed,
+    int maxCombo,
+    float runTime)
 {
     if (m_disableGameOverUI) return;
 
@@ -817,16 +876,31 @@ void GameUIController::SetupGameOver(uint32_t finalScore, int finalLevel)
         m_registry.GetComponent<PanelComponent>(m_gameOverTableDivider).Tint = Color{255, 200, 55, 180};
     }
 
-    ConfigureGameOverStatTiles(finalScore, earnedCredits, finalLevel, /*isEndless=*/false, /*isVictory=*/false, 0.0f, 0);
+    ConfigureGameOverStatTiles(finalScore, earnedCredits, finalLevel, /*isEndless=*/false, /*isVictory=*/false, runTime, maxCombo, bricksDestroyed);
 
     if (m_replayBtn != NULL_ENTITY && m_registry.HasComponent<TextComponent>(m_replayBtn))
     {
-        m_registry.GetComponent<TextComponent>(m_replayBtn).Text = "REPLAY";
+        m_registry.GetComponent<TextComponent>(m_replayBtn).Text = "RETRY";
     }
     if (m_gameOverMainMenuBtn != NULL_ENTITY && m_registry.HasComponent<TextComponent>(m_gameOverMainMenuBtn))
     {
         m_registry.GetComponent<TextComponent>(m_gameOverMainMenuBtn).Text = "MAIN MENU";
     }
+
+    m_pendingSummaryData = PostMatchSummaryData{};
+    m_pendingSummaryData.Mode = PostMatchMode::GameOver;
+    m_pendingSummaryData.Title = "GAME OVER";
+    m_pendingSummaryData.FinalScore = finalScore;
+    m_pendingSummaryData.PreviousBestScore = previousBest;
+    m_pendingSummaryData.IsNewHighScore = (finalScore > 0 && finalScore > previousBest);
+    m_pendingSummaryData.BricksDestroyed = bricksDestroyed;
+    m_pendingSummaryData.MaxCombo = std::max(1, maxCombo);
+    m_pendingSummaryData.ElapsedSeconds = std::max(0.0f, runTime);
+    m_pendingSummaryData.StageOrWave = std::max(1, finalLevel);
+    m_pendingSummaryData.EarnedCredits = earnedCredits;
+    m_pendingSummaryData.RankGrade = PostMatchSummaryState::ComputeRankGrade(m_pendingSummaryData);
+    m_summaryPendingForGameOver = true;
+    m_summaryState.Reset();
 
     if (m_gameOverStatusText != NULL_ENTITY && m_registry.HasComponent<TextComponent>(m_gameOverStatusText))
     {
@@ -869,7 +943,13 @@ void GameUIController::SetupGameOver(uint32_t finalScore, int finalLevel)
     }
 }
 
-void GameUIController::SetupEndlessGameOver(uint32_t finalScore, int highestWave, float survivalTime, int maxCombo)
+void GameUIController::SetupEndlessGameOver(
+    uint32_t finalScore,
+    int highestWave,
+    float survivalTime,
+    int maxCombo,
+    uint32_t previousBest,
+    uint32_t bricksDestroyed)
 {
     if (m_disableGameOverUI) return;
 
@@ -922,16 +1002,32 @@ void GameUIController::SetupEndlessGameOver(uint32_t finalScore, int highestWave
     ConfigureGameOverStatTiles(
         finalScore, earnedCredits, m_endlessFinalWave,
         /*isEndless=*/true, /*isVictory=*/false,
-        m_endlessFinalSurvivalTime, m_endlessFinalMaxCombo);
+        m_endlessFinalSurvivalTime, m_endlessFinalMaxCombo, bricksDestroyed);
 
     if (m_replayBtn != NULL_ENTITY && m_registry.HasComponent<TextComponent>(m_replayBtn))
     {
-        m_registry.GetComponent<TextComponent>(m_replayBtn).Text = "REPLAY";
+        m_registry.GetComponent<TextComponent>(m_replayBtn).Text = "RETRY";
     }
     if (m_gameOverMainMenuBtn != NULL_ENTITY && m_registry.HasComponent<TextComponent>(m_gameOverMainMenuBtn))
     {
         m_registry.GetComponent<TextComponent>(m_gameOverMainMenuBtn).Text = "MAIN MENU";
     }
+
+    m_pendingSummaryData = PostMatchSummaryData{};
+    m_pendingSummaryData.Mode = PostMatchMode::EndlessGameOver;
+    m_pendingSummaryData.Title = "GAME OVER";
+    m_pendingSummaryData.FinalScore = finalScore;
+    m_pendingSummaryData.PreviousBestScore = previousBest;
+    m_pendingSummaryData.IsNewHighScore = (finalScore > 0 && finalScore > previousBest);
+    m_pendingSummaryData.BricksDestroyed = bricksDestroyed;
+    m_pendingSummaryData.MaxCombo = std::max(1, m_endlessFinalMaxCombo);
+    m_pendingSummaryData.ElapsedSeconds = m_endlessFinalSurvivalTime;
+    m_pendingSummaryData.StageOrWave = m_endlessFinalWave;
+    m_pendingSummaryData.TimeOrWaveBonus = static_cast<uint32_t>(m_endlessFinalWave) * 250u;
+    m_pendingSummaryData.EarnedCredits = earnedCredits;
+    m_pendingSummaryData.RankGrade = PostMatchSummaryState::ComputeRankGrade(m_pendingSummaryData);
+    m_summaryPendingForGameOver = true;
+    m_summaryState.Reset();
 
     if (m_gameOverStatusText != NULL_ENTITY && m_registry.HasComponent<TextComponent>(m_gameOverStatusText))
     {
@@ -973,7 +1069,13 @@ void GameUIController::SetupEndlessGameOver(uint32_t finalScore, int highestWave
     }
 }
 
-void GameUIController::SetupVictory(uint32_t finalScore)
+void GameUIController::SetupVictory(
+    uint32_t finalScore,
+    uint32_t previousBest,
+    uint32_t bricksDestroyed,
+    int maxCombo,
+    float runTime,
+    int livesRemaining)
 {
     m_isEndlessGameOver = false;
     m_isVictoryScreen = true;
@@ -1007,16 +1109,34 @@ void GameUIController::SetupVictory(uint32_t finalScore)
         m_registry.GetComponent<PanelComponent>(m_gameOverTableDivider).Tint = Color{255, 215, 60, 195};
     }
 
-    ConfigureGameOverStatTiles(finalScore, earnedCredits, m_scene.GetLevelCount(), /*isEndless=*/false, /*isVictory=*/true, 0.0f, 0);
+    ConfigureGameOverStatTiles(finalScore, earnedCredits, m_scene.GetLevelCount(), /*isEndless=*/false, /*isVictory=*/true, runTime, maxCombo, bricksDestroyed);
 
     if (m_replayBtn != NULL_ENTITY && m_registry.HasComponent<TextComponent>(m_replayBtn))
     {
-        m_registry.GetComponent<TextComponent>(m_replayBtn).Text = "CONTINUE";
+        m_registry.GetComponent<TextComponent>(m_replayBtn).Text = "PLAY AGAIN";
     }
     if (m_gameOverMainMenuBtn != NULL_ENTITY && m_registry.HasComponent<TextComponent>(m_gameOverMainMenuBtn))
     {
         m_registry.GetComponent<TextComponent>(m_gameOverMainMenuBtn).Text = "MAIN MENU";
     }
+
+    PostMatchSummaryData data{};
+    data.Mode = PostMatchMode::Victory;
+    data.Title = "VICTORY";
+    data.FinalScore = finalScore;
+    data.PreviousBestScore = previousBest;
+    data.IsNewHighScore = (finalScore > 0 && finalScore > previousBest);
+    data.BricksDestroyed = bricksDestroyed;
+    data.MaxCombo = std::max(1, maxCombo);
+    data.ElapsedSeconds = std::max(0.0f, runTime);
+    data.StageOrWave = m_scene.GetLevelCount();
+    data.LivesRemaining = std::max(0, livesRemaining);
+    data.LivesBonus = static_cast<uint32_t>(std::max(0, livesRemaining)) * 500u;
+    data.EarnedCredits = earnedCredits;
+    data.RankGrade = PostMatchSummaryState::ComputeRankGrade(data);
+    m_summaryPendingForGameOver = false;
+    m_summaryState.Begin(data);
+    SyncSummaryWidgetsToState();
 
     if (m_gameOverStatusText != NULL_ENTITY && m_registry.HasComponent<TextComponent>(m_gameOverStatusText))
     {
@@ -1999,7 +2119,7 @@ void GameUIController::CreateGameOverMenu()
 
     // --- ACTION BUTTONS ---
     m_replayBtn = UIFactory::CreateButton(m_registry, m_gameOverCanvas, ButtonDescriptor{
-        .Text = "REPLAY",
+        .Text = "RETRY",
         .OnClick = [this]() {
             if (!TryConfirmNameBeforeProceeding())
             {
@@ -2007,14 +2127,35 @@ void GameUIController::CreateGameOverMenu()
             }
             m_scene.OnReplayRequested();
         },
-        .Position = {-155.0f, 294.0f},
-        .Size = {250.0f, 56.0f},
+        .Position = {-290.0f, 294.0f},
+        .Size = {245.0f, 56.0f},
         .DefaultColor = Color{45, 92, 150, 255},
         .HoverColor = Color{65, 130, 205, 255},
         .PressedColor = Color{30, 62, 105, 255},
         .TextColor = Colors::White,
         .FontId = m_fontId,
-        .FontSize = 26.0f,
+        .FontSize = 25.0f,
+        .AnchorPoint = Anchor::Center,
+        .ZOrder = 3
+    });
+
+    m_gameOverStageSelectBtn = UIFactory::CreateButton(m_registry, m_gameOverCanvas, ButtonDescriptor{
+        .Text = "STAGE SELECT",
+        .OnClick = [this]() {
+            if (!TryConfirmNameBeforeProceeding())
+            {
+                return;
+            }
+            OpenLevelSelectModal(m_gameOverCanvas);
+        },
+        .Position = {0.0f, 294.0f},
+        .Size = {265.0f, 56.0f},
+        .DefaultColor = Color{46, 68, 105, 255},
+        .HoverColor = Color{68, 102, 155, 255},
+        .PressedColor = Color{32, 48, 76, 255},
+        .TextColor = Colors::White,
+        .FontId = m_fontId,
+        .FontSize = 24.0f,
         .AnchorPoint = Anchor::Center,
         .ZOrder = 3
     });
@@ -2035,14 +2176,14 @@ void GameUIController::CreateGameOverMenu()
             MenuScene::SetReturnWithDezoom(true);
             m_context.Scenes.LoadSceneWithTransition<MenuScene>(SceneTransitionType::StaticSnow, 0.65f);
         },
-        .Position = {155.0f, 294.0f},
-        .Size = {250.0f, 56.0f},
+        .Position = {290.0f, 294.0f},
+        .Size = {245.0f, 56.0f},
         .DefaultColor = Color{115, 42, 48, 255},
         .HoverColor = Color{160, 58, 66, 255},
         .PressedColor = Color{78, 26, 32, 255},
         .TextColor = Colors::White,
         .FontId = m_fontId,
-        .FontSize = 26.0f,
+        .FontSize = 25.0f,
         .AnchorPoint = Anchor::Center,
         .ZOrder = 3
     });
@@ -2053,94 +2194,68 @@ void GameUIController::CreateLevelClearMenu()
     m_levelClearCanvas = m_registry.CreateEntity();
     m_registry.AddComponent<CanvasComponent>(m_levelClearCanvas, CanvasComponent{.IsEnabled = false});
 
-    float viewX = m_context.Render.GetLogicalViewSize().X;
-    float viewY = m_context.Render.GetLogicalViewSize().Y;
-
-    // --- FOREGROUND: Buttons, Texts ---
-
-    // Continue button
-    UIFactory::CreateButton(m_registry, m_levelClearCanvas, ButtonDescriptor{
-        .Text = "CONTINUE",
+    // Interactive navigation buttons (revealed cleanly once the kinetic summary finishes)
+    m_levelClearNextBtn = UIFactory::CreateButton(m_registry, m_levelClearCanvas, ButtonDescriptor{
+        .Text = "NEXT LEVEL",
         .OnClick = [this]() {
             m_scene.SetTransitionTimer(0.0f);
         },
-        .Position = {0.0f, 195.0f},
-        .Size = {300.0f, 62.0f},
-        .DefaultColor = Color{45, 125, 70, 255},
-        .HoverColor = Color{65, 170, 95, 255},
-        .PressedColor = Color{30, 85, 45, 255},
+        .Position = {-285.0f, 296.0f},
+        .Size = {245.0f, 58.0f},
+        .DefaultColor = Color{40, 128, 72, 255},
+        .HoverColor = Color{58, 176, 98, 255},
+        .PressedColor = Color{28, 88, 48, 255},
         .TextColor = Colors::White,
         .FontId = m_fontId,
-        .FontSize = 28.0f,
-        .AnchorPoint = Anchor::Center
+        .FontSize = 25.0f,
+        .AnchorPoint = Anchor::Center,
+        .ZOrder = 4
     });
 
-    // Countdown / next stage status
-    m_levelClearTimerText = UIFactory::CreateText(m_registry, m_levelClearCanvas, TextDescriptor{
-        .Text = "NEXT STAGE IN 10s",
-        .Position = {0.0f, 85.0f},
+    m_levelClearStageSelectBtn = UIFactory::CreateButton(m_registry, m_levelClearCanvas, ButtonDescriptor{
+        .Text = "STAGE SELECT",
+        .OnClick = [this]() {
+            OpenLevelSelectModal(m_levelClearCanvas);
+        },
+        .Position = {0.0f, 296.0f},
+        .Size = {265.0f, 58.0f},
+        .DefaultColor = Color{46, 68, 105, 255},
+        .HoverColor = Color{68, 102, 155, 255},
+        .PressedColor = Color{32, 48, 76, 255},
+        .TextColor = Colors::White,
         .FontId = m_fontId,
-        .FontSize = 32.0f,
-        .Tint = Color{120, 230, 255, 255},
-        .AnchorPoint = Anchor::Center
+        .FontSize = 24.0f,
+        .AnchorPoint = Anchor::Center,
+        .ZOrder = 4
     });
 
-    // Stats
-    m_levelClearStatsText = UIFactory::CreateText(m_registry, m_levelClearCanvas, TextDescriptor{
-        .Text = "SCORE: 0   |   LIVES: 3",
-        .Position = {0.0f, -30.0f},
+    m_levelClearMainMenuBtn = UIFactory::CreateButton(m_registry, m_levelClearCanvas, ButtonDescriptor{
+        .Text = "MAIN MENU",
+        .OnClick = [this]() {
+            if (m_onQuitOverride)
+            {
+                m_onQuitOverride();
+                return;
+            }
+            m_context.Audio.FadeToMusic("Resources/audio/music/Game-menu.ogg", 1.0f, AudioMixer::kNominalMusicLevel, true);
+            MenuScene::SetReturnWithDezoom(true);
+            m_context.Scenes.LoadSceneWithTransition<MenuScene>(SceneTransitionType::StaticSnow, 0.65f);
+        },
+        .Position = {285.0f, 296.0f},
+        .Size = {245.0f, 58.0f},
+        .DefaultColor = Color{115, 42, 48, 255},
+        .HoverColor = Color{160, 58, 66, 255},
+        .PressedColor = Color{78, 26, 32, 255},
+        .TextColor = Colors::White,
         .FontId = m_fontId,
-        .FontSize = 36.0f,
-        .Tint = Colors::White,
-        .AnchorPoint = Anchor::Center
+        .FontSize = 25.0f,
+        .AnchorPoint = Anchor::Center,
+        .ZOrder = 4
     });
 
-    // Title: STAGE CLEARED!
-    m_levelClearTitleText = UIFactory::CreateText(m_registry, m_levelClearCanvas, TextDescriptor{
-        .Text = "STAGE CLEARED!",
-        .Position = {0.0f, -180.0f},
-        .FontId = m_fontId,
-        .FontSize = 72.0f,
-        .Tint = Color{70, 240, 110, 255},
-        .AnchorPoint = Anchor::Center
-    });
-
-    // --- MIDGROUND: Inner Stats panel & accent line ---
-    UIFactory::CreatePanel(m_registry, m_levelClearCanvas, PanelDescriptor{
-        .Position = {0.0f, -30.0f},
-        .Size = {1000.0f, 130.0f},
-        .Tint = Color{20, 48, 35, 230},
-        .AnchorPoint = Anchor::Center
-    });
-
-    UIFactory::CreatePanel(m_registry, m_levelClearCanvas, PanelDescriptor{
-        .Position = {0.0f, -260.0f},
-        .Size = {1060.0f, 4.0f},
-        .Tint = Color{50, 220, 90, 220},
-        .AnchorPoint = Anchor::Center
-    });
-
-    // --- BACKGROUND: Main card & Backdrop overlay ---
-    UIFactory::CreatePanel(m_registry, m_levelClearCanvas, PanelDescriptor{
-        .Position = {0.0f, 0.0f},
-        .Size = {1120.0f, 640.0f},
-        .Tint = Color{12, 28, 20, 245},
-        .AnchorPoint = Anchor::Center
-    });
-
-    UIFactory::CreatePanel(m_registry, m_levelClearCanvas, PanelDescriptor{
-        .Position = {0.0f, 0.0f},
-        .Size = {1128.0f, 648.0f},
-        .Tint = Color{50, 205, 80, 180},
-        .AnchorPoint = Anchor::Center
-    });
-
-    UIFactory::CreatePanel(m_registry, m_levelClearCanvas, PanelDescriptor{
-        .Position = {0.0f, 0.0f},
-        .Size = {viewX * 2.0f, viewY * 2.0f},
-        .Tint = Color{0, 0, 0, 200},
-        .AnchorPoint = Anchor::Center
-    });
+    m_levelClearTitleText = NULL_ENTITY;
+    m_levelClearStatsText = NULL_ENTITY;
+    m_levelClearTimerText = NULL_ENTITY;
 }
 
 void GameUIController::CreateVictoryMenu()
@@ -2568,6 +2683,449 @@ void GameUIController::OnRender(GameContext& context)
 
     // 3. Game Over CRT TV-Break Staging & Ambient Shattered Frame
     RenderGameOverStaging(context);
+
+    // 4. Kinetic Post-Match Summary Overlay (Stage Clear card, Rank badge, High Score stamp, particles)
+    RenderPostMatchOverlay(context);
+}
+
+void GameUIController::UpdatePostMatchSummary(float dt)
+{
+    if (!m_summaryState.IsActive()) return;
+
+    // Allow instant-skip to final numbers on click or Space/Enter (when not typing a leaderboard name)
+    if (!m_summaryState.IsFinished() && !IsTypingName() && !IsModalOrSubMenuOpen())
+    {
+        const bool skipPressed =
+            m_context.Input.IsKeyPress(KeyCode::Space) ||
+            m_context.Input.IsKeyPress(KeyCode::Enter) ||
+            m_context.Input.IsMouseButtonPress(MouseButton::Left) ||
+            m_context.Input.IsJoystickButtonPress(0, 0);
+
+        if (skipPressed && m_summaryState.GetElapsed() > 0.08f)
+        {
+            const bool hadRank = m_summaryState.IsRankRevealed();
+            const bool hadHighScore = m_summaryState.IsHighScoreRevealed();
+            m_summaryState.SkipToEnd();
+            m_summaryJustSkippedThisFrame = true;
+
+            const Vector2f viewSize = m_context.Render.GetLogicalViewSize();
+            const float cx = viewSize.X * 0.5f;
+            const float cy = viewSize.Y * 0.5f;
+            const bool isStageClear = (m_summaryState.GetData().Mode == PostMatchMode::StageClear);
+            const float cardHalfW = isStageClear ? 510.0f : 540.0f;
+            const float cardHalfH = isStageClear ? 350.0f : 380.0f;
+
+            if (!hadRank)
+            {
+                const Color rCol = PostMatchSummaryState::GetRankColor(m_summaryState.GetData().RankGrade);
+                m_summaryState.SpawnBurst({cx + cardHalfW - 86.0f, cy - cardHalfH + 74.0f}, rCol, Colors::White, 28);
+            }
+            if (!hadHighScore && m_summaryState.GetData().IsNewHighScore)
+            {
+                m_summaryState.SpawnBurst({cx - cardHalfW + 148.0f, cy - cardHalfH + 62.0f}, Colors::Gold, Color{255, 140, 50, 255}, 34);
+            }
+            if (m_scene.IsAudioEnabled() && m_summaryFinalizeSfxId != 0)
+            {
+                m_context.Audio.PlaySfx(m_summaryFinalizeSfxId, 82.0f, 1.05f);
+            }
+            SyncSummaryWidgetsToState();
+            return;
+        }
+    }
+
+    const PostMatchUpdateEvents ev = m_summaryState.Update(dt);
+
+    const Vector2f viewSize = m_context.Render.GetLogicalViewSize();
+    const float cx = viewSize.X * 0.5f;
+    const float cy = viewSize.Y * 0.5f;
+    const bool isStageClear = (m_summaryState.GetData().Mode == PostMatchMode::StageClear);
+    const float cardHalfW = isStageClear ? 510.0f : 540.0f;
+    const float cardHalfH = isStageClear ? 350.0f : 380.0f;
+
+    if (m_scene.IsAudioEnabled())
+    {
+        if (ev.ScoreTick && m_summaryTickSfxId != 0)
+        {
+            const float progress = (m_summaryState.GetData().FinalScore > 0)
+                ? static_cast<float>(m_summaryState.GetDisplayedScore()) / static_cast<float>(m_summaryState.GetData().FinalScore)
+                : 1.0f;
+            m_context.Audio.PlaySfx(m_summaryTickSfxId, 52.0f, 0.92f + progress * 0.42f);
+        }
+        if (ev.CreditTick && m_summaryTickSfxId != 0)
+        {
+            m_context.Audio.PlaySfx(m_summaryTickSfxId, 48.0f, 1.32f);
+        }
+        if (ev.NewlyRevealedRow >= 0 && m_summaryRowSfxId != 0)
+        {
+            m_context.Audio.PlaySfx(m_summaryRowSfxId, 68.0f, 0.95f + static_cast<float>(ev.NewlyRevealedRow) * 0.08f);
+        }
+        if (ev.ScoreFinalized && m_summaryFinalizeSfxId != 0)
+        {
+            m_context.Audio.PlaySfx(m_summaryFinalizeSfxId, 82.0f, 1.05f);
+        }
+        if (ev.RankRevealed && m_summaryRankSfxId != 0)
+        {
+            const float rankPitch = (m_summaryState.GetData().RankGrade == 'S') ? 1.22f
+                                  : (m_summaryState.GetData().RankGrade == 'A') ? 1.12f : 1.0f;
+            m_context.Audio.PlaySfx(m_summaryRankSfxId, 88.0f, rankPitch);
+        }
+        if (ev.HighScoreRevealed && m_summaryHighScoreSfxId != 0)
+        {
+            m_context.Audio.PlaySfx(m_summaryHighScoreSfxId, 95.0f, 1.0f);
+        }
+    }
+
+    if (ev.RankRevealed)
+    {
+        const Color rCol = PostMatchSummaryState::GetRankColor(m_summaryState.GetData().RankGrade);
+        m_summaryState.SpawnBurst({cx + cardHalfW - 86.0f, cy - cardHalfH + 74.0f}, rCol, Colors::White, 32);
+    }
+    if (ev.HighScoreRevealed)
+    {
+        m_summaryState.SpawnBurst({cx - cardHalfW + 148.0f, cy - cardHalfH + 62.0f}, Colors::Gold, Color{255, 145, 55, 255}, 42);
+    }
+
+    SyncSummaryWidgetsToState();
+}
+
+void GameUIController::SyncSummaryWidgetsToState()
+{
+    if (!m_summaryState.IsActive()) return;
+
+    const auto& data = m_summaryState.GetData();
+    const bool buttonsVisible = m_summaryState.AreButtonsVisible();
+
+    auto setEntityActive = [this](Entity e, bool on) {
+        if (e != NULL_ENTITY && m_registry.HasComponent<RectTransform>(e))
+        {
+            m_registry.GetComponent<RectTransform>(e).IsActive = on;
+        }
+    };
+
+    if (data.Mode == PostMatchMode::StageClear)
+    {
+        const bool showStageSelect = !m_onQuitOverride && (m_scene.GetLevelCount() > 1);
+        setEntityActive(m_levelClearNextBtn, buttonsVisible);
+        setEntityActive(m_levelClearStageSelectBtn, buttonsVisible && showStageSelect);
+        setEntityActive(m_levelClearMainMenuBtn, buttonsVisible);
+
+        if (m_levelClearNextBtn != NULL_ENTITY && m_registry.HasComponent<RectTransform>(m_levelClearNextBtn) &&
+            m_levelClearMainMenuBtn != NULL_ENTITY && m_registry.HasComponent<RectTransform>(m_levelClearMainMenuBtn))
+        {
+            if (showStageSelect)
+            {
+                m_registry.GetComponent<RectTransform>(m_levelClearNextBtn).Position = {-285.0f, 296.0f};
+                m_registry.GetComponent<RectTransform>(m_levelClearMainMenuBtn).Position = {285.0f, 296.0f};
+            }
+            else
+            {
+                m_registry.GetComponent<RectTransform>(m_levelClearNextBtn).Position = {-155.0f, 296.0f};
+                m_registry.GetComponent<RectTransform>(m_levelClearMainMenuBtn).Position = {155.0f, 296.0f};
+            }
+        }
+        return;
+    }
+
+    // GameOver / EndlessGameOver / Victory dashboard live sync
+    const int revealed = m_summaryState.GetRevealedRowCount();
+    for (size_t i = 0; i < m_gameOverStatTiles.size(); ++i)
+    {
+        const auto& tile = m_gameOverStatTiles[i];
+        const bool tileVisible = (i == 0) || (static_cast<int>(i) <= revealed);
+        setEntityActive(tile.Bg, tileVisible);
+        setEntityActive(tile.LabelText, tileVisible);
+        setEntityActive(tile.ValueText, tileVisible);
+    }
+
+    // Tile 0: Animated Score Ticker
+    if (m_gameOverStatTiles[0].ValueText != NULL_ENTITY &&
+        m_registry.HasComponent<TextComponent>(m_gameOverStatTiles[0].ValueText))
+    {
+        auto& val = m_registry.GetComponent<TextComponent>(m_gameOverStatTiles[0].ValueText);
+        val.Text = std::to_string(m_summaryState.GetDisplayedScore());
+        const float flash = m_summaryState.GetScoreFlashAlpha();
+        val.Tint = (flash > 0.05f) ? Colors::Gold : Colors::White;
+    }
+
+    // Tile 4: Animated Credits Earned Ticker
+    if (m_gameOverStatTiles[4].ValueText != NULL_ENTITY &&
+        m_registry.HasComponent<TextComponent>(m_gameOverStatTiles[4].ValueText))
+    {
+        auto& val = m_registry.GetComponent<TextComponent>(m_gameOverStatTiles[4].ValueText);
+        val.Text = "+" + std::to_string(m_summaryState.GetDisplayedCredits()) + " CR";
+    }
+
+    // Action buttons appear cleanly once the summary finishes
+    const bool showStageSelect = !m_isEndlessGameOver && !m_onQuitOverride && (m_scene.GetLevelCount() > 1);
+    setEntityActive(m_replayBtn, buttonsVisible);
+    setEntityActive(m_gameOverStageSelectBtn, buttonsVisible && showStageSelect);
+    setEntityActive(m_gameOverMainMenuBtn, buttonsVisible);
+
+    if (m_replayBtn != NULL_ENTITY && m_registry.HasComponent<RectTransform>(m_replayBtn) &&
+        m_gameOverMainMenuBtn != NULL_ENTITY && m_registry.HasComponent<RectTransform>(m_gameOverMainMenuBtn))
+    {
+        if (showStageSelect)
+        {
+            m_registry.GetComponent<RectTransform>(m_replayBtn).Position = {-290.0f, 294.0f};
+            m_registry.GetComponent<RectTransform>(m_gameOverMainMenuBtn).Position = {290.0f, 294.0f};
+        }
+        else
+        {
+            m_registry.GetComponent<RectTransform>(m_replayBtn).Position = {-155.0f, 294.0f};
+            m_registry.GetComponent<RectTransform>(m_gameOverMainMenuBtn).Position = {155.0f, 294.0f};
+        }
+    }
+}
+
+void GameUIController::RenderPostMatchOverlay(GameContext& context)
+{
+    if (!m_summaryState.IsActive() || IsModalOrSubMenuOpen()) return;
+
+    const auto mode = m_summaryState.GetData().Mode;
+    if (mode == PostMatchMode::StageClear)
+    {
+        if (m_currentState == GameUIState::LevelTransition && !m_disableLevelClearUI)
+        {
+            RenderStageClearSummary(context);
+        }
+        return;
+    }
+
+    if ((m_currentState == GameUIState::GameOver || m_currentState == GameUIState::Victory) &&
+        !m_disableGameOverUI && !IsGameOverIntroActive())
+    {
+        const Vector2f viewSize = context.Render.GetLogicalViewSize();
+        const Vector2f shake = m_summaryState.GetShakeOffset();
+        const Vector2f cardCenter{viewSize.X * 0.5f + shake.X, viewSize.Y * 0.5f + shake.Y};
+
+        // Celebratory flash around the Score tile when it hits the final value
+        const float scoreFlash = m_summaryState.GetScoreFlashAlpha();
+        if (scoreFlash > 0.01f && m_gameOverStatTiles[0].Bg != NULL_ENTITY &&
+            m_registry.HasComponent<RectTransform>(m_gameOverStatTiles[0].Bg))
+        {
+            const auto& rt = m_registry.GetComponent<RectTransform>(m_gameOverStatTiles[0].Bg);
+            const Vector2f absPos = UISystem::GetAbsolutePosition(m_registry, m_gameOverStatTiles[0].Bg, rt, viewSize);
+            const float expand = (1.0f - scoreFlash) * 18.0f;
+            context.Render.DrawRectangleOutline(
+                rt.Size.X + expand, rt.Size.Y + expand,
+                Transform2D{absPos},
+                Color{255, 225, 90, static_cast<uint8_t>(scoreFlash * 240.0f)},
+                3.0f);
+        }
+
+        RenderRankAndHighScoreBadges(context, cardCenter, 540.0f, 380.0f);
+        RenderSummaryParticles(context);
+    }
+}
+
+void GameUIController::RenderStageClearSummary(GameContext& context)
+{
+    const Vector2f viewSize = context.Render.GetLogicalViewSize();
+    const Vector2f shake = m_summaryState.GetShakeOffset();
+    const float cx = viewSize.X * 0.5f + shake.X;
+    const float cy = viewSize.Y * 0.5f + shake.Y;
+    const auto& data = m_summaryState.GetData();
+
+    const float cardScale = m_summaryState.GetCardSlamScale();
+    const float cardW = 1020.0f * cardScale;
+    const float cardH = 700.0f * cardScale;
+
+    // Dark CRT backdrop veil
+    context.Render.DrawRectangle(viewSize.X, viewSize.Y, Transform2D{Vector2f{viewSize.X * 0.5f, viewSize.Y * 0.5f}}, Color{4, 7, 14, 212});
+
+    // Outer neon border + main retro card
+    context.Render.DrawRectangle(cardW + 8.0f, cardH + 8.0f, Transform2D{Vector2f{cx, cy}}, Color{55, 220, 125, 195});
+    context.Render.DrawRectangle(cardW, cardH, Transform2D{Vector2f{cx, cy}}, Color{11, 18, 24, 248});
+    context.Render.DrawRectangle(cardW, 5.0f, Transform2D{Vector2f{cx, cy - cardH * 0.5f + 2.5f}}, Color{80, 255, 155, 240});
+
+    // Header Title
+    context.Render.DrawTextCentered(
+        data.Title, m_fontId, 58.0f,
+        Transform2D{Vector2f{cx, cy - 282.0f}},
+        Color{85, 250, 145, 255});
+
+    // Animated Score Hero Box
+    const float scoreBoxY = cy - 176.0f;
+    const float scoreFlash = m_summaryState.GetScoreFlashAlpha();
+    context.Render.DrawRectangle(640.0f, 108.0f, Transform2D{Vector2f{cx, scoreBoxY}}, Color{16, 28, 36, 238});
+    context.Render.DrawRectangleOutline(
+        640.0f, 108.0f, Transform2D{Vector2f{cx, scoreBoxY}},
+        (scoreFlash > 0.05f) ? Color{255, 225, 95, 255} : Color{75, 215, 145, 195},
+        2.5f);
+
+    if (scoreFlash > 0.01f)
+    {
+        const float expand = (1.0f - scoreFlash) * 26.0f;
+        context.Render.DrawRectangleOutline(
+            640.0f + expand, 108.0f + expand,
+            Transform2D{Vector2f{cx, scoreBoxY}},
+            Color{255, 225, 95, static_cast<uint8_t>(scoreFlash * 220.0f)},
+            3.0f);
+    }
+
+    context.Render.DrawTextCentered(
+        "FINAL SCORE", m_fontId, 20.0f,
+        Transform2D{Vector2f{cx, scoreBoxY - 32.0f}},
+        Color{150, 195, 215, 225});
+
+    const float scoreScale = 1.0f + scoreFlash * 0.16f;
+    context.Render.DrawTextCentered(
+        std::to_string(m_summaryState.GetDisplayedScore()), m_fontId, 54.0f * scoreScale,
+        Transform2D{Vector2f{cx, scoreBoxY + 14.0f}},
+        (scoreFlash > 0.05f) ? Colors::Gold : Colors::White);
+
+    // Sequential Breakdown Rows
+    const auto& rows = m_summaryState.GetRows();
+    const float rowStartY = cy - 72.0f;
+    const float rowStepY = 58.0f;
+    const float rowW = 860.0f;
+    const float rowH = 46.0f;
+
+    for (int i = 0; i < static_cast<int>(rows.size()); ++i)
+    {
+        const float prog = m_summaryState.GetRowRevealProgress(i);
+        if (prog <= 0.001f) continue;
+
+        const auto& row = rows[static_cast<size_t>(i)];
+        const float slideX = (1.0f - prog) * -68.0f;
+        const float rowY = rowStartY + static_cast<float>(i) * rowStepY;
+        const auto alpha = static_cast<uint8_t>(std::clamp(prog * 255.0f, 0.0f, 255.0f));
+
+        const Color bgCol = row.IsCreditsRow
+            ? Color{32, 28, 16, static_cast<uint8_t>(alpha * 0.92f)}
+            : ((i % 2 == 0) ? Color{18, 25, 38, static_cast<uint8_t>(alpha * 0.9f)}
+                            : Color{22, 31, 46, static_cast<uint8_t>(alpha * 0.9f)});
+
+        context.Render.DrawRectangle(rowW, rowH, Transform2D{Vector2f{cx + slideX, rowY}}, bgCol);
+        context.Render.DrawRectangle(
+            6.0f, rowH,
+            Transform2D{Vector2f{cx + slideX - rowW * 0.5f + 3.0f, rowY}},
+            Color{row.AccentColor.r, row.AccentColor.g, row.AccentColor.b, alpha});
+
+        context.Render.DrawText(
+            row.Label, m_fontId, 24.0f,
+            Transform2D{Vector2f{cx + slideX - rowW * 0.5f + 26.0f, rowY - 12.0f}},
+            Color{195, 212, 232, alpha});
+
+        const std::string valText = row.IsCreditsRow
+            ? ("+" + std::to_string(m_summaryState.GetDisplayedCredits()) + " CR")
+            : row.ValueText;
+
+        context.Render.DrawTextCentered(
+            valText, m_fontId, row.IsCreditsRow ? 30.0f : 27.0f,
+            Transform2D{Vector2f{cx + slideX + rowW * 0.5f - 140.0f, rowY}},
+            Color{row.AccentColor.r, row.AccentColor.g, row.AccentColor.b, alpha});
+    }
+
+    // Draw interactive navigation buttons on top of the card once revealed
+    if (m_summaryState.AreButtonsVisible())
+    {
+        const std::array<Entity, 3> btns = {
+            m_levelClearNextBtn,
+            m_levelClearStageSelectBtn,
+            m_levelClearMainMenuBtn
+        };
+        for (Entity btn : btns)
+        {
+            if (btn == NULL_ENTITY || !m_registry.IsAlive(btn) ||
+                !m_registry.HasComponent<RectTransform>(btn) ||
+                !m_registry.HasComponent<ButtonComponent>(btn))
+            {
+                continue;
+            }
+            const auto& rt = m_registry.GetComponent<RectTransform>(btn);
+            if (!rt.IsActive) continue;
+
+            const auto& bComp = m_registry.GetComponent<ButtonComponent>(btn);
+            const Vector2f absPos = UISystem::GetAbsolutePosition(m_registry, btn, rt, viewSize);
+            Color fillCol = bComp.DefaultColor;
+            Color borderCol{195, 225, 245, 190};
+            if (bComp.State == ButtonState::Pressed)
+            {
+                fillCol = bComp.PressedColor;
+                borderCol = Colors::White;
+            }
+            else if (bComp.State == ButtonState::Hovered)
+            {
+                fillCol = bComp.HoverColor;
+                borderCol = Colors::Gold;
+            }
+
+            context.Render.DrawRectangle(rt.Size.X, rt.Size.Y, Transform2D{absPos}, fillCol);
+            context.Render.DrawRectangleOutline(rt.Size.X, rt.Size.Y, Transform2D{absPos}, borderCol, bComp.State == ButtonState::Hovered ? 2.5f : 1.5f);
+
+            if (m_registry.HasComponent<TextComponent>(btn))
+            {
+                const auto& txt = m_registry.GetComponent<TextComponent>(btn);
+                context.Render.DrawTextCentered(txt.Text, txt.FontId, txt.FontSize, Transform2D{absPos}, txt.Tint);
+            }
+        }
+    }
+
+    RenderRankAndHighScoreBadges(context, Vector2f{cx, cy}, 510.0f, 350.0f);
+    RenderSummaryParticles(context);
+}
+
+void GameUIController::RenderRankAndHighScoreBadges(
+    GameContext& context,
+    const Vector2f& cardCenter,
+    float cardHalfW,
+    float cardHalfH)
+{
+    const auto& data = m_summaryState.GetData();
+
+    // 1. Rank Badge (S / A / B / C) — top-right corner of card
+    if (m_summaryState.IsRankRevealed())
+    {
+        const float slam = m_summaryState.GetRankSlamScale();
+        const Vector2f badgePos{cardCenter.X + cardHalfW - 86.0f, cardCenter.Y - cardHalfH + 74.0f};
+        const Color rankCol = PostMatchSummaryState::GetRankColor(data.RankGrade);
+        const float boxSize = 86.0f * slam;
+
+        context.Render.DrawRectangle(boxSize + 8.0f, boxSize + 8.0f, Transform2D{badgePos}, Color{rankCol.r, rankCol.g, rankCol.b, 210});
+        context.Render.DrawRectangle(boxSize, boxSize, Transform2D{badgePos}, Color{14, 18, 28, 248});
+        context.Render.DrawTextCentered(
+            "RANK", m_fontId, 16.0f * slam,
+            Transform2D{Vector2f{badgePos.X, badgePos.Y - 24.0f * slam}},
+            Color{185, 200, 225, 230});
+        context.Render.DrawTextCentered(
+            std::string(1, data.RankGrade), m_fontId, 48.0f * slam,
+            Transform2D{Vector2f{badgePos.X, badgePos.Y + 10.0f * slam}},
+            rankCol);
+    }
+
+    // 2. "NEW HIGH SCORE!" Stamp — top-left corner of card
+    if (data.IsNewHighScore && m_summaryState.IsHighScoreRevealed())
+    {
+        const float slam = m_summaryState.GetHighScoreSlamScale();
+        const Vector2f stampPos{cardCenter.X - cardHalfW + 148.0f, cardCenter.Y - cardHalfH + 62.0f};
+        const float pulse = 0.85f + 0.15f * std::sin(m_summaryState.GetElapsed() * 7.5f);
+        const float w = 236.0f * slam;
+        const float h = 44.0f * slam;
+
+        context.Render.DrawRectangle(w + 6.0f, h + 6.0f, Transform2D{stampPos, -6.0f, Vector2f{1.0f, 1.0f}},
+            Color{255, 215, 60, static_cast<uint8_t>(220.0f * pulse)});
+        context.Render.DrawRectangle(w, h, Transform2D{stampPos, -6.0f, Vector2f{1.0f, 1.0f}}, Color{32, 22, 8, 245});
+        context.Render.DrawTextCentered(
+            "NEW HIGH SCORE!", m_fontId, 24.0f * slam,
+            Transform2D{stampPos, -6.0f, Vector2f{1.0f, 1.0f}},
+            Colors::Gold);
+    }
+}
+
+void GameUIController::RenderSummaryParticles(GameContext& context)
+{
+    const auto& particles = m_summaryState.GetParticles();
+    for (const auto& p : particles)
+    {
+        const float lifeRatio = 1.0f - std::clamp(p.Age / std::max(0.01f, p.Lifetime), 0.0f, 1.0f);
+        const auto a = static_cast<uint8_t>(std::clamp(lifeRatio * 255.0f, 0.0f, 255.0f));
+        const float sz = p.Size * (0.5f + 0.5f * lifeRatio);
+        context.Render.DrawRectangle(
+            sz, sz * 1.4f,
+            Transform2D{p.Position, p.Rotation, Vector2f{1.0f, 1.0f}},
+            Color{p.Tint.r, p.Tint.g, p.Tint.b, a});
+    }
 }
 
 void GameUIController::RenderGameOverStaging(GameContext& context)
