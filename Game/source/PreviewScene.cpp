@@ -134,7 +134,7 @@ void PreviewScene::SetMusicEnabled(bool enabled)
             cur.find("plasma_ultimate") != std::string::npos ||
             cur.find("lucky_drop_ultimate") != std::string::npos)
         {
-            mp_context->Audio.PlayMusic("Resources/audio/music/Game-menu.ogg");
+            mp_context->Audio.FadeToMusic("Resources/audio/music/Game-menu.ogg", 0.25f, AudioMixer::kNominalMusicLevel, true);
         }
     }
 }
@@ -142,7 +142,7 @@ void PreviewScene::SetMusicEnabled(bool enabled)
 void PreviewScene::RestorePostUltimateMusic()
 {
     if (!mp_context || !m_musicEnabled) return;
-    mp_context->Audio.PlayMusic("Resources/audio/music/Game-menu.ogg");
+    mp_context->Audio.FadeToMusic("Resources/audio/music/Game-menu.ogg", 0.25f, AudioMixer::kNominalMusicLevel, true);
 }
 
 void PreviewScene::SetPreviewPowerUp(PowerUpType type, int level)
@@ -166,6 +166,10 @@ void PreviewScene::SetPreviewUltimate(UltimateAbilityType type, int level)
     m_previewMode = PreviewMode::Ultimate;
     m_currentUltimate = type;
     m_previewLevel = std::clamp(level, 1, 5);
+    if (mp_context)
+    {
+        mp_context->Audio.StopSfx();
+    }
     ResetPreview();
 }
 

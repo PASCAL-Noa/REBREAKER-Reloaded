@@ -154,11 +154,12 @@ void StoryScene::OnInit(GameContext& context)
 
     int startNode = s_launchNodeIndex;
     s_launchNodeIndex = -1;
-    if (startNode < 0 || startNode >= static_cast<int>(m_nodes.size()))
+    const int playableCount = std::max(1, StoryData::GetPlayableNodeCount());
+    if (startNode < 0 || startNode >= playableCount)
     {
         startNode = campaign.GetSelectedNodeIndex();
     }
-    startNode = std::clamp(startNode, 0, std::max(0, static_cast<int>(m_nodes.size()) - 1));
+    startNode = std::clamp(startNode, 0, std::min(playableCount, static_cast<int>(m_nodes.size())) - 1);
 
     LoadNode(startNode);
 }
@@ -307,7 +308,8 @@ bool StoryScene::IsLevelCleared() const
 
 bool StoryScene::HasNextLevel() const
 {
-    return m_currentNodeIndex + 1 < static_cast<int>(m_nodes.size());
+    return (m_currentNodeIndex + 1 < static_cast<int>(m_nodes.size())) &&
+           StoryData::IsNodePlayable(m_currentNodeIndex + 1);
 }
 
 bool StoryScene::IsLevelTransitionComplete() const

@@ -16,16 +16,34 @@
 enum class EditorTileType : uint8_t
 {
     Empty = 0,
-    Light = 1,     // 1+ HP
-    Medium = 2,    // 2+ HP
-    Hard = 3,      // 3+ HP
-    Special = 4,   // Power-Up brick
-    Metal = 5,     // Indestructible block
-    Bomb = 6,      // Explosive brick
-    Turret = 7,    // Firing turret
-    Lantern = 8,   // Light emitter
-    Event = 9,     // Instant event trigger block
-    Count = 10
+    Light = 1,            // 1+ HP
+    Medium = 2,           // 2+ HP
+    Hard = 3,             // 3+ HP
+    Special = 4,          // Power-Up brick
+    Metal = 5,            // Indestructible block
+    Bomb = 6,             // Explosive brick
+    Turret = 7,           // Firing turret
+    Lantern = 8,          // Light emitter
+    Event = 9,            // Instant event trigger block
+    PatrolDrone = 10,     // Moving patrol drone brick (Zone 1+)
+    PlasmaCell = 11,      // Animated unstable plasma explosive cell
+    OrbitalBumper = 12,   // Moving orbital bounce bumper (non-mandatory)
+    PlasmaSkirmisher = 13,// Mobile plasma shooter craft (boss-inspired)
+    PlasmaDasher = 14,    // Aggressive lock-on paddle dasher drone
+    TopWeakDeflector = 15,// Super-bounce shield mob defeated only from above
+    HazardZone = 16,      // Environmental distortion hazard zone
+    Count = 17
+};
+
+enum class EditorBackgroundStyle : uint8_t
+{
+    ProceduralGrid = 0,
+    Zone1NeonCity = 1,
+    Zone1OrbitalAscent = 2,
+    Zone1DeepSpace = 3,
+    VolcanicCore = 4,
+    AbyssalOcean = 5,
+    Count = 6
 };
 
 enum class EditorEventType : uint8_t
@@ -36,7 +54,8 @@ enum class EditorEventType : uint8_t
     TurretOvercharge = 3,
     BossAlert = 4,
     SpeedBoost = 5,
-    Count = 6
+    OrbitalBrickWave = 6,
+    Count = 7
 };
 
 enum class EventSortFilter : uint8_t
@@ -56,7 +75,11 @@ enum class EditorThemePreset : uint8_t
     ArcticPulse = 5,
     CrimsonAlert = 6,
     GoldenCathedral = 7,
-    Count = 8
+    Zone1NeonCity = 8,
+    Zone1Orbital = 9,
+    Zone1DeepSpace = 10,
+    PlasmaVanguard = 11,
+    Count = 12
 };
 
 struct EditorCellData
@@ -96,6 +119,22 @@ struct EditorCellData
     Color LanternLightColor{255, 235, 130, 255};
     float LanternLightRadius = 230.0f;    // 120 .. 420
     float LanternLightIntensity = 1.25f;  // 0.5 .. 2.5
+
+    // Extensible Mobile Entity / Campaign Obstacle parameters (reusable across Editor, Vault & Story)
+    float MoveAmplitudeX = 160.0f;        // Horizontal patrol range (0..420 px)
+    float MoveSpeed = 1.6f;               // Oscillation speed rad/s (0.2..5.0)
+    float MovePhase = 0.0f;               // Initial sine phase (0..6.28)
+    float EntityRadius = 30.0f;           // Bumper radius / zone size scalar (18..64)
+    float EntityBounceBoost = 1.45f;      // Bounce speed multiplier for Bumper / Deflector (1.0..2.0)
+    float EntityAttackCooldown = 3.0f;    // Firing / dash interval in seconds (1.0..8.0)
+    float EntityAttackSpeed = 340.0f;     // Projectile or dash speed px/s (180..950)
+    float EntityDamage = 22.0f;           // Paddle hull damage on impact (5..50)
+    bool  RequiredToClear = true;         // Whether destroying this entity counts toward clearing the wave
+    int   HazardEffect = 0;               // 0: ScreenGlitch, 1: CameraTilt
+    int   VisualSkin = 0;                 // Bomb: 0=Classic, 1=Plasma Cell | OrbitalBumper: 0=Z1 Node, 1=Boss Hex
+    int   DroneSpawnMode = 1;             // PatrolDrone death: 0=None, 1=Zone Random, 2=Specific Mob
+    int   DroneSpawnZone = 0;             // PatrolDrone zone filter: 0=Zone 1 (prevents cross-world drift)
+    int   DroneSpecificMob = 0;           // PatrolDrone specific mob: 0=Plasma Ship, 1=Dasher, 2=Top Deflector
 
     bool operator==(const EditorCellData&) const = default;
 
@@ -144,6 +183,61 @@ struct EditorCellData
             cell.SpecificEvent = ArenaEventType::MeteorShower;
             cell.EventTriggerOnHit = false;
             break;
+        case EditorTileType::PatrolDrone:
+            cell.HitPoints = 3;
+            cell.MoveAmplitudeX = 180.0f;
+            cell.MoveSpeed = 1.8f;
+            cell.MovePhase = 0.0f;
+            cell.RequiredToClear = true;
+            break;
+        case EditorTileType::PlasmaCell:
+            cell.HitPoints = 1;
+            cell.BombBlastTier = 1;
+            cell.RequiredToClear = true;
+            break;
+        case EditorTileType::OrbitalBumper:
+            cell.HitPoints = 999999;
+            cell.MoveAmplitudeX = 110.0f;
+            cell.MoveSpeed = 1.6f;
+            cell.MovePhase = 0.0f;
+            cell.EntityRadius = 30.0f;
+            cell.EntityBounceBoost = 1.12f;
+            cell.UseCustomColor = true;
+            cell.CustomColor = Color{85, 236, 255, 255};
+            cell.RequiredToClear = false;
+            break;
+        case EditorTileType::PlasmaSkirmisher:
+            cell.HitPoints = 2;
+            cell.MoveAmplitudeX = 200.0f;
+            cell.MoveSpeed = 1.4f;
+            cell.EntityAttackCooldown = 2.8f;
+            cell.EntityAttackSpeed = 330.0f;
+            cell.EntityDamage = 22.0f;
+            cell.RequiredToClear = false;
+            break;
+        case EditorTileType::PlasmaDasher:
+            cell.HitPoints = 1;
+            cell.MoveAmplitudeX = 180.0f;
+            cell.MoveSpeed = 1.65f;
+            cell.EntityAttackCooldown = 3.4f;
+            cell.EntityAttackSpeed = 760.0f;
+            cell.EntityDamage = 26.0f;
+            cell.RequiredToClear = false;
+            break;
+        case EditorTileType::TopWeakDeflector:
+            cell.HitPoints = 1;
+            cell.MoveAmplitudeX = 220.0f;
+            cell.MoveSpeed = 1.25f;
+            cell.EntityBounceBoost = 1.48f;
+            cell.RequiredToClear = false;
+            break;
+        case EditorTileType::HazardZone:
+            cell.HitPoints = 999999;
+            cell.EntityRadius = 48.0f;
+            cell.EntityDamage = 14.0f;
+            cell.HazardEffect = 0;
+            cell.RequiredToClear = false;
+            break;
         default: break;
         }
         return cell;
@@ -155,11 +249,11 @@ struct EditorCellData
         {
             HitPoints = 0;
         }
-        else if (Type == EditorTileType::Metal)
+        else if (Type == EditorTileType::Metal || Type == EditorTileType::OrbitalBumper || Type == EditorTileType::HazardZone)
         {
             HitPoints = 999999;
         }
-        else if (Type == EditorTileType::Bomb)
+        else if (Type == EditorTileType::Bomb || Type == EditorTileType::PlasmaCell)
         {
             HitPoints = std::clamp(HitPoints, 1, 3);
         }
@@ -180,6 +274,19 @@ struct EditorCellData
         TurretDamage = std::clamp(TurretDamage, 15.0f, 50.0f);
         LanternLightRadius = std::clamp(LanternLightRadius, 120.0f, 420.0f);
         LanternLightIntensity = std::clamp(LanternLightIntensity, 0.5f, 2.5f);
+        MoveAmplitudeX = std::clamp(MoveAmplitudeX, 0.0f, 420.0f);
+        MoveSpeed = std::clamp(MoveSpeed, 0.0f, 5.0f);
+        MovePhase = std::clamp(MovePhase, 0.0f, 6.283185f);
+        EntityRadius = std::clamp(EntityRadius, 18.0f, 64.0f);
+        EntityBounceBoost = std::clamp(EntityBounceBoost, 1.0f, 2.0f);
+        EntityAttackCooldown = std::clamp(EntityAttackCooldown, 1.0f, 8.0f);
+        EntityAttackSpeed = std::clamp(EntityAttackSpeed, 180.0f, 950.0f);
+        EntityDamage = std::clamp(EntityDamage, 5.0f, 50.0f);
+        HazardEffect = std::clamp(HazardEffect, 0, 1);
+        VisualSkin = std::clamp(VisualSkin, 0, 1);
+        DroneSpawnMode = std::clamp(DroneSpawnMode, 0, 2);
+        DroneSpawnZone = std::clamp(DroneSpawnZone, 0, 2);
+        DroneSpecificMob = std::clamp(DroneSpecificMob, 0, 2);
     }
 };
 
@@ -199,9 +306,19 @@ struct EditorEventItem
     Color ThemeColor{255, 75, 75, 255};
 };
 
+struct EditorMusicQueueItem
+{
+    std::string TrackPath = "Resources/audio/music/Game-1.ogg";
+    int         LoopCount = 1; // 1..5 loops before advancing to next track
+
+    bool operator==(const EditorMusicQueueItem&) const = default;
+};
+
 struct EditorThemeData
 {
     EditorThemePreset Preset = EditorThemePreset::DeepSpace;
+    EditorBackgroundStyle BackgroundStyle = EditorBackgroundStyle::ProceduralGrid;
+    int BackgroundStageVariant = 1; // 1..9 for Zone 1 Act I/II/III altitude/theme variants
     LightingMode Lighting = LightingMode::Atmospheric;
     std::string ThemeId; // Empty for built-in presets, "THM-XXX" for saved custom themes
     std::string Name = "DEEP SPACE";
@@ -217,8 +334,50 @@ struct EditorThemeData
     Color VignetteColor{0, 0, 0, 255};
     std::string MusicTrack = "Resources/audio/music/Game-1.ogg";
     std::vector<std::string> MusicPlaylist = {"Resources/audio/music/Game-1.ogg"};
+    std::vector<EditorMusicQueueItem> MusicQueue = {{"Resources/audio/music/Game-1.ogg", 1}};
 
     bool operator==(const EditorThemeData&) const = default;
+
+    void SyncPlaylistFromQueue()
+    {
+        if (MusicQueue.empty())
+        {
+            MusicQueue.push_back(EditorMusicQueueItem{MusicTrack.empty() ? "Resources/audio/music/Game-1.ogg" : MusicTrack, 1});
+        }
+        MusicPlaylist.clear();
+        for (auto& item : MusicQueue)
+        {
+            item.LoopCount = std::clamp(item.LoopCount, 1, 5);
+            if (!item.TrackPath.empty())
+            {
+                MusicPlaylist.push_back(item.TrackPath);
+            }
+        }
+        if (!MusicPlaylist.empty())
+        {
+            MusicTrack = MusicPlaylist.front();
+        }
+    }
+
+    void AddMusicQueueTrack(const std::string& track, int loops = 1)
+    {
+        if (track.empty() || MusicQueue.size() >= 6) return;
+        MusicQueue.push_back(EditorMusicQueueItem{track, std::clamp(loops, 1, 5)});
+        SyncPlaylistFromQueue();
+    }
+
+    void RemoveMusicQueueTrack(size_t idx)
+    {
+        if (MusicQueue.size() <= 1 || idx >= MusicQueue.size()) return;
+        MusicQueue.erase(MusicQueue.begin() + static_cast<std::ptrdiff_t>(idx));
+        SyncPlaylistFromQueue();
+    }
+
+    void AdjustMusicQueueLoops(size_t idx, int delta)
+    {
+        if (idx >= MusicQueue.size()) return;
+        MusicQueue[idx].LoopCount = std::clamp(MusicQueue[idx].LoopCount + delta, 1, 5);
+    }
 
     [[nodiscard]] bool IsTrackInPlaylist(const std::string& track) const
     {
@@ -233,6 +392,7 @@ struct EditorThemeData
     {
         MusicTrack = track.empty() ? "Resources/audio/music/Game-1.ogg" : track;
         MusicPlaylist = {MusicTrack};
+        MusicQueue = {EditorMusicQueueItem{MusicTrack, 1}};
     }
 
     void TogglePlaylistTrack(const std::string& track)
@@ -256,6 +416,11 @@ struct EditorThemeData
         {
             MusicPlaylist.push_back(track);
         }
+        MusicQueue.clear();
+        for (const auto& t : MusicPlaylist)
+        {
+            MusicQueue.push_back(EditorMusicQueueItem{t, 1});
+        }
         ClampValues();
     }
 
@@ -274,11 +439,19 @@ struct EditorThemeData
                 MusicPlaylist.push_back(t);
             }
         }
+        MusicQueue.clear();
+        for (const auto& t : MusicPlaylist)
+        {
+            MusicQueue.push_back(EditorMusicQueueItem{t, 1});
+        }
         ClampValues();
     }
 
     void ClampValues()
     {
+        const int bgInt = std::clamp(static_cast<int>(BackgroundStyle), 0, static_cast<int>(EditorBackgroundStyle::Count) - 1);
+        BackgroundStyle = static_cast<EditorBackgroundStyle>(bgInt);
+        BackgroundStageVariant = std::clamp(BackgroundStageVariant, 1, 9);
         const int lm = std::clamp(static_cast<int>(Lighting), 0, 2);
         Lighting = static_cast<LightingMode>(lm);
         AmbientIntensity = std::clamp(AmbientIntensity, 0.10f, 1.00f);
@@ -290,11 +463,20 @@ struct EditorThemeData
         {
             MusicTrack = "Resources/audio/music/Game-1.ogg";
         }
+        auto fixLegacyPath = [](std::string& p) {
+            const std::string bad = "Resources/audio/music/story/";
+            if (p.rfind(bad, 0) == 0)
+            {
+                p = "Resources/audio/music/" + p.substr(bad.size());
+            }
+        };
+        fixLegacyPath(MusicTrack);
 
         // Deduplicate & sanitize playlist while preserving order and ensuring MusicTrack is included
         std::vector<std::string> cleaned;
-        for (const auto& trk : MusicPlaylist)
+        for (auto trk : MusicPlaylist)
         {
+            fixLegacyPath(trk);
             if (!trk.empty() && std::find(cleaned.begin(), cleaned.end(), trk) == cleaned.end())
             {
                 cleaned.push_back(trk);
@@ -310,15 +492,41 @@ struct EditorThemeData
         }
         MusicPlaylist = std::move(cleaned);
         MusicTrack = MusicPlaylist.front();
+
+        if (MusicQueue.empty())
+        {
+            for (const auto& trk : MusicPlaylist)
+            {
+                MusicQueue.push_back(EditorMusicQueueItem{trk, 1});
+            }
+        }
+        else
+        {
+            for (auto& qItem : MusicQueue)
+            {
+                fixLegacyPath(qItem.TrackPath);
+                qItem.LoopCount = std::clamp(qItem.LoopCount, 1, 5);
+            }
+        }
     }
+};
+
+struct EditorBossConfig
+{
+    bool  IsBossStage = false;
+    int   BossArchetypeId = 0; // 0: Plasma Dreadnought, 1: Pyro-Core, 2: Omega Architect
+    float BossMaxHealth = 360.0f;
 };
 
 struct EditorGamerulesData
 {
-    bool HazardZones = true;
-    bool ArenaEvents = true;
-    bool InfiniteLives = false;
+    bool  HazardZones = true;
+    bool  ArenaEvents = true;
+    bool  InfiniteLives = false;
     float BallSpeedMult = 1.0f;
+    bool  OrbitalBrickWaves = false;
+    float OrbitalBrickInterval = 9.5f;
+    int   OrbitalBrickWaveCount = 5;
 };
 
 class LevelData
@@ -385,6 +593,10 @@ public:
             item.Name = "TEMPORAL FLUX";
             item.ThemeColor = Color{65, 225, 255, 255};
             break;
+        case EditorEventType::OrbitalBrickWave:
+            item.Name = "ORBITAL BRICKS";
+            item.ThemeColor = Color{215, 95, 255, 255};
+            break;
         default:
             break;
         }
@@ -450,7 +662,10 @@ public:
             "Resources/audio/music/Game-1.ogg",
             "Resources/audio/music/Game-2.ogg",
             "Resources/audio/music/Game-3.ogg",
-            "Resources/audio/music/Game-4.ogg"
+            "Resources/audio/music/Game-4.ogg",
+            "Resources/audio/music/z1_ascent_orbital.wav",
+            "Resources/audio/music/z1_deep_space_approach.wav",
+            "Resources/audio/music/plasma_ultimate.wav"
         };
         return tracks;
     }
@@ -461,23 +676,81 @@ public:
         if (path.find("Game-2") != std::string::npos) return "TRACK 02";
         if (path.find("Game-3") != std::string::npos) return "TRACK 03";
         if (path.find("Game-4") != std::string::npos) return "TRACK 04";
+        if (path.find("z1_ascent_orbital") != std::string::npos) return "Z1 ORBITAL";
+        if (path.find("z1_deep_space") != std::string::npos) return "Z1 DEEP SPACE";
+        if (path.find("plasma_ultimate") != std::string::npos) return "PLASMA BOSS";
         return "TRACK 01";
+    }
+
+    static const char* GetBackgroundStyleLabel(EditorBackgroundStyle style)
+    {
+        switch (style)
+        {
+        case EditorBackgroundStyle::ProceduralGrid:     return "CLASSIC GRID";
+        case EditorBackgroundStyle::Zone1NeonCity:      return "Z1 NEON CITY";
+        case EditorBackgroundStyle::Zone1OrbitalAscent: return "Z1 ORBITAL";
+        case EditorBackgroundStyle::Zone1DeepSpace:     return "Z1 DEEP SPACE";
+        case EditorBackgroundStyle::VolcanicCore:       return "VOLCANIC CORE";
+        case EditorBackgroundStyle::AbyssalOcean:       return "ABYSSAL OCEAN";
+        default:                                        return "CLASSIC GRID";
+        }
+    }
+
+    static const char* GetBackgroundStageVariantLabel(EditorBackgroundStyle style, int variant)
+    {
+        if (style == EditorBackgroundStyle::Zone1NeonCity)
+        {
+            const int v = std::clamp(variant, 1, 3);
+            if (v == 1) return "OUTSKIRTS";
+            if (v == 2) return "NEON RAIN";
+            return "HIGH SKYLINE";
+        }
+        if (style == EditorBackgroundStyle::Zone1OrbitalAscent)
+        {
+            const int v = std::clamp(variant, 4, 6);
+            if (v == 4) return "CLOUD DECK";
+            if (v == 5) return "AURORA SKY";
+            return "RING GATE";
+        }
+        if (style == EditorBackgroundStyle::Zone1DeepSpace)
+        {
+            const int v = std::clamp(variant, 7, 9);
+            if (v == 7) return "ASTEROID DRIFT";
+            if (v == 8) return "PLASMA CONDUIT";
+            return "VANGUARD";
+        }
+        return "DEFAULT";
+    }
+
+    static int ClampStageVariantForStyle(EditorBackgroundStyle style, int variant)
+    {
+        if (style == EditorBackgroundStyle::Zone1NeonCity)      return std::clamp(variant, 1, 3);
+        if (style == EditorBackgroundStyle::Zone1OrbitalAscent) return std::clamp(variant, 4, 6);
+        if (style == EditorBackgroundStyle::Zone1DeepSpace)     return std::clamp(variant, 7, 9);
+        return 1;
     }
 
     static const char* GetTileDisplayName(EditorTileType type)
     {
         switch (type)
         {
-        case EditorTileType::Light:   return "Light Brick";
-        case EditorTileType::Medium:  return "Medium Brick";
-        case EditorTileType::Hard:    return "Hard Brick";
-        case EditorTileType::Special: return "Power-Up Brick";
-        case EditorTileType::Event:   return "Event Brick";
-        case EditorTileType::Metal:   return "Metal Block";
-        case EditorTileType::Bomb:    return "Bomb Brick";
-        case EditorTileType::Turret:  return "Turret";
-        case EditorTileType::Lantern: return "Lantern";
-        default:                      return "Empty";
+        case EditorTileType::Light:            return "Light Brick";
+        case EditorTileType::Medium:           return "Medium Brick";
+        case EditorTileType::Hard:             return "Hard Brick";
+        case EditorTileType::Special:          return "Power-Up Brick";
+        case EditorTileType::Event:            return "Event Brick";
+        case EditorTileType::Metal:            return "Metal Block";
+        case EditorTileType::Bomb:             return "Bomb Brick";
+        case EditorTileType::Turret:           return "Turret";
+        case EditorTileType::Lantern:          return "Lantern";
+        case EditorTileType::PatrolDrone:      return "Patrol Drone";
+        case EditorTileType::PlasmaCell:       return "Plasma Cell";
+        case EditorTileType::OrbitalBumper:    return "Orbital Bumper";
+        case EditorTileType::PlasmaSkirmisher: return "Plasma Ship";
+        case EditorTileType::PlasmaDasher:     return "Dasher Drone";
+        case EditorTileType::TopWeakDeflector: return "Top Deflector";
+        case EditorTileType::HazardZone:       return "Hazard Zone";
+        default:                               return "Empty";
         }
     }
 
@@ -585,6 +858,20 @@ public:
             return (cell.HitPoints > 3) ? GetColorForHitPoints(cell.HitPoints) : Color{255, 45, 55, 255};
         case EditorTileType::Lantern:
             return cell.LanternLightColor;
+        case EditorTileType::PatrolDrone:
+            return Color{95, 225, 255, 255};
+        case EditorTileType::PlasmaCell:
+            return Color{220, 85, 255, 255};
+        case EditorTileType::OrbitalBumper:
+            return cell.UseCustomColor ? cell.CustomColor : Color{85, 236, 255, 255};
+        case EditorTileType::PlasmaSkirmisher:
+            return Color{235, 90, 255, 255};
+        case EditorTileType::PlasmaDasher:
+            return Color{255, 75, 165, 255};
+        case EditorTileType::TopWeakDeflector:
+            return Color{255, 200, 75, 255};
+        case EditorTileType::HazardZone:
+            return Color{255, 95, 65, 255};
         default:
             return Color{35, 40, 55, 255};
         }
@@ -806,8 +1093,15 @@ public:
         {
             for (int c = 0; c < GRID_COLS; ++c)
             {
-                EditorTileType t = m_pages[pageIdx].Cells[r][c].Type;
-                if (t != EditorTileType::Empty && t != EditorTileType::Metal && t != EditorTileType::Special)
+                const EditorTileType t = m_pages[pageIdx].Cells[r][c].Type;
+                if (t != EditorTileType::Empty &&
+                    t != EditorTileType::Metal &&
+                    t != EditorTileType::Special &&
+                    t != EditorTileType::OrbitalBumper &&
+                    t != EditorTileType::PlasmaSkirmisher &&
+                    t != EditorTileType::PlasmaDasher &&
+                    t != EditorTileType::TopWeakDeflector &&
+                    t != EditorTileType::HazardZone)
                 {
                     count++;
                 }
@@ -942,10 +1236,74 @@ public:
             thm.VignetteColor = Color{16, 12, 20, 255};
             thm.MusicTrack = "Resources/audio/music/Game-4.ogg";
             break;
+        case EditorThemePreset::Zone1NeonCity:
+            thm.Name = "Z1 NEON CITY";
+            thm.BackgroundStyle = EditorBackgroundStyle::Zone1NeonCity;
+            thm.BackgroundStageVariant = 1;
+            thm.BgColor = Color{8, 12, 30, 255};
+            thm.BgSecondaryColor = Color{28, 24, 68, 255};
+            thm.AmbientColor = Color{185, 215, 245, 255};
+            thm.AmbientIntensity = 0.65f;
+            thm.PaddleConeColor = Color{85, 230, 255, 255};
+            thm.PaddleConeAngle = 66.0f;
+            thm.PaddleLightIntensity = 1.20f;
+            thm.PaddleLightRange = 460.0f;
+            thm.VignetteIntensity = 0.20f;
+            thm.MusicQueue = {{"Resources/audio/music/Game-1.ogg", 2}, {"Resources/audio/music/z1_ascent_orbital.wav", 1}};
+            thm.SyncPlaylistFromQueue();
+            return thm;
+        case EditorThemePreset::Zone1Orbital:
+            thm.Name = "Z1 ORBITAL";
+            thm.BackgroundStyle = EditorBackgroundStyle::Zone1OrbitalAscent;
+            thm.BackgroundStageVariant = 5;
+            thm.BgColor = Color{6, 10, 28, 255};
+            thm.BgSecondaryColor = Color{18, 28, 66, 255};
+            thm.AmbientColor = Color{195, 215, 245, 255};
+            thm.AmbientIntensity = 0.68f;
+            thm.PaddleConeColor = Color{110, 225, 255, 255};
+            thm.PaddleConeAngle = 68.0f;
+            thm.PaddleLightIntensity = 1.25f;
+            thm.PaddleLightRange = 470.0f;
+            thm.VignetteIntensity = 0.20f;
+            thm.MusicQueue = {{"Resources/audio/music/z1_ascent_orbital.wav", 1}, {"Resources/audio/music/Game-2.ogg", 2}};
+            thm.SyncPlaylistFromQueue();
+            return thm;
+        case EditorThemePreset::Zone1DeepSpace:
+            thm.Name = "Z1 DEEP SPACE";
+            thm.BackgroundStyle = EditorBackgroundStyle::Zone1DeepSpace;
+            thm.BackgroundStageVariant = 8;
+            thm.BgColor = Color{7, 5, 20, 255};
+            thm.BgSecondaryColor = Color{28, 12, 54, 255};
+            thm.AmbientColor = Color{205, 195, 245, 255};
+            thm.AmbientIntensity = 0.62f;
+            thm.PaddleConeColor = Color{215, 95, 255, 255};
+            thm.PaddleConeAngle = 64.0f;
+            thm.PaddleLightIntensity = 1.35f;
+            thm.PaddleLightRange = 480.0f;
+            thm.VignetteIntensity = 0.24f;
+            thm.MusicQueue = {{"Resources/audio/music/z1_deep_space_approach.wav", 1}, {"Resources/audio/music/z1_ascent_orbital.wav", 1}};
+            thm.SyncPlaylistFromQueue();
+            return thm;
+        case EditorThemePreset::PlasmaVanguard:
+            thm.Name = "PLASMA VANGUARD";
+            thm.BackgroundStyle = EditorBackgroundStyle::Zone1DeepSpace;
+            thm.BackgroundStageVariant = 9;
+            thm.BgColor = Color{10, 5, 24, 255};
+            thm.BgSecondaryColor = Color{42, 12, 68, 255};
+            thm.AmbientColor = Color{215, 180, 255, 255};
+            thm.AmbientIntensity = 0.60f;
+            thm.PaddleConeColor = Color{255, 85, 215, 255};
+            thm.PaddleConeAngle = 66.0f;
+            thm.PaddleLightIntensity = 1.45f;
+            thm.PaddleLightRange = 500.0f;
+            thm.VignetteIntensity = 0.26f;
+            thm.MusicQueue = {{"Resources/audio/music/plasma_ultimate.wav", 1}};
+            thm.SyncPlaylistFromQueue();
+            return thm;
         default:
             break;
         }
-        thm.MusicPlaylist = {thm.MusicTrack};
+        thm.SetSingleTrack(thm.MusicTrack);
         return thm;
     }
 
@@ -1190,9 +1548,16 @@ public:
                 case EditorTileType::Metal:   result += 'M'; break;
                 case EditorTileType::Bomb:    result += 'B'; break;
                 case EditorTileType::Turret:  result += 'T'; break;
-                case EditorTileType::Lantern: result += 'L'; break;
-                case EditorTileType::Event:   result += 'E'; break;
-                default:                      result += '0'; break;
+                case EditorTileType::Lantern:          result += 'L'; break;
+                case EditorTileType::Event:            result += 'E'; break;
+                case EditorTileType::PatrolDrone:      result += 'D'; break;
+                case EditorTileType::PlasmaCell:       result += 'P'; break;
+                case EditorTileType::OrbitalBumper:    result += 'O'; break;
+                case EditorTileType::PlasmaSkirmisher: result += 'K'; break;
+                case EditorTileType::PlasmaDasher:     result += 'R'; break;
+                case EditorTileType::TopWeakDeflector: result += 'V'; break;
+                case EditorTileType::HazardZone:       result += 'H'; break;
+                default:                               result += '0'; break;
                 }
             }
             result += '\n';
@@ -1229,6 +1594,13 @@ public:
                 case 'T': case 't': t = EditorTileType::Turret; break;
                 case 'L': case 'l': t = EditorTileType::Lantern; break;
                 case 'E': case 'e': t = EditorTileType::Event; break;
+                case 'D': case 'd': t = EditorTileType::PatrolDrone; break;
+                case 'P': case 'p': t = EditorTileType::PlasmaCell; break;
+                case 'O': case 'o': t = EditorTileType::OrbitalBumper; break;
+                case 'K': case 'k': t = EditorTileType::PlasmaSkirmisher; break;
+                case 'R': case 'r': t = EditorTileType::PlasmaDasher; break;
+                case 'V': case 'v': t = EditorTileType::TopWeakDeflector; break;
+                case 'H': case 'h': t = EditorTileType::HazardZone; break;
                 default:  t = EditorTileType::Empty; break;
                 }
                 SetTile(static_cast<int>(col), row, t);
@@ -1271,11 +1643,20 @@ public:
             }
             oss << "\n";
         }
+        for (const auto& mq : m_theme.MusicQueue)
+        {
+            oss << "MUSIC_QUEUE " << mq.TrackPath << " " << mq.LoopCount << "\n";
+        }
         if (!m_theme.Name.empty())
         {
             oss << "THEME_NAME " << m_theme.Name << "\n";
         }
         oss << "LIGHTING_MODE " << static_cast<int>(m_theme.Lighting) << "\n";
+        oss << "BG_STYLE " << static_cast<int>(m_theme.BackgroundStyle) << " " << m_theme.BackgroundStageVariant << "\n";
+        if (m_bossConfig.IsBossStage)
+        {
+            oss << "BOSS_CONFIG 1 " << m_bossConfig.BossArchetypeId << " " << m_bossConfig.BossMaxHealth << "\n";
+        }
         if (m_initialEvent != ArenaEventType::None)
         {
             oss << "INIT_EVENT " << static_cast<int>(m_initialEvent) << "\n";
@@ -1283,7 +1664,10 @@ public:
         oss << "RULES " << (m_rules.HazardZones ? 1 : 0) << " "
             << (m_rules.ArenaEvents ? 1 : 0) << " "
             << (m_rules.InfiniteLives ? 1 : 0) << " "
-            << m_rules.BallSpeedMult << "\n";
+            << m_rules.BallSpeedMult << " "
+            << (m_rules.OrbitalBrickWaves ? 1 : 0) << " "
+            << m_rules.OrbitalBrickInterval << " "
+            << m_rules.OrbitalBrickWaveCount << "\n";
         for (const auto& ev : m_eventQueue)
         {
             oss << "EVENT " << static_cast<int>(ev.Type) << " " << ev.TriggerDelay << "\n";
@@ -1329,6 +1713,21 @@ public:
                             << static_cast<int>(cell.LanternLightColor.b) << " "
                             << cell.LanternLightRadius << " "
                             << cell.LanternLightIntensity << "\n";
+                        oss << "META_EXT " << p << " " << r << " " << c << " "
+                            << cell.MoveAmplitudeX << " "
+                            << cell.MoveSpeed << " "
+                            << cell.MovePhase << " "
+                            << cell.EntityRadius << " "
+                            << cell.EntityBounceBoost << " "
+                            << cell.EntityAttackCooldown << " "
+                            << cell.EntityAttackSpeed << " "
+                            << cell.EntityDamage << " "
+                            << (cell.RequiredToClear ? 1 : 0) << " "
+                            << cell.HazardEffect << " "
+                            << cell.VisualSkin << " "
+                            << cell.DroneSpawnMode << " "
+                            << cell.DroneSpawnZone << " "
+                            << cell.DroneSpecificMob << "\n";
                     }
                 }
             }
@@ -1353,7 +1752,9 @@ public:
         m_pages.clear();
         m_eventQueue.clear();
         m_initialEvent = ArenaEventType::None;
+        m_bossConfig = EditorBossConfig{};
         m_activePageIndex = 0;
+        bool hasImportedMusicQueue = false;
 
         std::istringstream stream(text);
         std::string line;
@@ -1433,6 +1834,27 @@ public:
                 {
                     m_theme.MusicPlaylist = std::move(pl);
                     m_theme.MusicTrack = m_theme.MusicPlaylist.front();
+                    m_theme.MusicQueue.clear();
+                    for (const auto& t : m_theme.MusicPlaylist)
+                    {
+                        m_theme.MusicQueue.push_back(EditorMusicQueueItem{t, 1});
+                    }
+                    m_theme.ClampValues();
+                }
+            }
+            else if (tag == "MUSIC_QUEUE")
+            {
+                std::string trk;
+                int loops = 1;
+                if (ls >> trk >> loops)
+                {
+                    if (!hasImportedMusicQueue)
+                    {
+                        m_theme.MusicQueue.clear();
+                        hasImportedMusicQueue = true;
+                    }
+                    m_theme.MusicQueue.push_back(EditorMusicQueueItem{trk, std::clamp(loops, 1, 5)});
+                    m_theme.SyncPlaylistFromQueue();
                     m_theme.ClampValues();
                 }
             }
@@ -1449,6 +1871,32 @@ public:
                 if (ls >> lmInt)
                 {
                     m_theme.Lighting = static_cast<LightingMode>(std::clamp(lmInt, 0, 2));
+                }
+            }
+            else if (tag == "BG_STYLE")
+            {
+                int bgInt = 0;
+                int varInt = 1;
+                if (ls >> bgInt)
+                {
+                    m_theme.BackgroundStyle = static_cast<EditorBackgroundStyle>(
+                        std::clamp(bgInt, 0, static_cast<int>(EditorBackgroundStyle::Count) - 1));
+                    if (ls >> varInt)
+                    {
+                        m_theme.BackgroundStageVariant = std::clamp(varInt, 1, 9);
+                    }
+                }
+            }
+            else if (tag == "BOSS_CONFIG")
+            {
+                int isBoss = 0;
+                int arch = 0;
+                float maxHp = 360.0f;
+                if (ls >> isBoss >> arch >> maxHp)
+                {
+                    m_bossConfig.IsBossStage = (isBoss != 0);
+                    m_bossConfig.BossArchetypeId = std::clamp(arch, 0, 2);
+                    m_bossConfig.BossMaxHealth = std::clamp(maxHp, 100.0f, 3000.0f);
                 }
             }
             else if (tag == "INIT_EVENT")
@@ -1470,12 +1918,18 @@ public:
             {
                 int hz = 1, ar = 1, inf = 0;
                 float spd = 1.0f;
+                int orbWaves = 0;
+                float orbInt = 9.5f;
+                int orbCnt = 5;
                 if (ls >> hz >> ar >> inf)
                 {
                     m_rules.HazardZones = (hz != 0);
                     m_rules.ArenaEvents = (ar != 0);
                     m_rules.InfiniteLives = (inf != 0);
                     if (ls >> spd) m_rules.BallSpeedMult = spd;
+                    if (ls >> orbWaves) m_rules.OrbitalBrickWaves = (orbWaves != 0);
+                    if (ls >> orbInt) m_rules.OrbitalBrickInterval = std::clamp(orbInt, 4.0f, 25.0f);
+                    if (ls >> orbCnt) m_rules.OrbitalBrickWaveCount = std::clamp(orbCnt, 2, 10);
                 }
             }
             else if (tag == "EVENT")
@@ -1563,6 +2017,40 @@ public:
                     }
                 }
             }
+            else if (tag == "META_EXT")
+            {
+                size_t p = 0;
+                int r = 0, c = 0;
+                float ampX = 160.0f, spd = 1.6f, phase = 0.0f, rad = 30.0f, boost = 1.45f;
+                float atkCd = 3.0f, atkSpd = 340.0f, dmg = 22.0f;
+                int req = 1, haz = 0;
+                if (ls >> p >> r >> c >> ampX >> spd >> phase >> rad >> boost >> atkCd >> atkSpd >> dmg >> req >> haz)
+                {
+                    if (p < m_pages.size() && r >= 0 && r < GRID_ROWS && c >= 0 && c < GRID_COLS)
+                    {
+                        auto& cell = m_pages[p].Cells[r][c];
+                        cell.MoveAmplitudeX = ampX;
+                        cell.MoveSpeed = spd;
+                        cell.MovePhase = phase;
+                        cell.EntityRadius = rad;
+                        cell.EntityBounceBoost = boost;
+                        cell.EntityAttackCooldown = atkCd;
+                        cell.EntityAttackSpeed = atkSpd;
+                        cell.EntityDamage = dmg;
+                        cell.RequiredToClear = (req != 0);
+                        cell.HazardEffect = haz;
+                        int vSkin = 0, dMode = 1, dZone = 0, dMob = 0;
+                        if (ls >> vSkin >> dMode >> dZone >> dMob)
+                        {
+                            cell.VisualSkin = vSkin;
+                            cell.DroneSpawnMode = dMode;
+                            cell.DroneSpawnZone = dZone;
+                            cell.DroneSpecificMob = dMob;
+                        }
+                        cell.ClampValues();
+                    }
+                }
+            }
             else if (currentPage >= 0 && currentRow < GRID_ROWS)
             {
                 for (size_t col = 0; col < line.size() && col < static_cast<size_t>(GRID_COLS); ++col)
@@ -1579,6 +2067,13 @@ public:
                     case 'T': case 't': t = EditorTileType::Turret; break;
                     case 'L': case 'l': t = EditorTileType::Lantern; break;
                     case 'E': case 'e': t = EditorTileType::Event; break;
+                    case 'D': case 'd': t = EditorTileType::PatrolDrone; break;
+                    case 'P': case 'p': t = EditorTileType::PlasmaCell; break;
+                    case 'O': case 'o': t = EditorTileType::OrbitalBumper; break;
+                    case 'K': case 'k': t = EditorTileType::PlasmaSkirmisher; break;
+                    case 'R': case 'r': t = EditorTileType::PlasmaDasher; break;
+                    case 'V': case 'v': t = EditorTileType::TopWeakDeflector; break;
+                    case 'H': case 'h': t = EditorTileType::HazardZone; break;
                     default:  t = EditorTileType::Empty; break;
                     }
                     m_pages[currentPage].Cells[currentRow][col] = EditorCellData::CreateDefaultForType(t);
@@ -1682,6 +2177,9 @@ public:
     [[nodiscard]] EditorGamerulesData& GetGamerules() noexcept { return m_rules; }
     [[nodiscard]] const EditorGamerulesData& GetGamerules() const noexcept { return m_rules; }
 
+    [[nodiscard]] EditorBossConfig& GetBossConfig() noexcept { return m_bossConfig; }
+    [[nodiscard]] const EditorBossConfig& GetBossConfig() const noexcept { return m_bossConfig; }
+
     [[nodiscard]] std::vector<EditorEventItem>& GetEventQueue() noexcept { return m_eventQueue; }
     [[nodiscard]] const std::vector<EditorEventItem>& GetEventQueue() const noexcept { return m_eventQueue; }
 
@@ -1736,6 +2234,7 @@ private:
     std::array<EditorCellData, static_cast<size_t>(EditorTileType::Count)> m_palettePresets{};
     EditorThemeData m_theme{};
     EditorGamerulesData m_rules{};
+    EditorBossConfig m_bossConfig{};
     std::vector<EditorEventItem> m_eventQueue{};
     EventSortFilter m_sortFilter = EventSortFilter::Clockwise;
     ArenaEventType m_initialEvent = ArenaEventType::None;

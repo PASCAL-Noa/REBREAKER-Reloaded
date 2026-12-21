@@ -1216,7 +1216,24 @@ void StoryScene::OnFireBallExploded(const Vector2f& center, float radius)
 
 void StoryScene::OnStormStrikePath(const std::vector<Vector2f>& nodes, float strikeRadius, int damage)
 {
-    if (!IsBossEncounter() || !mp_context || nodes.empty()) return;
+    if (!mp_context || nodes.empty()) return;
+
+    // 1. Damage all Zone 1 Act III mobs & orbital bricks struck by Storm Lightning!
+    if (m_act3Encounter.IsActive())
+    {
+        const Act3StepResult mobRes = m_act3Encounter.ApplySegmentDamage(nodes, strikeRadius + 12.0f, std::max(2, damage));
+        if (mobRes.BonusScore > 0) m_scoreManager.AddScore(mobRes.BonusScore);
+        for (const auto& p : mobRes.Particles) SpawnExplosionParticles(p.Position, p.Tint, p.Count);
+        for (const auto& drop : mobRes.PowerUpDrops) SpawnPowerUpCapsule(drop.Position, drop.Type);
+        if (m_audioEnabled)
+        {
+            for (const auto& sfx : mobRes.SfxTriggers)
+                if (sfx.SfxId != 0) mp_context->Audio.PlaySfx(sfx.SfxId, sfx.Volume, sfx.Pitch);
+        }
+        if (mobRes.ScreenShakeIntensity > 0.1f) TweenEffects::Shake(m_registry, m_camera, 0.20f, mobRes.ScreenShakeIntensity);
+    }
+
+    if (!IsBossEncounter()) return;
     const auto& rt = m_bossFsm.GetRuntime();
     if (rt.IsDefeated() || !rt.MainBodyVisible) return;
 
@@ -1243,6 +1260,21 @@ void StoryScene::OnStormStrikePath(const std::vector<Vector2f>& nodes, float str
             break;
         }
     }
+}
+
+void StoryScene::OnAreaDamagePulse(const Vector2f& center, float radius, int damage, bool continuous)
+{
+    if (!mp_context || !m_act3Encounter.IsActive()) return;
+    const Act3StepResult mobRes = m_act3Encounter.ApplyAreaDamage(center, radius, damage, continuous);
+    if (mobRes.BonusScore > 0) m_scoreManager.AddScore(mobRes.BonusScore);
+    for (const auto& p : mobRes.Particles) SpawnExplosionParticles(p.Position, p.Tint, p.Count);
+    for (const auto& drop : mobRes.PowerUpDrops) SpawnPowerUpCapsule(drop.Position, drop.Type);
+    if (m_audioEnabled)
+    {
+        for (const auto& sfx : mobRes.SfxTriggers)
+            if (sfx.SfxId != 0) mp_context->Audio.PlaySfx(sfx.SfxId, sfx.Volume, sfx.Pitch);
+    }
+    if (mobRes.ScreenShakeIntensity > 0.1f) TweenEffects::Shake(m_registry, m_camera, 0.20f, mobRes.ScreenShakeIntensity);
 }
 
 void StoryScene::OnPowerUpCollected(PowerUpType type)

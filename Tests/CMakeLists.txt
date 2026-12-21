@@ -20,6 +20,7 @@ add_executable(RebreakerTests
     "${CMAKE_SOURCE_DIR}/Game/source/Story/Boss/BossArchetypes.cpp"
     "${CMAKE_SOURCE_DIR}/Game/source/Story/Boss/PlasmaBossArena.cpp"
     "${CMAKE_SOURCE_DIR}/Game/source/Story/Boss/PlasmaBossArenaRender.cpp"
+    "${CMAKE_SOURCE_DIR}/Game/source/Story/CampaignLevelConverter.cpp"
 )
 
 target_include_directories(RebreakerTests PRIVATE "${CMAKE_SOURCE_DIR}/Game/include")

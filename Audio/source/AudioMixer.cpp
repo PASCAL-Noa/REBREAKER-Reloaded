@@ -33,8 +33,6 @@ struct MusicTrack
 struct EditModeFilterState
 {
     std::atomic<float> mix{0.0f}; // 0.0 = Play Mode (full bandwidth), 1.0 = Edit Mode (muffled/softened)
-    std::array<float, 8> z1{};
-    std::array<float, 8> z2{};
 };
 
 namespace
@@ -120,11 +118,15 @@ struct AudioMixer::Impl
     void AttachEditModeFilter(sf::Music& music) const
     {
         auto st = filterState;
-        music.setEffectProcessor([st](const float* inputFrames,
+        // Per-stream filter state (prevents data race / IIR crackle when activeTrack & fadingTrack crossfade simultaneously!)
+        std::array<float, 8> z1{};
+        std::array<float, 8> z2{};
+        float startupRamp = 0.0f;
+        music.setEffectProcessor([st, z1, z2, startupRamp](const float* inputFrames,
                                       unsigned int& inputFrameCount,
                                       float* outputFrames,
                                       unsigned int& outputFrameCount,
-                                      unsigned int frameChannelCount) {
+                                      unsigned int frameChannelCount) mutable {
             const unsigned int frames = std::min(inputFrameCount, outputFrameCount);
             inputFrameCount = frames;
             outputFrameCount = frames;
@@ -134,31 +136,47 @@ struct AudioMixer::Impl
             }
 
             const float mix = std::clamp(st->mix.load(std::memory_order_relaxed), 0.0f, 1.0f);
-            const size_t totalSamples = static_cast<size_t>(frames) * static_cast<size_t>(frameChannelCount);
+            const unsigned int maxCh = std::min(frameChannelCount, 8u);
+            const float rampStep = 1.0f / 256.0f; // ~5.8ms anti-click micro-fade-in on stream start
+
             if (mix <= 0.001f)
             {
-                std::copy(inputFrames, inputFrames + totalSamples, outputFrames);
+                if (startupRamp >= 1.0f)
+                {
+                    const size_t totalSamples = static_cast<size_t>(frames) * static_cast<size_t>(frameChannelCount);
+                    std::copy(inputFrames, inputFrames + totalSamples, outputFrames);
+                    return;
+                }
+                for (unsigned int f = 0; f < frames; ++f)
+                {
+                    startupRamp = std::min(1.0f, startupRamp + rampStep);
+                    const size_t base = static_cast<size_t>(f) * static_cast<size_t>(frameChannelCount);
+                    for (unsigned int ch = 0; ch < frameChannelCount; ++ch)
+                    {
+                        outputFrames[base + ch] = inputFrames[base + ch] * startupRamp;
+                    }
+                }
                 return;
             }
 
             // Smooth 2-pole cascaded RC low-pass filter (~650 Hz warm muffled cutoff at mix=1.0)
             const float alpha = 1.0f - 0.915f * mix;
-            const unsigned int maxCh = std::min(frameChannelCount, 8u);
             for (unsigned int f = 0; f < frames; ++f)
             {
+                startupRamp = std::min(1.0f, startupRamp + rampStep);
                 const size_t base = static_cast<size_t>(f) * static_cast<size_t>(frameChannelCount);
                 for (unsigned int ch = 0; ch < maxCh; ++ch)
                 {
                     const float x = inputFrames[base + ch];
-                    float s1 = st->z1[ch] + alpha * (x - st->z1[ch]);
-                    float s2 = st->z2[ch] + alpha * (s1 - st->z2[ch]);
-                    st->z1[ch] = s1;
-                    st->z2[ch] = s2;
-                    outputFrames[base + ch] = x * (1.0f - mix) + s2 * mix;
+                    const float s1 = z1[ch] + alpha * (x - z1[ch]);
+                    const float s2 = z2[ch] + alpha * (s1 - z2[ch]);
+                    z1[ch] = s1;
+                    z2[ch] = s2;
+                    outputFrames[base + ch] = (x * (1.0f - mix) + s2 * mix) * startupRamp;
                 }
                 for (unsigned int ch = maxCh; ch < frameChannelCount; ++ch)
                 {
-                    outputFrames[base + ch] = inputFrames[base + ch];
+                    outputFrames[base + ch] = inputFrames[base + ch] * startupRamp;
                 }
             }
         });
@@ -815,12 +833,14 @@ void AudioMixer::StopMusic() const
 
     if (activeMusic)
     {
+        activeMusic->setVolume(0.0f);
         activeMusic->stop();
         std::lock_guard<std::mutex> aLock(ResourceManager::GetAudioDecodeMutex());
         activeMusic.reset();
     }
     if (fadingMusic)
     {
+        fadingMusic->setVolume(0.0f);
         fadingMusic->stop();
         std::lock_guard<std::mutex> aLock(ResourceManager::GetAudioDecodeMutex());
         fadingMusic.reset();

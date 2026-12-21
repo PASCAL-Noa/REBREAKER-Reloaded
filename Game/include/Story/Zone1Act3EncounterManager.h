@@ -52,6 +52,10 @@ struct Act3Mob
     // Dasher:     0 = patrol, 1 = telegraphing lock-on, 2 = dashing, 3 = returning/respawn
     int         ActionState = 0;
     float       ActionTimer = 2.5f;
+    float       AttackCooldown = 2.8f;
+    float       AttackSpeed = 340.0f;
+    float       AttackDamage = 22.0f;
+    float       BounceBoost = 1.48f;
     bool        Alive = true;
 };
 
@@ -116,6 +120,11 @@ public:
     void ClearAll();
 
     void SpawnWaveEntities(int stageInChapter, int waveIndex);
+    void SpawnCustomMob(Act3MobKind kind, const Vector2f& homePos, float ampX, float speed, float phase,
+                        int hp, float attackCooldown, float attackSpeed, float damage, float bounceBoost);
+    // Called when a Patrol Drone is destroyed: emits distress wave + spawns zone-filtered reinforcement mob!
+    uint32_t TriggerDroneReinforcement(const Vector2f& pos, int spawnMode, int spawnZone, int specificMob);
+    void ConfigureOrbitalWaves(bool enabled, float intervalSec, int countPerWave);
     void TriggerOrbitalBrickWave(int count);
 
     [[nodiscard]] bool IsActive() const noexcept { return m_active; }
@@ -124,6 +133,11 @@ public:
                         const Vector2f& paddlePos, const Vector2f& paddleHalfSize,
                         std::vector<BallPhysicsProxy>& balls);
 
+    // Power-up & Ultimate vulnerability hooks (Lasers, Storm Lightning, Plasma Orbs, FireBall, Bomb blasts)
+    Act3StepResult ApplyAreaDamage(const Vector2f& center, float radius, int damage, bool respectCooldown = false);
+    Act3StepResult ApplySegmentDamage(const std::vector<Vector2f>& nodes, float radius, int damage);
+    Act3StepResult CheckLaserHits(const std::vector<std::pair<uint32_t, Vector2f>>& lasers, std::vector<uint32_t>& outConsumedLasers);
+
     void Render(Renderer& render) const;
     void RenderLights(Renderer& render) const;
 
@@ -131,7 +145,9 @@ private:
     PowerUpType RollRandomPowerUp();
 
     bool  m_active = false;
+    bool  m_orbitalWavesEnabled = true;
     int   m_stageInChapter = 7;
+    int   m_orbitalWaveCount = 5;
     float m_time = 0.0f;
     float m_orbitalWaveTimer = 6.5f;
     float m_orbitalWaveInterval = 10.0f;
@@ -157,4 +173,5 @@ private:
     uint32_t m_dasherLaunchSfxId = 0;
     uint32_t m_deflectorBounceSfxId = 0;
     uint32_t m_mobDestroySfxId = 0;
+    uint32_t m_droneReinforceSfxId = 0;
 };

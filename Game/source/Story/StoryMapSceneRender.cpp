@@ -108,14 +108,20 @@ void StoryMapScene::RenderHeader(const GameContext& context, const RectBox& mapB
 
     // Main title next to BACK button
     const float titleX = mapBackBtn.X + mapBackBtn.W * 0.5f + 42.0f;
-    context.Render.DrawText("STORY CAMPAIGN", m_fontId, 68.0f,
+    context.Render.DrawText("STORY MODE", m_fontId, 68.0f,
                             Transform2D{Vector2f{titleX, 34.0f}},
                             Color{245, 250, 255, 255});
 
-    // Compact progression badges + overall campaign completion bar on top-right
+    // Compact progression badges + overall completion bar (scoped to currently playable Chapter 1 stages)
+    const int playableCleared = campaign.GetChapterClearedCount(0);
+    const int playableTotal = std::max(1, campaign.GetChapterNodeCount(0));
+    const int playableStars = campaign.GetChapterStars(0);
+    const int playableMaxStars = std::max(1, campaign.GetChapterMaxStars(0));
+    const float pct = std::clamp(static_cast<float>(playableStars) / static_cast<float>(playableMaxStars), 0.0f, 1.0f);
+
     const float badgeY = 76.0f;
     const float badgeH = 56.0f;
-    const std::string starsStr = std::to_string(campaign.GetTotalStars()) + " / " + std::to_string(campaign.GetMaxStars());
+    const std::string starsStr = std::to_string(playableStars) + " / " + std::to_string(playableMaxStars);
     const float starsW = 190.0f;
     const float starsCX = viewSize.X - marginX - starsW * 0.5f;
     context.Render.DrawRectangle(starsW, badgeH, Transform2D{Vector2f{starsCX, badgeY}}, Color{18, 25, 42, 245});
@@ -125,7 +131,7 @@ void StoryMapScene::RenderHeader(const GameContext& context, const RectBox& mapB
                                     Transform2D{Vector2f{starsCX + 18.0f, badgeY - 2.0f}},
                                     Color{255, 238, 170, 255});
 
-    const std::string stageStr = "STAGES  " + std::to_string(campaign.GetTotalClearedCount()) + " / " + std::to_string(campaign.GetNodeCount());
+    const std::string stageStr = "STAGES  " + std::to_string(playableCleared) + " / " + std::to_string(playableTotal);
     const float stagesW = 248.0f;
     const float stagesCX = starsCX - starsW * 0.5f - 20.0f - stagesW * 0.5f;
     context.Render.DrawRectangle(stagesW, badgeH, Transform2D{Vector2f{stagesCX, badgeY}}, Color{18, 25, 42, 245});
@@ -135,7 +141,6 @@ void StoryMapScene::RenderHeader(const GameContext& context, const RectBox& mapB
                                     Color{232, 242, 255, 255});
 
     // Overall campaign completion bar (shows instant % mastery)
-    const float pct = campaign.GetCampaignCompletionRatio();
     const int pctInt = static_cast<int>(std::round(pct * 100.0f));
     const float progW = 270.0f;
     const float progCX = stagesCX - stagesW * 0.5f - 24.0f - progW * 0.5f;
@@ -214,56 +219,90 @@ void StoryMapScene::RenderWorldRegions(const GameContext& context, const RectBox
                                      WithAlpha(t.PrimaryAccent, isFocused ? 220 : 100));
 
         // Chapter label + sector name (clear visual hierarchy)
+        const bool chapterPlayable = StoryData::IsChapterPlayable(i);
         const float leftPad = cx - sectorW * 0.5f + 28.0f;
         context.Render.DrawText(t.ChapterLabel, m_bodyFontId, 20.0f,
                                 Transform2D{Vector2f{leftPad, mapTop + 12.0f}},
-                                isFocused ? t.PrimaryAccent : ScaleColor(t.PrimaryAccent, 0.85f, 230));
-        context.Render.DrawText(t.SectorName, m_fontId, 44.0f,
+                                chapterPlayable ? (isFocused ? t.PrimaryAccent : ScaleColor(t.PrimaryAccent, 0.85f, 230))
+                                                : Color{125, 138, 165, 190});
+        context.Render.DrawText(chapterPlayable ? t.SectorName : "LOCKED SECTOR", m_fontId, 40.0f,
                                 Transform2D{Vector2f{leftPad, mapTop + 34.0f}},
-                                Colors::White);
+                                chapterPlayable ? Colors::White : Color{155, 168, 192, 210});
 
-        // Sector clear progress pill + star mastery on top-right
-        const int chCleared = campaign.GetChapterClearedCount(i);
-        const int chTotal = campaign.GetChapterNodeCount(i);
-        const int chStars = campaign.GetChapterStars(i);
-        const int chMaxStars = std::max(1, campaign.GetChapterMaxStars(i));
-        const bool chPerfect = campaign.IsChapterPerfect(i);
-        const bool allCleared = (chCleared >= chTotal);
-
-        const std::string clearStr = chPerfect ? "100%" : (std::to_string(chCleared) + " / " + std::to_string(chTotal));
-        const float pillW = chPerfect ? 104.0f : 92.0f;
-        const float pillH = 42.0f;
-        const float pillCX = cx + sectorW * 0.5f - 28.0f - pillW * 0.5f;
-        context.Render.DrawRectangle(pillW, pillH, Transform2D{Vector2f{pillCX, headerCY - 2.0f}},
-                                     chPerfect ? Color{62, 50, 14, 245} : (allCleared ? Color{22, 46, 40, 238} : Color{12, 17, 28, 225}));
-        context.Render.DrawRectangleOutline(pillW, pillH, Transform2D{Vector2f{pillCX, headerCY - 2.0f}},
-                                            chPerfect ? Color{255, 218, 72, 250} : (allCleared ? Color{72, 224, 152, 230} : WithAlpha(t.PrimaryAccent, 130)), 2.0f);
-        context.Render.DrawTextCentered(clearStr, m_fontId, 32.0f,
-                                        Transform2D{Vector2f{pillCX, headerCY - 4.0f}},
-                                        chPerfect ? Color{255, 230, 100, 255} : (allCleared ? Color{110, 245, 180, 255} : Color{218, 230, 248, 245}));
-
-        // Sector star count beside clear pill
-        const float starBadgeCX = pillCX - pillW * 0.5f - 66.0f;
-        DrawStarShape(context, Vector2f{starBadgeCX - 28.0f, headerCY - 2.0f}, 12.0f,
-                      chStars > 0 ? Color{255, 215, 65, 255} : Color{45, 56, 78, 210},
-                      chStars > 0 ? Color{255, 245, 175, 255} : Color{95, 110, 140, 210});
-        context.Render.DrawTextCentered(std::to_string(chStars) + "/" + std::to_string(chMaxStars), m_fontId, 30.0f,
-                                        Transform2D{Vector2f{starBadgeCX + 12.0f, headerCY - 4.0f}},
-                                        chStars > 0 ? Color{255, 234, 155, 255} : Color{155, 168, 195, 225});
-
-        // Sleek chapter mastery bar along bottom of sector header
-        const float chRatio = static_cast<float>(chStars) / static_cast<float>(chMaxStars);
-        if (chRatio > 0.005f)
+        if (chapterPlayable)
         {
-            const float fillW = (sectorW - 4.0f) * chRatio;
-            context.Render.DrawRectangle(fillW, 5.0f,
-                                         Transform2D{Vector2f{(cx - sectorW * 0.5f + 2.0f) + fillW * 0.5f, mapTop + headerH - 1.0f}},
-                                         chPerfect ? Color{255, 218, 72, 255} : t.PrimaryAccent);
+            // Sector clear progress pill + star mastery on top-right
+            const int chCleared = campaign.GetChapterClearedCount(i);
+            const int chTotal = campaign.GetChapterNodeCount(i);
+            const int chStars = campaign.GetChapterStars(i);
+            const int chMaxStars = std::max(1, campaign.GetChapterMaxStars(i));
+            const bool chPerfect = campaign.IsChapterPerfect(i);
+            const bool allCleared = (chCleared >= chTotal);
+
+            const std::string clearStr = chPerfect ? "100%" : (std::to_string(chCleared) + " / " + std::to_string(chTotal));
+            const float pillW = chPerfect ? 104.0f : 92.0f;
+            const float pillH = 42.0f;
+            const float pillCX = cx + sectorW * 0.5f - 28.0f - pillW * 0.5f;
+            context.Render.DrawRectangle(pillW, pillH, Transform2D{Vector2f{pillCX, headerCY - 2.0f}},
+                                         chPerfect ? Color{62, 50, 14, 245} : (allCleared ? Color{22, 46, 40, 238} : Color{12, 17, 28, 225}));
+            context.Render.DrawRectangleOutline(pillW, pillH, Transform2D{Vector2f{pillCX, headerCY - 2.0f}},
+                                                chPerfect ? Color{255, 218, 72, 250} : (allCleared ? Color{72, 224, 152, 230} : WithAlpha(t.PrimaryAccent, 130)), 2.0f);
+            context.Render.DrawTextCentered(clearStr, m_fontId, 32.0f,
+                                            Transform2D{Vector2f{pillCX, headerCY - 4.0f}},
+                                            chPerfect ? Color{255, 230, 100, 255} : (allCleared ? Color{110, 245, 180, 255} : Color{218, 230, 248, 245}));
+
+            // Sector star count beside clear pill
+            const float starBadgeCX = pillCX - pillW * 0.5f - 66.0f;
+            DrawStarShape(context, Vector2f{starBadgeCX - 28.0f, headerCY - 2.0f}, 12.0f,
+                          chStars > 0 ? Color{255, 215, 65, 255} : Color{45, 56, 78, 210},
+                          chStars > 0 ? Color{255, 245, 175, 255} : Color{95, 110, 140, 210});
+            context.Render.DrawTextCentered(std::to_string(chStars) + "/" + std::to_string(chMaxStars), m_fontId, 30.0f,
+                                            Transform2D{Vector2f{starBadgeCX + 12.0f, headerCY - 4.0f}},
+                                            chStars > 0 ? Color{255, 234, 155, 255} : Color{155, 168, 195, 225});
+
+            // Sleek chapter mastery bar along bottom of sector header
+            const float chRatio = static_cast<float>(chStars) / static_cast<float>(chMaxStars);
+            if (chRatio > 0.005f)
+            {
+                const float fillW = (sectorW - 4.0f) * chRatio;
+                context.Render.DrawRectangle(fillW, 5.0f,
+                                             Transform2D{Vector2f{(cx - sectorW * 0.5f + 2.0f) + fillW * 0.5f, mapTop + headerH - 1.0f}},
+                                             chPerfect ? Color{255, 218, 72, 255} : t.PrimaryAccent);
+            }
+        }
+        else
+        {
+            // Dark frosted COMING SOON veil masking Chapters 2 & 3 completely
+            const float bodyH = mapRect.H - headerH - 4.0f;
+            const float bodyCY = mapTop + headerH + bodyH * 0.5f + 2.0f;
+            context.Render.DrawRectangle(sectorW - 4.0f, bodyH, Transform2D{Vector2f{cx, bodyCY}}, Color{7, 9, 16, 224});
+
+            // Subtle diagonal scan bars inside masked region
+            for (float sy = mapTop + headerH + 26.0f; sy < mapTop + mapRect.H - 20.0f; sy += 34.0f)
+            {
+                context.Render.DrawLine(Vector2f{cx - sectorW * 0.44f, sy}, Vector2f{cx + sectorW * 0.44f, sy},
+                                        Color{110, 130, 175, 22}, 1.5f);
+            }
+
+            // Centered COMING SOON placard with padlock icon
+            const float cardW = std::min(sectorW - 40.0f, 310.0f);
+            const float cardH = 148.0f;
+            context.Render.DrawRectangle(cardW, cardH, Transform2D{Vector2f{cx, bodyCY}}, Color{14, 18, 32, 245});
+            context.Render.DrawRectangleOutline(cardW, cardH, Transform2D{Vector2f{cx, bodyCY}}, WithAlpha(t.PrimaryAccent, 145), 2.2f);
+            DrawPadlockIcon(context, Vector2f{cx, bodyCY - 34.0f}, 1.25f, WithAlpha(t.PrimaryAccent, 225));
+            context.Render.DrawTextCentered("COMING SOON", m_fontId, 44.0f,
+                                            Transform2D{Vector2f{cx, bodyCY + 16.0f}},
+                                            Color{235, 242, 255, 245});
+            context.Render.DrawTextCentered("NEXT UPDATE", m_bodyFontId, 16.0f,
+                                            Transform2D{Vector2f{cx, bodyCY + 50.0f}},
+                                            Color{140, 158, 190, 210});
         }
 
         // Sector border
-        const Color borderCol = isFocused ? WithAlpha(t.PrimaryAccent, 225) : WithAlpha(t.PrimaryAccent, 85);
-        context.Render.DrawRectangleOutline(sectorW, mapRect.H, Transform2D{Vector2f{cx, mapRect.Y}}, borderCol, isFocused ? 2.8f : 1.6f);
+        const Color borderCol = chapterPlayable
+            ? (isFocused ? WithAlpha(t.PrimaryAccent, 225) : WithAlpha(t.PrimaryAccent, 85))
+            : Color{70, 82, 110, 120};
+        context.Render.DrawRectangleOutline(sectorW, mapRect.H, Transform2D{Vector2f{cx, mapRect.Y}}, borderCol, (chapterPlayable && isFocused) ? 2.8f : 1.6f);
     }
 }
 
@@ -274,6 +313,10 @@ void StoryMapScene::RenderPaths(const GameContext& context, const RectBox& mapRe
 
     for (size_t i = 0; i + 1 < nodes.size(); ++i)
     {
+        if (!StoryData::IsNodePlayable(static_cast<int>(i)) || !StoryData::IsNodePlayable(static_cast<int>(i + 1)))
+        {
+            continue;
+        }
         const Vector2f p1 = ComputeNodeScreenPos(static_cast<int>(i), mapRect);
         const Vector2f p2 = ComputeNodeScreenPos(static_cast<int>(i + 1), mapRect);
         const bool fromCleared = campaign.IsNodeCleared(static_cast<int>(i));
@@ -412,6 +455,7 @@ void StoryMapScene::RenderNodes(const GameContext& context, const RectBox& mapRe
 
     for (int i = 0; i < static_cast<int>(nodes.size()); ++i)
     {
+        if (!StoryData::IsNodePlayable(i)) continue;
         const auto& node = nodes[static_cast<size_t>(i)];
         const auto& theme = StoryData::GetThemeForChapter(node.ChapterIndex);
         const StoryNodeStatus status = campaign.GetNodeStatus(i);

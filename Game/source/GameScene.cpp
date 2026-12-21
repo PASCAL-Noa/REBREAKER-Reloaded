@@ -264,6 +264,13 @@ void GameScene::OnInit(GameContext& context)
         {
             HandleBrickCollision(bEntity, NULL_ENTITY, false, true, 1);
         });
+        mp_eventSystem->SetPaddleHitCallback([this](float dmg, const Vector2f& hitPos)
+        {
+            if (mp_context && !IsPaddleExploding())
+            {
+                DamagePaddle(dmg, hitPos, *mp_context);
+            }
+        });
         mp_eventSystem->SetScoreCallback([this](uint32_t s, uint32_t m)
         {
             m_scoreManager.AddScore(s * m);
@@ -2137,6 +2144,7 @@ void GameScene::ExplodeFireBall(Entity ballEntity, const Vector2f& explosionCent
     }
 
     OnFireBallExploded(explosionCenter, aoeRadius);
+    OnAreaDamagePulse(explosionCenter, aoeRadius, 3, false);
 
     SpawnFireExplosionParticles(explosionCenter, aoeRadius, 45);
     SpawnLightFlash(explosionCenter, 500.0f, Color{255, 170, 60, 255}, 2.2f, 0.45f);
@@ -3074,6 +3082,7 @@ void GameScene::DetonateBombBrick(Entity initialBomb)
         const float blastLightRadius = (blastTier == 0) ? 450.0f : (blastTier == 2 ? 850.0f : 650.0f);
         SpawnFireExplosionParticles(bombPos, blastVisualRadius, blastTier == 2 ? 48 : 35);
         SpawnLightFlash(bombPos, blastLightRadius, Color{255, 210, 110, 255}, 2.6f, 0.55f);
+        OnAreaDamagePulse(bombPos, std::max(blastVisualRadius, 125.0f) + 32.0f, 3, false);
 
         m_registry.DestroyEntityDeferred(currentBomb);
 
@@ -5916,6 +5925,7 @@ void GameScene::UpdateUltimateAbilities(float dt)
                 SpawnExplosionParticles(it->Position, Color{80, 200, 255, 230}, 4);
             }
         }
+        OnAreaDamagePulse(it->Position, hitRadius + 16.0f, std::max(1, it->Damage), true);
 
         // Wall collisions (same rules as ball: playfield bounds are [-800, 800] in X, [-450, 450] in Y)
         const float minX = -800.0f + it->Radius;

@@ -93,6 +93,7 @@ protected:
     void OnLifeLost(GameContext& context) override;
     void OnFireBallExploded(const Vector2f& center, float radius) override;
     void OnStormStrikePath(const std::vector<Vector2f>& nodes, float strikeRadius, int damage) override;
+    void OnAreaDamagePulse(const Vector2f& center, float radius, int damage, bool continuous = false) override;
     void OnPowerUpCollected(PowerUpType type) override;
 
 private:

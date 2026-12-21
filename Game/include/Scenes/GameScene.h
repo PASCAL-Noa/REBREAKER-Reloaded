@@ -236,6 +236,7 @@ protected:
     virtual void OnLifeLost(GameContext& context) { (void)context; }
     virtual void OnFireBallExploded(const Vector2f& center, float radius) { (void)center; (void)radius; }
     virtual void OnStormStrikePath(const std::vector<Vector2f>& nodes, float strikeRadius, int damage) { (void)nodes; (void)strikeRadius; (void)damage; }
+    virtual void OnAreaDamagePulse(const Vector2f& center, float radius, int damage, bool continuous = false) { (void)center; (void)radius; (void)damage; (void)continuous; }
     virtual void OnPowerUpCollected(PowerUpType type) { (void)type; }
     [[nodiscard]] bool IsBallDying() const noexcept { return m_ballState == BallState::Dying; }
     [[nodiscard]] bool IsBallAttached() const noexcept { return m_ballState == BallState::Attached; }

@@ -15,6 +15,7 @@
 #include "ECS/Systems/BallSystem.h"
 #include "ECS/Components/Transform2D.h"
 #include "ECS/Components/BoxCollider.h"
+#include "ECS/Components/RigidBody.h"
 #include "ECS/Components/SpriteComponent.h"
 #include "ECS/Components/LightSourceComponent.h"
 #include "TweenEffects/TweenEffects.h"
@@ -110,7 +111,8 @@ namespace
     constexpr float kRightPanelWidth = 410.0f;
     constexpr float kToolbarHeight = 74.0f;
 
-    constexpr EditorTileType kPaletteTiles[9] = {
+    constexpr int kBrickPaletteCount = 9;
+    constexpr EditorTileType kBrickPaletteTiles[kBrickPaletteCount] = {
         EditorTileType::Light,
         EditorTileType::Medium,
         EditorTileType::Hard,
@@ -120,6 +122,16 @@ namespace
         EditorTileType::Bomb,
         EditorTileType::Turret,
         EditorTileType::Lantern
+    };
+
+    constexpr int kMobPaletteCount = 6;
+    constexpr EditorTileType kMobPaletteTiles[kMobPaletteCount] = {
+        EditorTileType::PatrolDrone,
+        EditorTileType::OrbitalBumper,
+        EditorTileType::PlasmaSkirmisher,
+        EditorTileType::PlasmaDasher,
+        EditorTileType::TopWeakDeflector,
+        EditorTileType::HazardZone
     };
 }
 
@@ -164,25 +176,44 @@ void EditorScene::SyncEditorThemeMusic(GameContext& context)
 
     m_playlist.Clear();
     const bool muted = (!m_musicEnabled || m_environmentMusicMuted);
+    size_t expandedTrackCount = 0;
     if (m_isPlaytesting && !muted)
     {
-        if (!thm.MusicPlaylist.empty())
+        if (!thm.MusicQueue.empty())
+        {
+            for (const auto& item : thm.MusicQueue)
+            {
+                if (item.TrackPath.empty()) continue;
+                const int loops = std::clamp(item.LoopCount, 1, 5);
+                for (int r = 0; r < loops; ++r)
+                {
+                    m_playlist.AddTrack(context, item.TrackPath);
+                    ++expandedTrackCount;
+                }
+            }
+        }
+        else if (!thm.MusicPlaylist.empty())
         {
             for (const auto& plTrack : thm.MusicPlaylist)
             {
-                if (!plTrack.empty()) m_playlist.AddTrack(context, plTrack);
+                if (!plTrack.empty())
+                {
+                    m_playlist.AddTrack(context, plTrack);
+                    ++expandedTrackCount;
+                }
             }
         }
         else
         {
             m_playlist.AddTrack(context, track);
+            expandedTrackCount = 1;
         }
     }
 
     // PlayMusic reuses the live sf::Music instance and preserves its playback offset when the path matches.
-    // In Edit Mode (or single-track playlists), loop the active track; in multi-track Playtest, PlaylistManager chains tracks.
+    // In Edit Mode (or single-entry queues), loop the active track; in multi-entry Playtest, PlaylistManager chains tracks.
     const float level = muted ? 0.0f : AudioMixer::kNominalMusicLevel;
-    const bool loopStream = (!m_isPlaytesting || thm.MusicPlaylist.size() <= 1);
+    const bool loopStream = (!m_isPlaytesting || expandedTrackCount <= 1);
     context.Audio.PlayMusic(track, level, loopStream);
 }
 
@@ -233,6 +264,23 @@ void EditorScene::OnInit(GameContext& context)
     m_shootSfxId = context.Resources.LoadResource("Resources/audio/sfx/powerup_laser.wav");
     m_hitSfxId = context.Resources.LoadResource("Resources/audio/sfx/ball_hit.wav");
     m_bossLaserSfxId = m_shootSfxId;
+
+    // Load Campaign / Zone 1 Environment & Mobile Entity assets
+    m_zone1Env.LoadAssets(context.Resources);
+    m_zone1Env.Reset();
+    m_act3Encounter.LoadAssets(context.Resources);
+    m_droneFrames[0] = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_drone_f0.png");
+    m_droneFrames[1] = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_drone_f1.png");
+    m_droneFrames[2] = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_drone_f2.png");
+    m_droneFrames[3] = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_drone_f3.png");
+    m_droneTexId = m_droneFrames[0];
+    m_plasmaCellTexId = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_plasma_cell_f0.png");
+    m_bumperTexId = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_bumper_node.png");
+    m_bumperHexTexId = context.Resources.LoadResource("Resources/sprite/boss/space_bumper_hex.png");
+    m_skirmisherTexId = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_mob_skirmisher.png");
+    m_dasherTexId = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_mob_dasher.png");
+    m_deflectorTexId = context.Resources.LoadResource("Resources/sprite/story/zone1/z1_mob_deflector.png");
+    m_bumperSfxId = context.Resources.LoadResource("Resources/audio/sfx/story/z1_bumper_bounce.wav");
 
     // Reload persisted reusable custom themes
     m_themeLibrary.Load();
@@ -532,20 +580,40 @@ void EditorScene::OnUpdate(float dt, GameContext& context)
             const auto& queue = m_levelData.GetEventQueue();
             if (m_nextQueuedEventIdx < queue.size() &&
                 m_playtestElapsed >= queue[m_nextQueuedEventIdx].TriggerDelay &&
-                mp_eventSystem &&
-                !mp_eventSystem->IsEventActive() &&
-                !mp_eventSystem->IsWarningActive())
+                mp_eventSystem)
             {
-                mp_eventSystem->TriggerEvent(
-                    LevelData::MapEditorEventToArenaEvent(queue[m_nextQueuedEventIdx].Type),
-                    /*skipWarning=*/false);
-                m_nextQueuedEventIdx++;
+                if (queue[m_nextQueuedEventIdx].Type == EditorEventType::OrbitalBrickWave)
+                {
+                    m_act3Encounter.ConfigureOrbitalWaves(m_levelData.GetGamerules().OrbitalBrickWaves,
+                                                          m_levelData.GetGamerules().OrbitalBrickInterval,
+                                                          m_levelData.GetGamerules().OrbitalBrickWaveCount);
+                    m_act3Encounter.TriggerOrbitalBrickWave(m_levelData.GetGamerules().OrbitalBrickWaveCount);
+                    m_nextQueuedEventIdx++;
+                }
+                else if (!mp_eventSystem->IsEventActive() && !mp_eventSystem->IsWarningActive())
+                {
+                    mp_eventSystem->TriggerEvent(
+                        LevelData::MapEditorEventToArenaEvent(queue[m_nextQueuedEventIdx].Type),
+                        /*skipWarning=*/false);
+                    m_nextQueuedEventIdx++;
+                }
             }
         }
 
         if (!IsPaddleExploding() && !IsBallDying())
         {
             UpdateTurrets(dt, context);
+            UpdateCampaignEntities(dt, context);
+        }
+        {
+            const auto& thm = m_levelData.GetTheme();
+            if (thm.BackgroundStyle == EditorBackgroundStyle::Zone1NeonCity ||
+                thm.BackgroundStyle == EditorBackgroundStyle::Zone1OrbitalAscent ||
+                thm.BackgroundStyle == EditorBackgroundStyle::Zone1DeepSpace)
+            {
+                const int subBiome = static_cast<int>(thm.BackgroundStyle) - 1;
+                m_zone1Env.Update(dt, subBiome, thm.BackgroundStageVariant);
+            }
         }
 
         // Check if player clicked prominent [BACK TO EDITOR] pill in bottom-left
@@ -580,7 +648,17 @@ void EditorScene::OnUpdate(float dt, GameContext& context)
     }
     else
     {
-        // Enforce 1.0 zoom identity in edit mode
+        // Enforce 1.0 zoom identity in edit mode + tick live BG preview & transition
+        if (m_bgTransitionTimer > 0.0f) m_bgTransitionTimer = std::max(0.0f, m_bgTransitionTimer - dt);
+        {
+            const auto& thm = m_levelData.GetTheme();
+            if (thm.BackgroundStyle == EditorBackgroundStyle::Zone1NeonCity ||
+                thm.BackgroundStyle == EditorBackgroundStyle::Zone1OrbitalAscent ||
+                thm.BackgroundStyle == EditorBackgroundStyle::Zone1DeepSpace)
+            {
+                m_zone1Env.Update(dt, static_cast<int>(thm.BackgroundStyle) - 1, thm.BackgroundStageVariant);
+            }
+        }
         auto& camera = m_registry.GetComponent<Camera2D>(m_camera);
         camera.Zoom = 1.0f;
         camera.Position = Vector2f{0.0f, 0.0f};
@@ -624,10 +702,11 @@ void EditorScene::OnRender(GameContext& context)
         m_renderGameUI = true;
         GameScene::OnRender(context);
 
-        // 2. Render Turrets & Projectiles in arena space (camera zoom 0.75)
+        // 2. Render Turrets, Projectiles & Mobile Campaign Entities in arena space (camera zoom 0.75)
         const auto& gameCam = m_registry.GetComponent<Camera2D>(m_camera);
         context.Render.SetCamera(gameCam);
         RenderTurrets(context);
+        RenderCampaignEntities(context);
 
         // 3. Render prominent Back to Editor button in bottom-left when actively playing
         const int curState = mp_state_machine
@@ -657,10 +736,20 @@ void EditorScene::OnRender(GameContext& context)
         camera.Position = Vector2f{0.0f, 0.0f};
         camera.Rotation = 0.0f;
 
-        // Draw live background theme covering 100% of the screen
+        // Draw live background theme covering 100% of the screen (real-time animated preview!)
         const Vector2f viewSize = context.Render.GetLogicalViewSize();
         const auto& thm = m_levelData.GetTheme();
-        context.Render.DrawRectangle(viewSize.X * 1.02f, viewSize.Y * 1.02f, Transform2D{Vector2f{0.0f, 0.0f}}, thm.BgColor);
+        if (thm.BackgroundStyle == EditorBackgroundStyle::Zone1NeonCity ||
+            thm.BackgroundStyle == EditorBackgroundStyle::Zone1OrbitalAscent ||
+            thm.BackgroundStyle == EditorBackgroundStyle::Zone1DeepSpace)
+        {
+            m_zone1Env.Render(context.Render, static_cast<int>(thm.BackgroundStyle) - 1,
+                              thm.BackgroundStageVariant, Vector2f{0.0f, 0.0f}, Vector2f{0.0f, 0.0f});
+        }
+        else
+        {
+            context.Render.DrawRectangle(viewSize.X * 1.02f, viewSize.Y * 1.02f, Transform2D{Vector2f{0.0f, 0.0f}}, thm.BgColor);
+        }
 
         // Draw Arena Boundaries, Blueprint Grid & Page Bar
         RenderGrid(context);
@@ -723,6 +812,36 @@ void EditorScene::OnPaddleShattered(GameContext& /*context*/)
 void EditorScene::OnLifeLost(GameContext& /*context*/)
 {
     ResetTurretsAndProjectiles();
+}
+
+void EditorScene::OnStormStrikePath(const std::vector<Vector2f>& nodes, float strikeRadius, int damage)
+{
+    if (!mp_context || !m_act3Encounter.IsActive() || nodes.empty()) return;
+    const Act3StepResult res = m_act3Encounter.ApplySegmentDamage(nodes, strikeRadius + 12.0f, std::max(2, damage));
+    if (res.BonusScore > 0) m_scoreManager.AddScore(res.BonusScore);
+    for (const auto& p : res.Particles) SpawnExplosionParticles(p.Position, p.Tint, p.Count);
+    for (const auto& drop : res.PowerUpDrops) SpawnPowerUp(drop.Position);
+    if (m_audioEnabled)
+    {
+        for (const auto& sfx : res.SfxTriggers)
+            if (sfx.SfxId != 0) mp_context->Audio.PlaySfx(sfx.SfxId, sfx.Volume, sfx.Pitch);
+    }
+    if (res.ScreenShakeIntensity > 0.1f) TweenEffects::Shake(m_registry, m_camera, 0.20f, res.ScreenShakeIntensity);
+}
+
+void EditorScene::OnAreaDamagePulse(const Vector2f& center, float radius, int damage, bool continuous)
+{
+    if (!mp_context || !m_act3Encounter.IsActive()) return;
+    const Act3StepResult res = m_act3Encounter.ApplyAreaDamage(center, radius, damage, continuous);
+    if (res.BonusScore > 0) m_scoreManager.AddScore(res.BonusScore);
+    for (const auto& p : res.Particles) SpawnExplosionParticles(p.Position, p.Tint, p.Count);
+    for (const auto& drop : res.PowerUpDrops) SpawnPowerUp(drop.Position);
+    if (m_audioEnabled)
+    {
+        for (const auto& sfx : res.SfxTriggers)
+            if (sfx.SfxId != 0) mp_context->Audio.PlaySfx(sfx.SfxId, sfx.Volume, sfx.Pitch);
+    }
+    if (res.ScreenShakeIntensity > 0.1f) TweenEffects::Shake(m_registry, m_camera, 0.20f, res.ScreenShakeIntensity);
 }
 
 void EditorScene::ApplyEditorThemeToPlaytest()
@@ -1155,9 +1274,23 @@ void EditorScene::RefreshLoadModalEntries()
 {
     m_loadableLevels.clear();
 
-    // Only list levels registered in the Strix Vault (CustomLevelLibrary)
+    // List both Custom Vault and Campaign Vault levels registered in the Strix Vault
     CustomLevelLibrary lib;
     for (const auto& entry : lib.GetLevels())
+    {
+        if (std::filesystem::exists(entry.FilePath))
+        {
+            m_loadableLevels.push_back(LoadableLevelItem{
+                .Id = entry.Id,
+                .Name = entry.Name,
+                .FilePath = entry.FilePath,
+                .PageCount = std::max(1, entry.PageCount),
+                .BrickCount = std::max(0, entry.BrickCount),
+                .IsCustomVault = true
+            });
+        }
+    }
+    for (const auto& entry : lib.GetCampaignLevels())
     {
         if (std::filesystem::exists(entry.FilePath))
         {
@@ -1556,6 +1689,13 @@ void EditorScene::RebuildPlayfieldFromPage(size_t pageIdx, GameContext& context,
 
     m_turretBricks.clear();
     m_turretBullets.clear();
+    m_patrolDrones.clear();
+    m_orbitalBumpers.clear();
+
+    const auto& gr = m_levelData.GetGamerules();
+    const auto& thm = m_levelData.GetTheme();
+    m_act3Encounter.Reset(std::clamp(thm.BackgroundStageVariant, 7, 9), false);
+    m_act3Encounter.ConfigureOrbitalWaves(gr.OrbitalBrickWaves, gr.OrbitalBrickInterval, gr.OrbitalBrickWaveCount);
 
     m_brickCount = 0;
     for (int r = 0; r < LevelData::GRID_ROWS; ++r)
@@ -1566,24 +1706,83 @@ void EditorScene::RebuildPlayfieldFromPage(size_t pageIdx, GameContext& context,
             if (cell.Type == EditorTileType::Empty) continue;
 
             Vector2f pos = m_levelData.GetCellCenter(c, r);
+
+            // Non-brick mobile / campaign entities
+            if (cell.Type == EditorTileType::OrbitalBumper)
+            {
+                m_orbitalBumpers.push_back(EditorOrbitalBumper{
+                    .Position = pos,
+                    .BasePosition = pos,
+                    .Radius = cell.EntityRadius,
+                    .BounceBoost = cell.EntityBounceBoost,
+                    .FlashTimer = 0.0f,
+                    .HitCooldown = 0.0f,
+                    .MoveAmpX = cell.MoveAmplitudeX,
+                    .MoveSpeed = cell.MoveSpeed,
+                    .MovePhase = cell.MovePhase,
+                    .VisualSkin = cell.VisualSkin,
+                    .Accent = cell.UseCustomColor ? cell.CustomColor : Color{85, 236, 255, 255}
+                });
+                continue;
+            }
+            if (cell.Type == EditorTileType::PlasmaSkirmisher ||
+                cell.Type == EditorTileType::PlasmaDasher ||
+                cell.Type == EditorTileType::TopWeakDeflector)
+            {
+                Act3MobKind kind = Act3MobKind::PlasmaSkirmisher;
+                if (cell.Type == EditorTileType::PlasmaDasher) kind = Act3MobKind::PlasmaDasher;
+                else if (cell.Type == EditorTileType::TopWeakDeflector) kind = Act3MobKind::TopWeakDeflector;
+                m_act3Encounter.SpawnCustomMob(kind, pos, cell.MoveAmplitudeX, cell.MoveSpeed, cell.MovePhase,
+                                               cell.HitPoints, cell.EntityAttackCooldown, cell.EntityAttackSpeed,
+                                               cell.EntityDamage, cell.EntityBounceBoost);
+                continue;
+            }
+            if (cell.Type == EditorTileType::HazardZone)
+            {
+                if (gr.HazardZones)
+                {
+                    const HazardEffectType eff = (cell.HazardEffect == 1) ? HazardEffectType::CameraTilt : HazardEffectType::ScreenGlitch;
+                    SpawnHazardZone(pos, Vector2f{cell.EntityRadius * 3.8f, cell.EntityRadius * 1.1f}, eff, 1.25f);
+                }
+                continue;
+            }
+
             BrickType bType = BrickType::Light;
             bool isSpecial = false;
+            uint32_t texId = m_brickTexId;
 
             switch (cell.Type)
             {
-            case EditorTileType::Light:   bType = BrickType::Light; break;
-            case EditorTileType::Medium:  bType = BrickType::Medium; break;
-            case EditorTileType::Hard:    bType = BrickType::Hard; break;
-            case EditorTileType::Special: bType = BrickType::Special; isSpecial = true; break;
-            case EditorTileType::Event:   bType = BrickType::Event; break;
-            case EditorTileType::Metal:   bType = BrickType::Metal; break;
-            case EditorTileType::Bomb:    bType = BrickType::Bomb; break;
-            case EditorTileType::Turret:  bType = BrickType::Hard; break;
-            case EditorTileType::Lantern: bType = BrickType::Lantern; break;
+            case EditorTileType::Light:       bType = BrickType::Light; break;
+            case EditorTileType::Medium:      bType = BrickType::Medium; break;
+            case EditorTileType::Hard:        bType = BrickType::Hard; break;
+            case EditorTileType::Special:     bType = BrickType::Special; isSpecial = true; break;
+            case EditorTileType::Event:       bType = BrickType::Event; break;
+            case EditorTileType::Metal:       bType = BrickType::Metal; break;
+            case EditorTileType::Bomb:        bType = BrickType::Bomb; if (cell.VisualSkin == 1 && m_plasmaCellTexId != 0) texId = m_plasmaCellTexId; break;
+            case EditorTileType::Turret:      bType = BrickType::Hard; break;
+            case EditorTileType::Lantern:     bType = BrickType::Lantern; break;
+            case EditorTileType::PatrolDrone: bType = BrickType::Hard; if (m_droneTexId != 0) texId = m_droneTexId; break;
+            case EditorTileType::PlasmaCell:  bType = BrickType::Bomb; if (m_plasmaCellTexId != 0) texId = m_plasmaCellTexId; break;
             default: break;
             }
 
-            Entity bEntity = BrickFactory::Create(m_registry, pos.X, pos.Y, bType, isSpecial, m_brickTexId, 0, cell.HitPoints);
+            Entity bEntity = BrickFactory::Create(m_registry, pos.X, pos.Y, bType, isSpecial, texId, 0, cell.HitPoints);
+
+            if (cell.Type == EditorTileType::PatrolDrone)
+            {
+                if (m_registry.HasComponent<SpriteComponent>(bEntity))
+                    m_registry.GetComponent<SpriteComponent>(bEntity).Tint = Colors::White;
+                m_patrolDrones.push_back(EditorPatrolDrone{
+                    bEntity, pos, pos.X, cell.MoveAmplitudeX, cell.MoveSpeed, cell.MovePhase,
+                    cell.DroneSpawnMode, cell.DroneSpawnZone, cell.DroneSpecificMob
+                });
+            }
+            else if ((cell.Type == EditorTileType::PlasmaCell || (cell.Type == EditorTileType::Bomb && cell.VisualSkin == 1)) &&
+                     m_registry.HasComponent<SpriteComponent>(bEntity))
+            {
+                m_registry.GetComponent<SpriteComponent>(bEntity).Tint = Colors::White;
+            }
 
             if (m_registry.HasComponent<BrickComponent>(bEntity))
             {
@@ -1932,14 +2131,37 @@ void EditorScene::HandleEditorInput(GameContext& context)
         {
             if (leftClick)
             {
-                const float palStartY = -halfH + toolbarH + 62.0f;
-                const float itemH = 62.0f;
-                for (int i = 0; i < 9; ++i)
+                // Category Tabs: [BRICKS] | [MOBS]
+                const float catY = -halfH + toolbarH + 74.0f;
+                const float halfCatW = (leftPanelW - 28.0f) * 0.5f;
+                const float cat0X = -halfW + 14.0f + halfCatW * 0.5f;
+                const float cat1X = cat0X + halfCatW + 4.0f;
+                if (std::abs(worldMouse.Y - catY) <= 17.0f)
+                {
+                    if (std::abs(worldMouse.X - cat0X) <= halfCatW * 0.5f)
+                    {
+                        m_paletteCategory = 0;
+                        if (m_switchSfxId != 0) context.Audio.PlaySfx(m_switchSfxId, 14.0f);
+                        return;
+                    }
+                    if (std::abs(worldMouse.X - cat1X) <= halfCatW * 0.5f)
+                    {
+                        m_paletteCategory = 1;
+                        if (m_switchSfxId != 0) context.Audio.PlaySfx(m_switchSfxId, 14.0f);
+                        return;
+                    }
+                }
+
+                const int count = (m_paletteCategory == 0) ? kBrickPaletteCount : kMobPaletteCount;
+                const EditorTileType* list = (m_paletteCategory == 0) ? kBrickPaletteTiles : kMobPaletteTiles;
+                const float palStartY = -halfH + toolbarH + 102.0f;
+                const float itemH = (m_paletteCategory == 0) ? 58.0f : 74.0f;
+                for (int i = 0; i < count; ++i)
                 {
                     const float itemY = palStartY + static_cast<float>(i) * itemH + itemH * 0.5f;
                     if (std::abs(worldMouse.Y - itemY) <= itemH * 0.46f)
                     {
-                        SetSelectedTile(kPaletteTiles[i]);
+                        SetSelectedTile(list[i]);
                         if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 16.0f, 1.0f + static_cast<float>(i) * 0.03f);
                         return;
                     }
@@ -2294,6 +2516,282 @@ void EditorScene::DrawTilePreview(GameContext& context, const EditorCellData& ce
         };
         context.Render.DrawVertices(iconVerts, PrimitiveType::Triangles);
     }
+    else if (cell.Type == EditorTileType::PatrolDrone ||
+             cell.Type == EditorTileType::PlasmaCell ||
+             (cell.Type == EditorTileType::Bomb && cell.VisualSkin == 1) ||
+             cell.Type == EditorTileType::OrbitalBumper ||
+             cell.Type == EditorTileType::PlasmaSkirmisher ||
+             cell.Type == EditorTileType::PlasmaDasher ||
+             cell.Type == EditorTileType::TopWeakDeflector ||
+             cell.Type == EditorTileType::HazardZone)
+    {
+        uint32_t spriteId = 0;
+        float texW = 96.0f, texH = 96.0f;
+        if (cell.Type == EditorTileType::PatrolDrone)
+        {
+            const int frameIdx = static_cast<int>(m_pulseTimer * 8.0f) % 4;
+            spriteId = (m_droneFrames[frameIdx] != 0) ? m_droneFrames[frameIdx] : m_droneTexId;
+            texW = 96.0f; texH = 32.0f;
+        }
+        else if (cell.Type == EditorTileType::PlasmaCell || (cell.Type == EditorTileType::Bomb && cell.VisualSkin == 1))
+        {
+            spriteId = m_plasmaCellTexId; texW = 96.0f; texH = 32.0f;
+        }
+        else if (cell.Type == EditorTileType::OrbitalBumper)
+        {
+            spriteId = (cell.VisualSkin == 1 && m_bumperHexTexId != 0) ? m_bumperHexTexId : m_bumperTexId;
+            texW = (cell.VisualSkin == 1) ? 128.0f : 96.0f;
+            texH = texW;
+        }
+        else if (cell.Type == EditorTileType::PlasmaSkirmisher) { spriteId = m_skirmisherTexId; texW = 128.0f; texH = 96.0f; }
+        else if (cell.Type == EditorTileType::PlasmaDasher)     { spriteId = m_dasherTexId; texW = 112.0f; texH = 112.0f; }
+        else if (cell.Type == EditorTileType::TopWeakDeflector) { spriteId = m_deflectorTexId; texW = 144.0f; texH = 88.0f; }
+
+        if (spriteId != 0)
+        {
+            const float fitScale = std::min((w * 0.96f) / texW, (h * 1.15f) / texH);
+            context.Render.DrawSprite(SpriteComponent{spriteId, Colors::White},
+                                      Transform2D{center, 0.0f, Vector2f{fitScale, fitScale}}, BlendMode::Alpha);
+        }
+        else
+        {
+            const Color tagCol = Color{255, 145, 95, 255};
+            context.Render.DrawRectangleOutline(w, h, Transform2D{center}, tagCol, -1.6f * s);
+            context.Render.DrawTextCentered("HAZ", m_fontId, std::max(11.0f, 15.0f * s), Transform2D{center}, tagCol);
+        }
+    }
+}
+
+bool EditorScene::RenderCustomArenaBackground(GameContext& context, const Color& /*bgColor*/, const Vector2f& camPos, const Vector2f& paddlePos)
+{
+    const auto& thm = m_levelData.GetTheme();
+    if (thm.BackgroundStyle == EditorBackgroundStyle::Zone1NeonCity ||
+        thm.BackgroundStyle == EditorBackgroundStyle::Zone1OrbitalAscent ||
+        thm.BackgroundStyle == EditorBackgroundStyle::Zone1DeepSpace)
+    {
+        const int subBiome = static_cast<int>(thm.BackgroundStyle) - 1;
+        m_zone1Env.Render(context.Render, subBiome, thm.BackgroundStageVariant, camPos, paddlePos);
+        return true;
+    }
+    return false;
+}
+
+void EditorScene::RenderCustomLights(GameContext& context, const Vector2f& camPos, const Vector2f& paddlePos) const
+{
+    const auto& thm = m_levelData.GetTheme();
+    if (thm.BackgroundStyle == EditorBackgroundStyle::Zone1NeonCity ||
+        thm.BackgroundStyle == EditorBackgroundStyle::Zone1OrbitalAscent ||
+        thm.BackgroundStyle == EditorBackgroundStyle::Zone1DeepSpace)
+    {
+        const int subBiome = static_cast<int>(thm.BackgroundStyle) - 1;
+        m_zone1Env.RenderLights(context.Render, subBiome, thm.BackgroundStageVariant, camPos, paddlePos);
+    }
+    for (const auto& b : m_orbitalBumpers)
+    {
+        const float flash = std::clamp(b.FlashTimer / 0.25f, 0.0f, 1.0f);
+        context.Render.DrawPointLight(b.Position, 115.0f + flash * 90.0f, b.Accent, 0.65f + flash * 0.9f, BlendMode::Add);
+    }
+    if (m_act3Encounter.IsActive())
+    {
+        m_act3Encounter.RenderLights(context.Render);
+    }
+}
+
+void EditorScene::UpdateCampaignEntities(float dt, GameContext& context)
+{
+    // 1. Patrol Drones horizontal oscillation + frame animation + death reinforcement beacon
+    const int droneFrameIdx = static_cast<int>(m_pulseTimer * 8.0f) % 4;
+    for (auto it = m_patrolDrones.begin(); it != m_patrolDrones.end(); )
+    {
+        if (!m_registry.IsAlive(it->EntityId) || !m_registry.HasComponent<Transform2D>(it->EntityId))
+        {
+            if (it->SpawnMode > 0)
+            {
+                const uint32_t sfx = m_act3Encounter.TriggerDroneReinforcement(
+                    it->LastPosition, it->SpawnMode, it->SpawnZone, it->SpecificMob);
+                SpawnExplosionParticles(it->LastPosition, Color{255, 70, 90, 255}, 18);
+                if (m_audioEnabled && sfx != 0)
+                {
+                    context.Audio.PlaySfx(sfx, 78.0f, 1.0f);
+                }
+            }
+            it = m_patrolDrones.erase(it);
+            continue;
+        }
+        auto& tr = m_registry.GetComponent<Transform2D>(it->EntityId);
+        if (!m_registry.HasComponent<BrickComponent>(it->EntityId) || !m_registry.GetComponent<BrickComponent>(it->EntityId).IsDescending)
+        {
+            tr.Position.X = std::clamp(it->BaseX + std::sin(m_pulseTimer * it->Speed + it->Phase) * it->Amplitude, -715.0f, 715.0f);
+        }
+        it->LastPosition = tr.Position;
+        if (m_droneFrames[droneFrameIdx] != 0 && m_registry.HasComponent<SpriteComponent>(it->EntityId))
+        {
+            m_registry.GetComponent<SpriteComponent>(it->EntityId).TextureId = m_droneFrames[droneFrameIdx];
+        }
+        ++it;
+    }
+
+    // 2. Orbital Bumpers patrol + ball bounce
+    for (auto& b : m_orbitalBumpers)
+    {
+        if (b.FlashTimer > 0.0f) b.FlashTimer = std::max(0.0f, b.FlashTimer - dt);
+        if (b.HitCooldown > 0.0f) b.HitCooldown = std::max(0.0f, b.HitCooldown - dt);
+        if (b.MoveAmpX > 0.5f && b.MoveSpeed > 0.01f)
+        {
+            b.Position.X = std::clamp(b.BasePosition.X + std::sin(m_pulseTimer * b.MoveSpeed + b.MovePhase) * b.MoveAmpX, -730.0f, 730.0f);
+        }
+    }
+    if (!m_orbitalBumpers.empty() && mp_ballSystem)
+    {
+        for (Entity ballEnt : mp_ballSystem->GetBalls())
+        {
+            if (!m_registry.IsAlive(ballEnt) || m_registry.IsPendingDestroy(ballEnt)) continue;
+            if (!m_registry.HasComponent<Transform2D>(ballEnt) || !m_registry.HasComponent<RigidBody>(ballEnt)) continue;
+            auto& trans = m_registry.GetComponent<Transform2D>(ballEnt);
+            auto& rb = m_registry.GetComponent<RigidBody>(ballEnt);
+            for (auto& b : m_orbitalBumpers)
+            {
+                if (b.HitCooldown > 0.0f) continue;
+                const Vector2f diff = trans.Position - b.Position;
+                const float hitR = b.Radius + 14.0f;
+                if (diff.X * diff.X + diff.Y * diff.Y <= hitR * hitR)
+                {
+                    const float dist = std::max(diff.Length(), 0.001f);
+                    const Vector2f n = diff / dist;
+                    const float speed = std::clamp(rb.Velocity.Length() * b.BounceBoost, 520.0f, 920.0f);
+                    trans.Position = b.Position + n * (hitR + 2.0f);
+                    rb.Velocity = n * speed;
+                    b.FlashTimer = 0.25f;
+                    b.HitCooldown = 0.08f;
+                    m_scoreManager.AddScore(40);
+                    SpawnExplosionParticles(b.Position + n * b.Radius, b.Accent, 10);
+                    if (m_audioEnabled && m_bumperSfxId != 0) context.Audio.PlaySfx(m_bumperSfxId, 72.0f, 1.0f);
+                    break;
+                }
+            }
+        }
+    }
+
+    // 3. Act III Mobs & Orbital Brick Waves
+    if (m_act3Encounter.IsActive())
+    {
+        Vector2f paddlePos{0.0f, 350.0f};
+        Vector2f paddleHalfSize{62.0f, 12.0f};
+        const bool hasPaddle = m_registry.IsAlive(m_paddle) && !IsPaddleExploding() &&
+                               m_registry.HasComponent<Transform2D>(m_paddle) && m_registry.HasComponent<BoxCollider>(m_paddle);
+        if (hasPaddle)
+        {
+            const auto& pTr = m_registry.GetComponent<Transform2D>(m_paddle);
+            const auto& pCol = m_registry.GetComponent<BoxCollider>(m_paddle);
+            paddlePos = pTr.Position;
+            paddleHalfSize = pCol.GetEffectiveSize(pTr.Scale) * 0.5f;
+        }
+        std::vector<BallPhysicsProxy> proxies;
+        std::vector<Entity> ents;
+        if (mp_ballSystem)
+        {
+            for (Entity ballEnt : mp_ballSystem->GetBalls())
+            {
+                if (!m_registry.IsAlive(ballEnt) || m_registry.IsPendingDestroy(ballEnt)) continue;
+                if (!m_registry.HasComponent<Transform2D>(ballEnt) || !m_registry.HasComponent<RigidBody>(ballEnt)) continue;
+                proxies.push_back(BallPhysicsProxy{
+                    static_cast<uint32_t>(ballEnt),
+                    m_registry.GetComponent<Transform2D>(ballEnt).Position,
+                    m_registry.GetComponent<RigidBody>(ballEnt).Velocity,
+                    14.0f, false
+                });
+                ents.push_back(ballEnt);
+            }
+        }
+        const bool allowCombat = !IsCountdownActive() && !IsPaddleExploding() && !IsBallDying() && !IsBallAttached();
+        const Act3StepResult res = m_act3Encounter.Step(dt, allowCombat, paddlePos, paddleHalfSize, proxies);
+        for (size_t i = 0; i < proxies.size(); ++i)
+        {
+            if (!proxies[i].Modified || !m_registry.IsAlive(ents[i])) continue;
+            m_registry.GetComponent<Transform2D>(ents[i]).Position = proxies[i].Position;
+            m_registry.GetComponent<RigidBody>(ents[i]).Velocity = proxies[i].Velocity;
+        }
+        if (res.BonusScore > 0) m_scoreManager.AddScore(res.BonusScore);
+        for (const auto& p : res.Particles) SpawnExplosionParticles(p.Position, p.Tint, p.Count);
+        if (m_audioEnabled)
+        {
+            for (const auto& sfx : res.SfxTriggers)
+                if (sfx.SfxId != 0) context.Audio.PlaySfx(sfx.SfxId, sfx.Volume, sfx.Pitch);
+        }
+        if (res.ScreenShakeIntensity > 0.1f) TweenEffects::Shake(m_registry, m_camera, 0.20f, res.ScreenShakeIntensity);
+        if (res.PaddleDamage > 0.0f && hasPaddle && !IsPaddleExploding()) DamagePaddle(res.PaddleDamage, res.PaddleHitPos, context);
+
+        // Laser Power-Up hits against Act III mobs & orbital bricks
+        if (allowCombat && mp_ballSystem)
+        {
+            auto& lasers = mp_ballSystem->GetLasers();
+            if (!lasers.empty())
+            {
+                std::vector<std::pair<uint32_t, Vector2f>> laserPositions;
+                laserPositions.reserve(lasers.size());
+                for (Entity lEnt : lasers)
+                {
+                    if (m_registry.IsAlive(lEnt) && !m_registry.IsPendingDestroy(lEnt) && m_registry.HasComponent<Transform2D>(lEnt))
+                    {
+                        laserPositions.emplace_back(static_cast<uint32_t>(lEnt), m_registry.GetComponent<Transform2D>(lEnt).Position);
+                    }
+                }
+                std::vector<uint32_t> consumed;
+                const Act3StepResult lRes = m_act3Encounter.CheckLaserHits(laserPositions, consumed);
+                for (uint32_t id : consumed)
+                {
+                    Entity lEnt = static_cast<Entity>(id);
+                    if (m_registry.IsAlive(lEnt)) m_registry.DestroyEntityDeferred(lEnt);
+                    std::erase(lasers, lEnt);
+                }
+                if (lRes.BonusScore > 0) m_scoreManager.AddScore(lRes.BonusScore);
+                for (const auto& p : lRes.Particles) SpawnExplosionParticles(p.Position, p.Tint, p.Count);
+                for (const auto& drop : lRes.PowerUpDrops) SpawnPowerUp(drop.Position);
+                if (m_audioEnabled)
+                {
+                    for (const auto& sfx : lRes.SfxTriggers)
+                        if (sfx.SfxId != 0) context.Audio.PlaySfx(sfx.SfxId, sfx.Volume, sfx.Pitch);
+                }
+                if (lRes.ScreenShakeIntensity > 0.1f) TweenEffects::Shake(m_registry, m_camera, 0.20f, lRes.ScreenShakeIntensity);
+            }
+        }
+    }
+}
+
+void EditorScene::RenderCampaignEntities(GameContext& context) const
+{
+    auto& registry = const_cast<Registry&>(m_registry);
+    // Subtle scanner glow matching the Patrol Drone's built-in animated sprite eye
+    for (const auto& d : m_patrolDrones)
+    {
+        if (!registry.IsAlive(d.EntityId) || !registry.HasComponent<Transform2D>(d.EntityId)) continue;
+        const Vector2f pos = registry.GetComponent<Transform2D>(d.EntityId).Position;
+        const float eyePulse = 0.5f + 0.5f * std::sin(m_pulseTimer * 8.5f + d.Phase);
+        context.Render.DrawPointLight(pos, 52.0f, Color{255, 40, 60, 220}, 0.45f + 0.30f * eyePulse, BlendMode::Add);
+    }
+
+    for (const auto& b : m_orbitalBumpers)
+    {
+        const float flash = std::clamp(b.FlashTimer / 0.25f, 0.0f, 1.0f);
+        const bool useHex = (b.VisualSkin == 1 && m_bumperHexTexId != 0);
+        const uint32_t texId = useHex ? m_bumperHexTexId : m_bumperTexId;
+        const float baseTexPx = useHex ? 128.0f : 96.0f;
+        const float scale = (b.Radius * 2.25f * (1.0f + 0.18f * flash)) / baseTexPx;
+        if (texId != 0)
+        {
+            context.Render.DrawSprite(SpriteComponent{texId, (flash > 0.15f) ? Colors::White : Color{235, 245, 255, 255}},
+                                      Transform2D{b.Position, m_pulseTimer * 28.0f, Vector2f{scale, scale}}, BlendMode::Alpha);
+        }
+        else
+        {
+            context.Render.DrawCircle(b.Radius, Transform2D{b.Position}, Color{24, 28, 54, 245});
+            context.Render.DrawCircleOutline(b.Radius, Transform2D{b.Position}, b.Accent, 3.0f);
+        }
+    }
+    if (m_act3Encounter.IsActive())
+    {
+        m_act3Encounter.Render(context.Render);
+    }
 }
 
 void EditorScene::RenderGrid(GameContext& context)
@@ -2306,15 +2804,35 @@ void EditorScene::RenderGrid(GameContext& context)
     Vector2f canvasCenter{(layout.CanvasMinX + layout.CanvasMaxX) * 0.5f, (layout.CanvasMinY + layout.CanvasMaxY) * 0.5f};
     Vector2f canvasSize{layout.CanvasMaxX - layout.CanvasMinX, layout.CanvasMaxY - layout.CanvasMinY};
 
-    // 1. Dedicated Dynamic Blueprint Canvas Plate with Live LightingMode & Environment Preview
+    // 1. Dedicated Dynamic Blueprint Canvas Plate with Live BG Preview (translucent when thematic BG is active!)
     const EditorThemeData& thm = m_levelData.GetTheme();
-    context.Render.DrawRectangle(canvasSize.X, canvasSize.Y, Transform2D{canvasCenter}, thm.BgColor);
+    const bool hasLiveThematicBg =
+        (thm.BackgroundStyle == EditorBackgroundStyle::Zone1NeonCity ||
+         thm.BackgroundStyle == EditorBackgroundStyle::Zone1OrbitalAscent ||
+         thm.BackgroundStyle == EditorBackgroundStyle::Zone1DeepSpace);
+    const Color canvasFill = hasLiveThematicBg
+        ? Color{thm.BgColor.r, thm.BgColor.g, thm.BgColor.b, 85}
+        : thm.BgColor;
+    context.Render.DrawRectangle(canvasSize.X, canvasSize.Y, Transform2D{canvasCenter}, canvasFill);
 
-    // Secondary background gradient strip
-    const float bandH = canvasSize.Y * 0.34f;
-    context.Render.DrawRectangle(canvasSize.X - 4.0f, bandH,
-                                 Transform2D{Vector2f{canvasCenter.X, layout.CanvasMinY + bandH * 0.5f + 2.0f}},
-                                 Color{thm.BgSecondaryColor.r, thm.BgSecondaryColor.g, thm.BgSecondaryColor.b, 85});
+    // Smooth visual transition flash when switching BG Style / Stage Variant
+    if (m_bgTransitionTimer > 0.0f)
+    {
+        const float t = std::clamp(m_bgTransitionTimer / 0.38f, 0.0f, 1.0f);
+        context.Render.DrawRectangle(canvasSize.X, canvasSize.Y, Transform2D{canvasCenter},
+                                     Color{135, 235, 255, static_cast<uint8_t>(115.0f * t)}, BlendMode::Add);
+        context.Render.DrawRectangleOutline(canvasSize.X - 4.0f, canvasSize.Y - 4.0f, Transform2D{canvasCenter},
+                                            Color{215, 125, 255, static_cast<uint8_t>(230.0f * t)}, 4.0f);
+    }
+
+    // Secondary background gradient strip (only when using Procedural Grid)
+    if (!hasLiveThematicBg)
+    {
+        const float bandH = canvasSize.Y * 0.34f;
+        context.Render.DrawRectangle(canvasSize.X - 4.0f, bandH,
+                                     Transform2D{Vector2f{canvasCenter.X, layout.CanvasMinY + bandH * 0.5f + 2.0f}},
+                                     Color{thm.BgSecondaryColor.r, thm.BgSecondaryColor.g, thm.BgSecondaryColor.b, 85});
+    }
 
     // Live LightingMode darkness/atmosphere wash (mirrors Debug Panel presets)
     if (thm.Lighting == LightingMode::PitchBlack)
@@ -3315,14 +3833,32 @@ void EditorScene::RenderPalette(GameContext& context)
                                 Vector2f{-halfW + sideWidth - 14.0f, -halfH + toolbarH + 54.0f},
                                 Color{48, 54, 68, 220}, 1.0f);
 
-        const float palStartY = -halfH + toolbarH + 62.0f;
-        const float itemH = 62.0f;
+        // Category Tabs: [BRICKS] | [MOBS]
+        const float catY = -halfH + toolbarH + 74.0f;
+        const float halfCatW = (sideWidth - 28.0f) * 0.5f;
+        const float cat0X = -halfW + 14.0f + halfCatW * 0.5f;
+        const float cat1X = cat0X + halfCatW + 4.0f;
+        auto drawCatTab = [&](float cx, const char* lbl, bool active, Color accent) {
+            const bool hov = (std::abs(worldMouse.X - cx) <= halfCatW * 0.5f && std::abs(worldMouse.Y - catY) <= 16.0f);
+            context.Render.DrawRectangle(halfCatW, 30.0f, Transform2D{Vector2f{cx, catY}},
+                active ? Color{36, 50, 74, 255} : (hov ? Color{30, 36, 50, 255} : Color{20, 24, 34, 255}));
+            context.Render.DrawRectangleOutline(halfCatW, 30.0f, Transform2D{Vector2f{cx, catY}},
+                active ? accent : (hov ? Colors::White : Color{50, 58, 76, 200}), active ? 2.0f : 1.0f);
+            context.Render.DrawTextCentered(lbl, m_fontId, 16.0f, Transform2D{Vector2f{cx, catY}},
+                active ? accent : Color{180, 195, 215, 225});
+        };
+        drawCatTab(cat0X, "BRICKS", m_paletteCategory == 0, Color{85, 230, 255, 255});
+        drawCatTab(cat1X, "MOBS",   m_paletteCategory == 1, Color{230, 105, 255, 255});
+
+        const int count = (m_paletteCategory == 0) ? kBrickPaletteCount : kMobPaletteCount;
+        const EditorTileType* list = (m_paletteCategory == 0) ? kBrickPaletteTiles : kMobPaletteTiles;
+        const float palStartY = -halfH + toolbarH + 102.0f;
+        const float itemH = (m_paletteCategory == 0) ? 58.0f : 74.0f;
         const float cardW = sideWidth - 24.0f;
 
-        // Display ONLY visual preview + object name (no eraser, no descriptions or extra text)
-        for (int i = 0; i < 9; ++i)
+        for (int i = 0; i < count; ++i)
         {
-            const EditorTileType tileType = kPaletteTiles[i];
+            const EditorTileType tileType = list[i];
             const float itemY = palStartY + static_cast<float>(i) * itemH + itemH * 0.5f;
             const Vector2f itemPos{palCenter.X, itemY};
             const bool isHover = (std::abs(worldMouse.X - itemPos.X) <= cardW * 0.5f && std::abs(worldMouse.Y - itemPos.Y) <= itemH * 0.45f);
@@ -3336,10 +3872,10 @@ void EditorScene::RenderPalette(GameContext& context)
 
             const EditorCellData preset = m_levelData.GetPalettePreset(tileType);
             const Vector2f iconPos{itemPos.X - cardW * 0.34f, itemPos.Y};
-            DrawTilePreview(context, preset, iconPos, 54.0f, 24.0f);
+            DrawTilePreview(context, preset, iconPos, 56.0f, (m_paletteCategory == 0) ? 24.0f : 42.0f);
 
-            const Vector2f namePos{itemPos.X - cardW * 0.14f, itemPos.Y - 10.0f};
-            context.Render.DrawText(LevelData::GetTileDisplayName(tileType), m_fontId, 19.0f,
+            const Vector2f namePos{itemPos.X - cardW * 0.12f, itemPos.Y - 10.0f};
+            context.Render.DrawText(LevelData::GetTileDisplayName(tileType), m_fontId, 18.5f,
                                     Transform2D{namePos}, isSelected ? Color{255, 225, 85, 255} : Color{230, 236, 245, 255});
         }
     }
@@ -3717,9 +4253,12 @@ void EditorScene::RenderInspectorTab(GameContext& context, const Vector2f& panel
     case EditorTileType::Bomb:
         drawSection(top + 136.0f, "DURABILITY");
         drawHitPointStrip(top + 174.0f, 3);
-        drawSection(top + 224.0f, "EXPLOSION");
+        drawSection(top + 224.0f, "EXPLOSION & SKIN");
         drawFieldButton(top + 262.0f, "Blast Radius", std::string("< ") + LevelData::GetBombBlastLabel(target.BombBlastTier) + " >",
                         Color{255, 135, 65, 220}, Color{255, 195, 115, 255});
+        drawFieldButton(top + 306.0f, "Visual Skin", (target.VisualSkin == 1) ? "< Plasma Cell >" : "< Classic Bomb >",
+                        (target.VisualSkin == 1) ? Color{215, 95, 255, 220} : Color{255, 135, 65, 220},
+                        (target.VisualSkin == 1) ? Color{240, 175, 255, 255} : Color{255, 210, 145, 255});
         break;
 
     case EditorTileType::Turret:
@@ -3742,6 +4281,78 @@ void EditorScene::RenderInspectorTab(GameContext& context, const Vector2f& panel
         drawSwatches(top + 258.0f, "Light Color", kLanternSwatches, target.LanternLightColor, false);
         drawStepper(top + 304.0f, "Radius", std::to_string(static_cast<int>(target.LanternLightRadius)) + " px");
         drawStepper(top + 348.0f, "Intensity", FormatTwoDecimals(target.LanternLightIntensity) + "x");
+        break;
+
+    case EditorTileType::PatrolDrone:
+    {
+        drawSection(top + 136.0f, "DURABILITY (1 - 9 HP)");
+        drawHitPointStrip(top + 172.0f, 9);
+        drawSection(top + 220.0f, "MOVEMENT");
+        drawStepper(top + 258.0f, "Patrol Amp", std::to_string(static_cast<int>(target.MoveAmplitudeX)) + " px");
+        drawStepper(top + 302.0f, "Patrol Spd", FormatOneDecimal(target.MoveSpeed));
+        drawStepper(top + 346.0f, "Phase", FormatOneDecimal(target.MovePhase));
+        drawSection(top + 392.0f, "ON DEATH REINFORCEMENT");
+        const char* modeNames[3] = {"None", "Zone Random", "Specific Mob"};
+        drawFieldButton(top + 430.0f, "Reinforce", std::string("< ") + modeNames[std::clamp(target.DroneSpawnMode, 0, 2)] + " >",
+                        (target.DroneSpawnMode == 0) ? Color{70, 82, 105, 210} : Color{255, 85, 105, 225},
+                        (target.DroneSpawnMode == 0) ? Color{175, 185, 205, 230} : Color{255, 185, 195, 255});
+        if (target.DroneSpawnMode == 1)
+        {
+            drawFieldButton(top + 474.0f, "Zone Scope", "Zone " + std::to_string(std::clamp(target.DroneSpawnZone, 1, 3)) + " Only",
+                            Color{95, 195, 255, 220}, Color{185, 235, 255, 255});
+        }
+        else if (target.DroneSpawnMode == 2)
+        {
+            const char* mobNames[3] = {"Skirmisher", "Dasher", "Deflector"};
+            drawFieldButton(top + 474.0f, "Spawn Mob", std::string("< ") + mobNames[std::clamp(target.DroneSpecificMob, 0, 2)] + " >",
+                            Color{225, 115, 255, 220}, Color{245, 195, 255, 255});
+        }
+        break;
+    }
+
+    case EditorTileType::PlasmaCell:
+        drawSection(top + 136.0f, "DURABILITY");
+        drawHitPointStrip(top + 174.0f, 3);
+        drawSection(top + 224.0f, "PLASMA BLAST");
+        drawFieldButton(top + 262.0f, "Blast Radius", std::string("< ") + LevelData::GetBombBlastLabel(target.BombBlastTier) + " >",
+                        Color{225, 95, 255, 220}, Color{245, 185, 255, 255});
+        break;
+
+    case EditorTileType::OrbitalBumper:
+        drawSection(top + 136.0f, "BUMPER MOTION & SKIN");
+        drawStepper(top + 174.0f, "Patrol Amp", std::to_string(static_cast<int>(target.MoveAmplitudeX)) + " px");
+        drawStepper(top + 218.0f, "Patrol Spd", FormatOneDecimal(target.MoveSpeed));
+        drawStepper(top + 262.0f, "Radius", std::to_string(static_cast<int>(target.EntityRadius)) + " px");
+        drawStepper(top + 306.0f, "Bounce Boost", FormatTwoDecimals(target.EntityBounceBoost) + "x");
+        drawFieldButton(top + 350.0f, "Visual Skin", (target.VisualSkin == 1) ? "< Boss Hex >" : "< Z1 Node >",
+                        (target.VisualSkin == 1) ? Color{215, 95, 255, 220} : Color{85, 225, 255, 220},
+                        (target.VisualSkin == 1) ? Color{240, 175, 255, 255} : Color{165, 245, 255, 255});
+        break;
+
+    case EditorTileType::PlasmaSkirmisher:
+    case EditorTileType::PlasmaDasher:
+        drawSection(top + 136.0f, "DURABILITY (1 - 9 HP)");
+        drawHitPointStrip(top + 172.0f, 9);
+        drawSection(top + 220.0f, "MOB AI & COMBAT");
+        drawStepper(top + 258.0f, "Patrol Amp", std::to_string(static_cast<int>(target.MoveAmplitudeX)) + " px");
+        drawStepper(top + 302.0f, "Patrol Spd", FormatOneDecimal(target.MoveSpeed));
+        drawStepper(top + 346.0f, "Attack CD", FormatOneDecimal(target.EntityAttackCooldown) + "s");
+        drawStepper(top + 390.0f, "Attack Spd", std::to_string(static_cast<int>(target.EntityAttackSpeed)));
+        drawStepper(top + 434.0f, "Hull Damage", std::to_string(static_cast<int>(target.EntityDamage)));
+        break;
+
+    case EditorTileType::TopWeakDeflector:
+        drawSection(top + 136.0f, "DEFLECTOR SHIELD");
+        drawStepper(top + 174.0f, "Patrol Amp", std::to_string(static_cast<int>(target.MoveAmplitudeX)) + " px");
+        drawStepper(top + 218.0f, "Patrol Spd", FormatOneDecimal(target.MoveSpeed));
+        drawStepper(top + 262.0f, "Super Bounce", FormatTwoDecimals(target.EntityBounceBoost) + "x");
+        break;
+
+    case EditorTileType::HazardZone:
+        drawSection(top + 136.0f, "HAZARD ZONE");
+        drawFieldButton(top + 174.0f, "Effect", (target.HazardEffect == 1) ? "Camera Tilt" : "Screen Glitch",
+                        Color{255, 105, 80, 220}, Color{255, 200, 175, 255});
+        drawStepper(top + 218.0f, "Zone Size", std::to_string(static_cast<int>(target.EntityRadius)) + " px");
         break;
 
     default:
@@ -3958,6 +4569,13 @@ bool EditorScene::HandleInspectorTabInput(GameContext& context, const Vector2f& 
             if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f);
             return true;
         }
+        if (hitCtrl(top + 306.0f))
+        {
+            target.VisualSkin = (target.VisualSkin == 0) ? 1 : 0;
+            ApplyInspectorTargetData(target);
+            if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f);
+            return true;
+        }
         break;
     }
 
@@ -4022,6 +4640,62 @@ bool EditorScene::HandleInspectorTabInput(GameContext& context, const Vector2f& 
             if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f);
             return true;
         }
+        break;
+
+    case EditorTileType::PatrolDrone:
+        if (handleHpStrip9(top + 172.0f)) return true;
+        if (hitStepperDelta(top + 258.0f, dir)) { target.MoveAmplitudeX = std::clamp(target.MoveAmplitudeX + static_cast<float>(dir) * 20.0f, 0.0f, 420.0f); ApplyInspectorTargetData(target); if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f); return true; }
+        if (hitStepperDelta(top + 302.0f, dir)) { target.MoveSpeed = std::clamp(target.MoveSpeed + static_cast<float>(dir) * 0.2f, 0.0f, 5.0f); ApplyInspectorTargetData(target); if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f); return true; }
+        if (hitStepperDelta(top + 346.0f, dir)) { target.MovePhase = std::clamp(target.MovePhase + static_cast<float>(dir) * 0.5f, 0.0f, 6.28f); ApplyInspectorTargetData(target); if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f); return true; }
+        if (hitStepperDelta(top + 430.0f, dir)) { target.DroneSpawnMode = (target.DroneSpawnMode + (dir > 0 ? 1 : 2)) % 3; ApplyInspectorTargetData(target); if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f); return true; }
+        if (target.DroneSpawnMode == 1 && hitCtrl(top + 474.0f))
+        {
+            target.DroneSpawnZone = 1; // Scoped to Zone 1 until additional zones add dedicated mobs
+            ApplyInspectorTargetData(target);
+            if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f);
+            return true;
+        }
+        if (target.DroneSpawnMode == 2 && hitStepperDelta(top + 474.0f, dir))
+        {
+            target.DroneSpecificMob = (target.DroneSpecificMob + (dir > 0 ? 1 : 2)) % 3;
+            ApplyInspectorTargetData(target);
+            if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f);
+            return true;
+        }
+        break;
+
+    case EditorTileType::PlasmaCell:
+        if (handleHpStrip9(top + 174.0f)) return true;
+        if (hitCtrl(top + 262.0f)) { target.BombBlastTier = (target.BombBlastTier + 1) % 3; ApplyInspectorTargetData(target); if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f); return true; }
+        break;
+
+    case EditorTileType::OrbitalBumper:
+        if (hitStepperDelta(top + 174.0f, dir)) { target.MoveAmplitudeX = std::clamp(target.MoveAmplitudeX + static_cast<float>(dir) * 20.0f, 0.0f, 420.0f); ApplyInspectorTargetData(target); if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f); return true; }
+        if (hitStepperDelta(top + 218.0f, dir)) { target.MoveSpeed = std::clamp(target.MoveSpeed + static_cast<float>(dir) * 0.2f, 0.0f, 5.0f); ApplyInspectorTargetData(target); if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f); return true; }
+        if (hitStepperDelta(top + 262.0f, dir)) { target.EntityRadius = std::clamp(target.EntityRadius + static_cast<float>(dir) * 2.0f, 18.0f, 64.0f); ApplyInspectorTargetData(target); if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f); return true; }
+        if (hitStepperDelta(top + 306.0f, dir)) { target.EntityBounceBoost = std::clamp(target.EntityBounceBoost + static_cast<float>(dir) * 0.08f, 1.0f, 2.0f); ApplyInspectorTargetData(target); if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f); return true; }
+        if (hitCtrl(top + 350.0f)) { target.VisualSkin = (target.VisualSkin == 0) ? 1 : 0; ApplyInspectorTargetData(target); if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f); return true; }
+        break;
+
+    case EditorTileType::PlasmaSkirmisher:
+    case EditorTileType::PlasmaDasher:
+        if (handleHpStrip9(top + 172.0f)) return true;
+        if (hitStepperDelta(top + 258.0f, dir)) { target.MoveAmplitudeX = std::clamp(target.MoveAmplitudeX + static_cast<float>(dir) * 20.0f, 0.0f, 420.0f); ApplyInspectorTargetData(target); if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f); return true; }
+        if (hitStepperDelta(top + 302.0f, dir)) { target.MoveSpeed = std::clamp(target.MoveSpeed + static_cast<float>(dir) * 0.2f, 0.0f, 5.0f); ApplyInspectorTargetData(target); if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f); return true; }
+        if (hitStepperDelta(top + 346.0f, dir)) { target.EntityAttackCooldown = std::clamp(target.EntityAttackCooldown + static_cast<float>(dir) * 0.3f, 1.0f, 8.0f); ApplyInspectorTargetData(target); if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f); return true; }
+        if (hitStepperDelta(top + 390.0f, dir)) { target.EntityAttackSpeed = std::clamp(target.EntityAttackSpeed + static_cast<float>(dir) * 40.0f, 180.0f, 950.0f); ApplyInspectorTargetData(target); if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f); return true; }
+        if (hitStepperDelta(top + 434.0f, dir)) { target.EntityDamage = std::clamp(target.EntityDamage + static_cast<float>(dir) * 4.0f, 5.0f, 50.0f); ApplyInspectorTargetData(target); if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f); return true; }
+        break;
+
+    case EditorTileType::TopWeakDeflector:
+        if (hitStepperDelta(top + 174.0f, dir)) { target.MoveAmplitudeX = std::clamp(target.MoveAmplitudeX + static_cast<float>(dir) * 20.0f, 0.0f, 420.0f); ApplyInspectorTargetData(target); if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f); return true; }
+        if (hitStepperDelta(top + 218.0f, dir)) { target.MoveSpeed = std::clamp(target.MoveSpeed + static_cast<float>(dir) * 0.2f, 0.0f, 5.0f); ApplyInspectorTargetData(target); if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f); return true; }
+        if (hitStepperDelta(top + 262.0f, dir)) { target.EntityBounceBoost = std::clamp(target.EntityBounceBoost + static_cast<float>(dir) * 0.08f, 1.0f, 2.0f); ApplyInspectorTargetData(target); if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f); return true; }
+        break;
+
+    case EditorTileType::HazardZone:
+        if (hitCtrl(top + 174.0f)) { target.HazardEffect = (target.HazardEffect + 1) % 2; ApplyInspectorTargetData(target); if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f); return true; }
+        if (hitStepperDelta(top + 218.0f, dir)) { target.EntityRadius = std::clamp(target.EntityRadius + static_cast<float>(dir) * 4.0f, 18.0f, 64.0f); ApplyInspectorTargetData(target); if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f); return true; }
         break;
 
     default:
@@ -4198,71 +4872,75 @@ void EditorScene::RenderThemeTab(GameContext& context, const Vector2f& panelCent
     drawStepper(top + 554.0f, "Cone Angle", std::to_string(static_cast<int>(std::round(thm.PaddleConeAngle))) + " deg");
     drawStepper(top + 590.0f, "Light Power", FormatTwoDecimals(thm.PaddleLightIntensity) + "x");
     drawStepper(top + 626.0f, "Light Range", std::to_string(static_cast<int>(std::round(thm.PaddleLightRange))) + " px");
-    drawStepper(top + 662.0f, "Vignette", std::to_string(static_cast<int>(std::round(thm.VignetteIntensity * 100.0f))) + "%");
+    drawStepper(top + 662.0f, "Edge Vignette", std::to_string(static_cast<int>(std::round(thm.VignetteIntensity * 100.0f))) + "%");
 
-    // 4. Audio Track, Level Music Playlist & Background Music Mute Toggle
-    drawSection(top + 702.0f, "AUDIO & PLAYLIST");
-    context.Render.DrawText("Primary Track", m_fontId, 15.0f, Transform2D{Vector2f{leftX + 6.0f, top + 726.0f}}, Color{200, 210, 228, 240});
-    const Vector2f musPos{ctrlCenterX, top + 734.0f};
-    const bool musHov = (std::abs(worldMouse.X - musPos.X) <= ctrlW * 0.5f && std::abs(worldMouse.Y - musPos.Y) <= 15.0f);
-    context.Render.DrawRectangle(ctrlW, 30.0f, Transform2D{musPos}, musHov ? Color{38, 48, 66, 255} : Color{28, 33, 45, 255});
-    context.Render.DrawRectangleOutline(ctrlW, 30.0f, Transform2D{musPos}, musHov ? Colors::White : Color{75, 110, 165, 210}, 1.2f);
-    context.Render.DrawTextCentered("< " + LevelData::GetMusicTrackLabel(thm.MusicTrack) + " >", m_fontId, 15.0f, Transform2D{musPos}, Color{170, 235, 255, 255});
+    // 4. Thematic Background Style & Contextual Stage Sub-Theme
+    drawSection(top + 700.0f, "BACKGROUND THEME");
+    drawStepper(top + 730.0f, "BG Style", LevelData::GetBackgroundStyleLabel(thm.BackgroundStyle));
+    drawStepper(top + 762.0f, "BG Variant", LevelData::GetBackgroundStageVariantLabel(thm.BackgroundStyle, thm.BackgroundStageVariant));
 
-    context.Render.DrawText("Background Music", m_fontId, 15.0f, Transform2D{Vector2f{leftX + 6.0f, top + 762.0f}}, Color{200, 210, 228, 240});
-    const Vector2f mutePos{ctrlCenterX, top + 770.0f};
-    const bool muteHov = (std::abs(worldMouse.X - mutePos.X) <= ctrlW * 0.5f && std::abs(worldMouse.Y - mutePos.Y) <= 15.0f);
-    const Color muteBg = m_environmentMusicMuted
-        ? (muteHov ? Color{70, 32, 38, 255} : Color{54, 24, 30, 255})
-        : (muteHov ? Color{26, 62, 52, 255} : Color{20, 48, 40, 255});
-    const Color muteBorder = m_environmentMusicMuted ? Color{240, 105, 115, 225} : Color{95, 230, 160, 225};
-    const Color muteText = m_environmentMusicMuted ? Color{255, 145, 155, 255} : Color{135, 245, 185, 255};
-    context.Render.DrawRectangle(ctrlW, 30.0f, Transform2D{mutePos}, muteBg);
-    context.Render.DrawRectangleOutline(ctrlW, 30.0f, Transform2D{mutePos}, muteHov ? Colors::White : muteBorder, 1.3f);
-    context.Render.DrawTextCentered(m_environmentMusicMuted ? "MUTED" : "ON", m_fontId, 16.0f, Transform2D{mutePos}, muteText);
-
-    // 5. Multi-Track Level Playlist Queue (01 | 02 | 03 | 04 | ALL)
-    const size_t qCount = std::max<size_t>(1, thm.MusicPlaylist.size());
-    const std::string plLabel = "Playlist (" + std::to_string(qCount) + (qCount == 1 ? " trk)" : " trks)");
-    context.Render.DrawText(plLabel, m_fontId, 15.0f, Transform2D{Vector2f{leftX + 6.0f, top + 798.0f}}, Color{200, 210, 228, 240});
-
-    const auto& allTracks = LevelData::GetAvailableMusicTracks();
-    const float plY = top + 806.0f;
-    const float chipGap = 4.0f;
-    const float chipW = (ctrlW - chipGap * 4.0f) / 5.0f;
-    const float chipStartX = ctrlCenterX - ctrlW * 0.5f + chipW * 0.5f;
-    const char* chipNames[5] = {"01", "02", "03", "04", "ALL"};
-
-    for (int i = 0; i < 5; ++i)
+    // 5. Event-Queue-Style Music Queue (with per-track Loop Count xN) + BGM Mute badge
+    drawSection(top + 798.0f, "MUSIC QUEUE (LOOP xN)");
     {
-        const float cx = chipStartX + static_cast<float>(i) * (chipW + chipGap);
-        const Vector2f cPos{cx, plY};
-        const bool hov = (std::abs(worldMouse.X - cx) <= chipW * 0.5f && std::abs(worldMouse.Y - plY) <= 14.0f);
-        bool active = false;
-        bool isPrimary = false;
-        if (i < 4 && static_cast<size_t>(i) < allTracks.size())
-        {
-            active = thm.IsTrackInPlaylist(allTracks[static_cast<size_t>(i)]);
-            isPrimary = (thm.MusicTrack == allTracks[static_cast<size_t>(i)]);
-        }
-        else if (i == 4)
-        {
-            active = (thm.MusicPlaylist.size() >= allTracks.size());
-        }
+        const Vector2f mutePos{rightX - 42.0f, top + 798.0f};
+        const bool muteHov = (std::abs(worldMouse.X - mutePos.X) <= 38.0f && std::abs(worldMouse.Y - mutePos.Y) <= 10.0f);
+        const Color muteBg = m_environmentMusicMuted ? Color{68, 28, 34, 255} : Color{22, 56, 44, 255};
+        const Color muteBorder = m_environmentMusicMuted ? Color{240, 105, 115, 225} : Color{95, 230, 160, 225};
+        context.Render.DrawRectangle(76.0f, 20.0f, Transform2D{mutePos}, muteBg);
+        context.Render.DrawRectangleOutline(76.0f, 20.0f, Transform2D{mutePos}, muteHov ? Colors::White : muteBorder, 1.1f);
+        context.Render.DrawTextCentered(m_environmentMusicMuted ? "BGM OFF" : "BGM ON", m_fontId, 12.0f, Transform2D{mutePos},
+                                        m_environmentMusicMuted ? Color{255, 155, 165, 255} : Color{140, 245, 190, 255});
+    }
 
-        const Color bg = active
-            ? (isPrimary ? Color{48, 76, 120, 255} : Color{32, 66, 88, 255})
-            : (hov ? Color{36, 42, 56, 255} : Color{24, 28, 38, 255});
-        const Color border = isPrimary
-            ? Color{255, 215, 65, 255}
-            : (active ? Color{85, 225, 255, 235} : (hov ? Colors::White : Color{56, 65, 86, 200}));
-        const Color txtCol = isPrimary
-            ? Color{255, 230, 95, 255}
-            : (active ? Color{155, 245, 255, 255} : Color{150, 165, 188, 210});
+    // Track picker + "+ ADD" button
+    {
+        const float pickerW = cardW - 64.0f;
+        const Vector2f pickPos{leftX + pickerW * 0.5f, top + 828.0f};
+        const bool pickHov = (std::abs(worldMouse.X - pickPos.X) <= pickerW * 0.5f && std::abs(worldMouse.Y - pickPos.Y) <= 13.0f);
+        context.Render.DrawRectangle(pickerW, 26.0f, Transform2D{pickPos}, pickHov ? Color{38, 48, 66, 255} : Color{26, 31, 44, 255});
+        context.Render.DrawRectangleOutline(pickerW, 26.0f, Transform2D{pickPos}, pickHov ? Colors::White : Color{75, 110, 165, 210}, 1.1f);
+        context.Render.DrawTextCentered("< " + LevelData::GetMusicTrackLabel(thm.MusicTrack) + " >", m_fontId, 14.0f, Transform2D{pickPos}, Color{170, 235, 255, 255});
 
-        context.Render.DrawRectangle(chipW, 28.0f, Transform2D{cPos}, bg);
-        context.Render.DrawRectangleOutline(chipW, 28.0f, Transform2D{cPos}, border, (isPrimary || active) ? 1.8f : 1.1f);
-        context.Render.DrawTextCentered(chipNames[i], m_fontId, 14.0f, Transform2D{cPos}, txtCol);
+        const Vector2f addPos{rightX - 28.0f, top + 828.0f};
+        const bool addHov = (std::abs(worldMouse.X - addPos.X) <= 28.0f && std::abs(worldMouse.Y - addPos.Y) <= 13.0f);
+        context.Render.DrawRectangle(56.0f, 26.0f, Transform2D{addPos}, addHov ? Color{36, 78, 60, 255} : Color{24, 54, 42, 255});
+        context.Render.DrawRectangleOutline(56.0f, 26.0f, Transform2D{addPos}, addHov ? Colors::White : Color{95, 230, 160, 230}, 1.2f);
+        context.Render.DrawTextCentered("+ ADD", m_fontId, 13.5f, Transform2D{addPos}, Color{150, 250, 195, 255});
+    }
+
+    // Ordered Music Queue rows (up to 4 visible rows, each with Track Name, < Nx > loop stepper, and X remove)
+    const size_t maxRows = std::min<size_t>(thm.MusicQueue.size(), 4);
+    for (size_t i = 0; i < maxRows; ++i)
+    {
+        const float rowY = top + 858.0f + static_cast<float>(i) * 28.0f;
+        const auto& item = thm.MusicQueue[i];
+        const bool isFirst = (i == 0);
+        const Vector2f rowPos{panelCenter.X, rowY};
+        context.Render.DrawRectangle(cardW, 24.0f, Transform2D{rowPos}, isFirst ? Color{34, 48, 72, 255} : Color{24, 28, 40, 255});
+        context.Render.DrawRectangleOutline(cardW, 24.0f, Transform2D{rowPos},
+                                            isFirst ? Color{255, 215, 75, 220} : Color{56, 66, 88, 190}, 1.0f);
+
+        const std::string label = std::to_string(i + 1) + ". " + LevelData::GetMusicTrackLabel(item.TrackPath);
+        context.Render.DrawText(label, m_fontId, 13.5f, Transform2D{Vector2f{leftX + 6.0f, rowY - 7.0f}},
+                                isFirst ? Color{255, 235, 130, 255} : Color{205, 220, 242, 240});
+
+        // Loop stepper < Nx >
+        const Vector2f loopPos{rightX - 64.0f, rowY};
+        const bool loopHov = (std::abs(worldMouse.X - loopPos.X) <= 32.0f && std::abs(worldMouse.Y - rowY) <= 11.0f);
+        context.Render.DrawRectangle(64.0f, 20.0f, Transform2D{loopPos}, loopHov ? Color{46, 58, 82, 255} : Color{32, 38, 54, 255});
+        context.Render.DrawRectangleOutline(64.0f, 20.0f, Transform2D{loopPos}, loopHov ? Colors::White : Color{95, 185, 240, 210}, 1.0f);
+        context.Render.DrawTextCentered("< " + std::to_string(item.LoopCount) + "x >", m_fontId, 13.0f, Transform2D{loopPos}, Color{140, 235, 255, 255});
+
+        // Delete button X
+        const bool canDel = (thm.MusicQueue.size() > 1);
+        const Vector2f delPos{rightX - 15.0f, rowY};
+        const bool delHov = canDel && (std::abs(worldMouse.X - delPos.X) <= 13.0f && std::abs(worldMouse.Y - rowY) <= 11.0f);
+        context.Render.DrawRectangle(24.0f, 20.0f, Transform2D{delPos},
+                                     !canDel ? Color{26, 28, 36, 180} : (delHov ? Color{95, 34, 42, 255} : Color{56, 24, 32, 255}));
+        context.Render.DrawRectangleOutline(24.0f, 20.0f, Transform2D{delPos},
+                                            !canDel ? Color{50, 54, 66, 150} : (delHov ? Colors::White : Color{230, 85, 95, 220}), 1.0f);
+        context.Render.DrawTextCentered("X", m_fontId, 13.0f, Transform2D{delPos},
+                                        canDel ? Color{255, 165, 175, 255} : Color{95, 102, 118, 150});
     }
 }
 
@@ -4486,86 +5164,123 @@ bool EditorScene::HandleThemeTabInput(GameContext& context, const Vector2f& pane
         return true;
     }
 
-    // 4. Primary Music Track Selector (Y = top + 734)
-    if (hitStepperDelta(top + 734.0f, dir))
+    // 4. Thematic Background Style & Contextual Stage Variant (Y = top + 730 / top + 762)
+    if (hitStepperDelta(top + 730.0f, dir))
+    {
+        PushUndo();
+        const int count = static_cast<int>(EditorBackgroundStyle::Count);
+        const int next = (static_cast<int>(thm.BackgroundStyle) + dir + count) % count;
+        thm.BackgroundStyle = static_cast<EditorBackgroundStyle>(next);
+        thm.BackgroundStageVariant = LevelData::ClampStageVariantForStyle(thm.BackgroundStyle, thm.BackgroundStageVariant);
+        m_bgTransitionTimer = 0.38f;
+        ShowToast(std::string("BG: ") + LevelData::GetBackgroundStyleLabel(thm.BackgroundStyle), Color{125, 235, 255, 255}, 1.4f);
+        if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f);
+        return true;
+    }
+    if (hitStepperDelta(top + 762.0f, dir))
+    {
+        PushUndo();
+        if (thm.BackgroundStyle == EditorBackgroundStyle::Zone1NeonCity)
+        {
+            const int cur = LevelData::ClampStageVariantForStyle(thm.BackgroundStyle, thm.BackgroundStageVariant);
+            thm.BackgroundStageVariant = 1 + ((cur - 1 + dir + 3) % 3);
+        }
+        else if (thm.BackgroundStyle == EditorBackgroundStyle::Zone1OrbitalAscent)
+        {
+            const int cur = LevelData::ClampStageVariantForStyle(thm.BackgroundStyle, thm.BackgroundStageVariant);
+            thm.BackgroundStageVariant = 4 + ((cur - 4 + dir + 3) % 3);
+        }
+        else if (thm.BackgroundStyle == EditorBackgroundStyle::Zone1DeepSpace)
+        {
+            const int cur = LevelData::ClampStageVariantForStyle(thm.BackgroundStyle, thm.BackgroundStageVariant);
+            thm.BackgroundStageVariant = 7 + ((cur - 7 + dir + 3) % 3);
+        }
+        m_bgTransitionTimer = 0.32f;
+        ShowToast(std::string("BG Variant: ") + LevelData::GetBackgroundStageVariantLabel(thm.BackgroundStyle, thm.BackgroundStageVariant),
+                  Color{215, 135, 255, 255}, 1.3f);
+        if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f);
+        return true;
+    }
+
+    // 5. BGM Mute Badge on MUSIC QUEUE Header (Y = top + 798)
+    if (std::abs(worldMouse.X - (rightX - 42.0f)) <= 38.0f && std::abs(worldMouse.Y - (top + 798.0f)) <= 11.0f)
+    {
+        m_environmentMusicMuted = !m_environmentMusicMuted;
+        SyncEditorThemeMusic(context);
+        ShowToast(m_environmentMusicMuted ? "Background Music: Muted" : "Background Music: Active",
+                  m_environmentMusicMuted ? Color{255, 145, 155, 255} : Color{110, 235, 165, 255}, 1.5f);
+        if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f);
+        return true;
+    }
+
+    // 6. Track Picker + "+ ADD" Button (Y = top + 828)
+    const float pickerW = cardW - 64.0f;
+    const Vector2f pickPos{leftX + pickerW * 0.5f, top + 828.0f};
+    if (std::abs(worldMouse.X - pickPos.X) <= pickerW * 0.5f && std::abs(worldMouse.Y - pickPos.Y) <= 14.0f)
     {
         const auto& tracks = LevelData::GetAvailableMusicTracks();
         if (!tracks.empty())
         {
+            const int step = (worldMouse.X < pickPos.X) ? -1 : 1;
             size_t idx = 0;
             for (size_t i = 0; i < tracks.size(); ++i)
             {
                 if (tracks[i] == thm.MusicTrack) { idx = i; break; }
             }
-            idx = (dir < 0)
-                ? ((idx == 0) ? (tracks.size() - 1) : (idx - 1))
-                : ((idx + 1) % tracks.size());
+            idx = (step < 0) ? ((idx == 0) ? (tracks.size() - 1) : (idx - 1)) : ((idx + 1) % tracks.size());
             PushUndo();
-            const bool wasSingleTrack = (thm.MusicPlaylist.size() <= 1);
             thm.MusicTrack = tracks[idx];
-            if (wasSingleTrack)
+            if (thm.MusicQueue.size() <= 1)
             {
                 thm.SetSingleTrack(tracks[idx]);
-            }
-            else
-            {
-                thm.ClampValues(); // Keeps MusicTrack at front of MusicPlaylist
             }
             playThemeMusic();
             if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f);
         }
         return true;
     }
-
-    // 5. Background Music Mute Toggle (Y = top + 770) — affects only level background music, never SFX/UI
-    if (std::abs(worldMouse.X - ctrlCenterX) <= ctrlW * 0.5f && std::abs(worldMouse.Y - (top + 770.0f)) <= 15.0f)
+    if (std::abs(worldMouse.X - (rightX - 28.0f)) <= 28.0f && std::abs(worldMouse.Y - (top + 828.0f)) <= 14.0f)
     {
-        m_environmentMusicMuted = !m_environmentMusicMuted;
-        SyncEditorThemeMusic(context);
-        ShowToast(m_environmentMusicMuted ? "Background Music: Muted" : "Background Music: Active",
-                  m_environmentMusicMuted ? Color{255, 145, 155, 255} : Color{110, 235, 165, 255},
-                  1.5f);
-        if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f);
+        if (thm.MusicQueue.size() < 4)
+        {
+            PushUndo();
+            thm.AddMusicQueueTrack(thm.MusicTrack, 1);
+            playThemeMusic();
+            ShowToast("Added to queue: " + LevelData::GetMusicTrackLabel(thm.MusicTrack), Color{110, 235, 165, 255}, 1.5f);
+            if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f);
+        }
+        else
+        {
+            ShowToast("Music queue full (max 4 entries)", Color{255, 195, 95, 255}, 1.4f);
+        }
         return true;
     }
 
-    // 6. Multi-Track Level Playlist Chips (01 | 02 | 03 | 04 | ALL at Y = top + 806)
-    const float plY = top + 806.0f;
-    if (std::abs(worldMouse.Y - plY) <= 15.0f)
+    // 7. Music Queue Rows: Loop Count < Nx > & Delete X (Y = top + 858 + i*28)
+    const size_t maxRows = std::min<size_t>(thm.MusicQueue.size(), 4);
+    for (size_t i = 0; i < maxRows; ++i)
     {
-        const auto& allTracks = LevelData::GetAvailableMusicTracks();
-        const float chipGap = 4.0f;
-        const float chipW = (ctrlW - chipGap * 4.0f) / 5.0f;
-        const float chipStartX = ctrlCenterX - ctrlW * 0.5f + chipW * 0.5f;
+        const float rowY = top + 858.0f + static_cast<float>(i) * 28.0f;
+        if (std::abs(worldMouse.Y - rowY) > 12.0f) continue;
 
-        for (int i = 0; i < 5; ++i)
+        const float loopX = rightX - 64.0f;
+        if (std::abs(worldMouse.X - loopX) <= 32.0f)
         {
-            const float cx = chipStartX + static_cast<float>(i) * (chipW + chipGap);
-            if (std::abs(worldMouse.X - cx) <= chipW * 0.5f)
-            {
-                PushUndo();
-                if (i < 4 && static_cast<size_t>(i) < allTracks.size())
-                {
-                    thm.TogglePlaylistTrack(allTracks[static_cast<size_t>(i)]);
-                }
-                else if (i == 4)
-                {
-                    if (thm.MusicPlaylist.size() >= allTracks.size())
-                    {
-                        thm.SetSingleTrack(thm.MusicTrack);
-                    }
-                    else
-                    {
-                        thm.EnableAllPlaylistTracks(allTracks);
-                    }
-                }
-                playThemeMusic();
-                ShowToast("Level Playlist: " + std::to_string(thm.MusicPlaylist.size()) +
-                          (thm.MusicPlaylist.size() == 1 ? " track queued" : " tracks queued"),
-                          Color{110, 230, 255, 255}, 1.5f);
-                if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f);
-                return true;
-            }
+            PushUndo();
+            const int delta = (worldMouse.X < loopX) ? -1 : 1;
+            thm.AdjustMusicQueueLoops(i, delta);
+            playThemeMusic();
+            if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f);
+            return true;
+        }
+        const float delX = rightX - 15.0f;
+        if (thm.MusicQueue.size() > 1 && std::abs(worldMouse.X - delX) <= 13.0f)
+        {
+            PushUndo();
+            thm.RemoveMusicQueueTrack(i);
+            playThemeMusic();
+            if (m_switchSfxId != 0) context.Audio.PlaySfx(m_switchSfxId, 14.0f);
+            return true;
         }
     }
 
@@ -4746,6 +5461,31 @@ void EditorScene::RenderEventQueueTab(GameContext& context, const Vector2f& pane
         }
     }
 
+    // Periodic Orbital Brick Wave Event Control (lives in Events tab, separate from Gamerules!)
+    {
+        const auto& gr = m_levelData.GetGamerules();
+        const float owY = halfH - 120.0f;
+        const float toggleW = cardW * 0.44f;
+        const float intW = cardW * 0.27f;
+        const float cntW = cardW * 0.25f;
+        const float leftX = panelCenter.X - cardW * 0.5f;
+        const Vector2f tPos{leftX + toggleW * 0.5f, owY};
+        const Vector2f iPos{leftX + toggleW + 6.0f + intW * 0.5f, owY};
+        const Vector2f cPos{leftX + toggleW + 6.0f + intW + 6.0f + cntW * 0.5f, owY};
+
+        context.Render.DrawRectangle(toggleW, 38.0f, Transform2D{tPos}, gr.OrbitalBrickWaves ? Color{56, 26, 78, 255} : Color{26, 30, 42, 255});
+        context.Render.DrawRectangleOutline(toggleW, 38.0f, Transform2D{tPos}, gr.OrbitalBrickWaves ? Color{225, 105, 255, 240} : Color{65, 75, 95, 200}, 1.5f);
+        context.Render.DrawTextCentered(gr.OrbitalBrickWaves ? "ORBITAL: ON" : "ORBITAL: OFF", m_fontId, 15.5f, Transform2D{tPos}, Colors::White);
+
+        context.Render.DrawRectangle(intW, 38.0f, Transform2D{iPos}, Color{26, 30, 42, 255});
+        context.Render.DrawRectangleOutline(intW, 38.0f, Transform2D{iPos}, Color{85, 190, 240, 195}, 1.2f);
+        context.Render.DrawTextCentered("< " + FormatOneDecimal(gr.OrbitalBrickInterval) + "s >", m_fontId, 14.5f, Transform2D{iPos}, Color{175, 235, 255, 255});
+
+        context.Render.DrawRectangle(cntW, 38.0f, Transform2D{cPos}, Color{26, 30, 42, 255});
+        context.Render.DrawRectangleOutline(cntW, 38.0f, Transform2D{cPos}, Color{85, 190, 240, 195}, 1.2f);
+        context.Render.DrawTextCentered("< " + std::to_string(gr.OrbitalBrickWaveCount) + "x >", m_fontId, 14.5f, Transform2D{cPos}, Color{245, 215, 120, 255});
+    }
+
     // Bottom Trash / Clear Zone
     Vector2f trashPos{panelCenter.X, halfH - 52.0f};
     Vector2f trashSize{cardW, 58.0f};
@@ -4887,6 +5627,42 @@ bool EditorScene::HandleEventQueueTabInput(GameContext& context, const Vector2f&
         }
     }
 
+    // 3b. Periodic Orbital Brick Wave Event Control (inside Events tab)
+    {
+        const float owY = halfH - 120.0f;
+        if (std::abs(worldMouse.Y - owY) <= 20.0f)
+        {
+            auto& gr = m_levelData.GetGamerules();
+            const float toggleW = cardW * 0.44f;
+            const float intW = cardW * 0.27f;
+            const float cntW = cardW * 0.25f;
+            const float leftX = panelCenter.X - cardW * 0.5f;
+            const float tX = leftX + toggleW * 0.5f;
+            const float iX = leftX + toggleW + 6.0f + intW * 0.5f;
+            const float cX = leftX + toggleW + 6.0f + intW + 6.0f + cntW * 0.5f;
+            if (std::abs(worldMouse.X - tX) <= toggleW * 0.5f)
+            {
+                gr.OrbitalBrickWaves = !gr.OrbitalBrickWaves;
+                if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f);
+                return true;
+            }
+            if (std::abs(worldMouse.X - iX) <= intW * 0.5f)
+            {
+                const float delta = (worldMouse.X < iX) ? -0.5f : 0.5f;
+                gr.OrbitalBrickInterval = std::clamp(gr.OrbitalBrickInterval + delta, 4.0f, 25.0f);
+                if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 12.0f);
+                return true;
+            }
+            if (std::abs(worldMouse.X - cX) <= cntW * 0.5f)
+            {
+                const int delta = (worldMouse.X < cX) ? -1 : 1;
+                gr.OrbitalBrickWaveCount = std::clamp(gr.OrbitalBrickWaveCount + delta, 2, 10);
+                if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 12.0f);
+                return true;
+            }
+        }
+    }
+
     // 4. Bottom Clear Button
     Vector2f trashPos{panelCenter.X, halfH - 52.0f};
     Vector2f trashSize{cardW, 58.0f};
@@ -4924,6 +5700,7 @@ void EditorScene::RenderEventTrashBin(GameContext& context, const Vector2f& tras
 void EditorScene::ResetTurretsAndProjectiles()
 {
     m_turretBullets.clear();
+    m_act3Encounter.ResetTransientOnLifeLost();
 
     for (size_t i = 0; i < m_turretBricks.size(); ++i)
     {
@@ -5032,6 +5809,7 @@ void EditorScene::UpdateTurrets(float dt, GameContext& context)
                         proj.Velocity = Vector2f{0.0f, it->ProjectileSpeed};
                     }
 
+                    proj.RotationDeg = 0.0f;
                     m_turretBullets.push_back(proj);
 
                     SpawnExplosionParticles(spawnPos, Color{255, 80, 40, 255}, 12);
@@ -5060,6 +5838,11 @@ void EditorScene::UpdateTurrets(float dt, GameContext& context)
     {
         it->Position.X += it->Velocity.X * dt;
         it->Position.Y += it->Velocity.Y * dt;
+
+        // Smoothly lerp triangle orientation toward velocity vector (0 deg = straight down)
+        const float targetDeg = std::atan2(-it->Velocity.X, std::max(1.0f, it->Velocity.Y)) * 57.2957795f;
+        const float tLerp = std::clamp(dt * 12.0f, 0.0f, 1.0f);
+        it->RotationDeg += (targetDeg - it->RotationDeg) * tLerp;
 
         if (it->Position.Y > 450.0f || std::abs(it->Position.X) > 760.0f)
         {
@@ -5127,24 +5910,33 @@ void EditorScene::RenderTurrets(GameContext& context)
         }
     }
 
-    // 2. Glowing red-to-gold triangle projectiles + outline + point light
+    // 2. Glowing red-to-gold triangle projectiles + outline + point light (with smooth heading rotation)
     for (const auto& proj : m_turretBullets)
     {
         const Vector2f pos = proj.Position;
         const float w = proj.Size * 0.75f;
         const float h = proj.Size * 0.85f;
+        const float rad = proj.RotationDeg * 0.0174532925f;
+        const float cs = std::cos(rad);
+        const float sn = std::sin(rad);
+        auto rotPt = [&](float lx, float ly) -> Vector2f {
+            return Vector2f{pos.X + lx * cs - ly * sn, pos.Y + lx * sn + ly * cs};
+        };
+        const Vector2f p0 = rotPt(-w, -h * 0.6f);
+        const Vector2f p1 = rotPt(w, -h * 0.6f);
+        const Vector2f p2 = rotPt(0.0f, h * 0.8f);
 
         std::vector<Vertex> verts = {
-            Vertex{pos.X - w, pos.Y - h * 0.6f, Color{255, 50, 40, 245}, 0.0f, 0.0f},
-            Vertex{pos.X + w, pos.Y - h * 0.6f, Color{255, 50, 40, 245}, 0.0f, 0.0f},
-            Vertex{pos.X, pos.Y + h * 0.8f, Color{255, 220, 80, 255}, 0.0f, 0.0f}
+            Vertex{p0.X, p0.Y, Color{255, 50, 40, 245}, 0.0f, 0.0f},
+            Vertex{p1.X, p1.Y, Color{255, 50, 40, 245}, 0.0f, 0.0f},
+            Vertex{p2.X, p2.Y, Color{255, 220, 80, 255}, 0.0f, 0.0f}
         };
         context.Render.DrawVertices(verts, PrimitiveType::Triangles);
 
         Color outlineCol{255, 240, 160, 255};
-        context.Render.DrawLine(Vector2f{pos.X - w, pos.Y - h * 0.6f}, Vector2f{pos.X + w, pos.Y - h * 0.6f}, outlineCol, 2.0f);
-        context.Render.DrawLine(Vector2f{pos.X + w, pos.Y - h * 0.6f}, Vector2f{pos.X, pos.Y + h * 0.8f}, outlineCol, 2.0f);
-        context.Render.DrawLine(Vector2f{pos.X, pos.Y + h * 0.8f}, Vector2f{pos.X - w, pos.Y - h * 0.6f}, outlineCol, 2.0f);
+        context.Render.DrawLine(p0, p1, outlineCol, 2.0f);
+        context.Render.DrawLine(p1, p2, outlineCol, 2.0f);
+        context.Render.DrawLine(p2, p0, outlineCol, 2.0f);
 
         context.Render.DrawPointLight(pos, 45.0f, Color{255, 60, 40, 200}, 0.8f, BlendMode::Add);
     }

@@ -37,12 +37,14 @@ void Zone1Act3EncounterManager::LoadAssets(ResourceManager& resources)
     m_dasherLaunchSfxId    = resources.LoadResource("Resources/audio/sfx/z1_dasher_launch.wav");
     m_deflectorBounceSfxId = resources.LoadResource("Resources/audio/sfx/z1_deflector_superbounce.wav");
     m_mobDestroySfxId      = resources.LoadResource("Resources/audio/sfx/z1_mob_destroy.wav");
+    m_droneReinforceSfxId  = resources.LoadResource("Resources/audio/sfx/z1_drone_reinforce.wav");
 }
 
 void Zone1Act3EncounterManager::Reset(int stageInChapter, bool active)
 {
     ClearAll();
     m_active = active;
+    m_orbitalWavesEnabled = active;
     m_stageInChapter = std::clamp(stageInChapter, 7, 9);
     m_time = 0.0f;
     m_orbitalAlertTimer = 0.0f;
@@ -52,16 +54,19 @@ void Zone1Act3EncounterManager::Reset(int stageInChapter, bool active)
     {
         m_orbitalWaveInterval = 10.5f;
         m_orbitalWaveTimer = 5.5f;
+        m_orbitalWaveCount = 4;
     }
     else if (m_stageInChapter == 8)
     {
         m_orbitalWaveInterval = 9.0f;
         m_orbitalWaveTimer = 4.8f;
+        m_orbitalWaveCount = 5;
     }
     else
     {
         m_orbitalWaveInterval = 7.8f;
         m_orbitalWaveTimer = 4.2f;
+        m_orbitalWaveCount = 6;
     }
 
     m_rng.seed(7331u + static_cast<uint32_t>(m_stageInChapter * 97));
@@ -217,6 +222,94 @@ void Zone1Act3EncounterManager::SpawnWaveEntities(int stageInChapter, int waveIn
     }
 }
 
+void Zone1Act3EncounterManager::SpawnCustomMob(Act3MobKind kind, const Vector2f& homePos,
+                                               float ampX, float speed, float phase, int hp,
+                                               float attackCooldown, float attackSpeed, float damage,
+                                               float bounceBoost)
+{
+    m_active = true;
+    Act3Mob m;
+    m.Kind = kind;
+    m.HomePosition = homePos;
+    m.Position = (kind == Act3MobKind::TopWeakDeflector) ? homePos : Vector2f{homePos.X, homePos.Y - 220.0f};
+    m.PatrolAmpX = std::clamp(ampX, 0.0f, 420.0f);
+    m.PatrolSpeed = std::clamp(speed, 0.0f, 5.0f);
+    m.Phase = phase;
+    m.HitPoints = std::max(1, hp);
+    m.MaxHitPoints = m.HitPoints;
+    m.AttackCooldown = std::clamp(attackCooldown, 1.0f, 8.0f);
+    m.AttackSpeed = std::clamp(attackSpeed, 180.0f, 950.0f);
+    m.AttackDamage = std::clamp(damage, 5.0f, 50.0f);
+    m.BounceBoost = std::clamp(bounceBoost, 1.0f, 2.0f);
+    m.ActionState = 0;
+    m.ActionTimer = std::max(1.2f, m.AttackCooldown * 0.85f);
+
+    if (kind == Act3MobKind::PlasmaSkirmisher)
+    {
+        m.HalfW = 46.0f;
+        m.HalfH = 30.0f;
+    }
+    else if (kind == Act3MobKind::PlasmaDasher)
+    {
+        m.HalfW = 34.0f;
+        m.HalfH = 38.0f;
+    }
+    else
+    {
+        m.HalfW = 58.0f;
+        m.HalfH = 28.0f;
+    }
+    m_mobs.push_back(m);
+}
+
+uint32_t Zone1Act3EncounterManager::TriggerDroneReinforcement(const Vector2f& pos, int spawnMode, int spawnZone, int specificMob)
+{
+    if (spawnMode <= 0) return 0; // 0 = None
+
+    // Zone-scoped mob catalog (prevents future worlds' mobs from leaking into Zone 1 random pools)
+    Act3MobKind chosen = Act3MobKind::PlasmaSkirmisher;
+    if (spawnMode == 2) // Specific mob selected in Editor
+    {
+        const int clamped = std::clamp(specificMob, 0, 2);
+        chosen = static_cast<Act3MobKind>(clamped);
+    }
+    else // 1 = Zone Random (strictly constrained to spawnZone's native roster)
+    {
+        (void)spawnZone; // Zone 0 = Zone 1 native roster (Skirmisher, Dasher, TopWeakDeflector)
+        std::uniform_int_distribution<int> dist(0, 2);
+        chosen = static_cast<Act3MobKind>(dist(m_rng));
+    }
+
+    m_active = true;
+    // Expanding distress beacon ring animation at the fallen drone's position
+    m_shockwaves.push_back(Act3ShockwaveRing{pos, 14.0f, 175.0f, 0.0f, 0.42f, Color{255, 65, 95, 255}});
+    m_shockwaves.push_back(Act3ShockwaveRing{pos, 8.0f, 125.0f, 0.0f, 0.30f, Color{255, 195, 110, 255}});
+
+    const Vector2f home{std::clamp(pos.X, -580.0f, 580.0f), std::clamp(pos.Y, -220.0f, 95.0f)};
+    if (chosen == Act3MobKind::PlasmaSkirmisher)
+    {
+        SpawnCustomMob(chosen, home, 180.0f, 1.45f, 0.0f, 2, 2.8f, 330.0f, 22.0f, 1.0f);
+    }
+    else if (chosen == Act3MobKind::PlasmaDasher)
+    {
+        SpawnCustomMob(chosen, home, 160.0f, 1.65f, 0.0f, 1, 2.6f, 750.0f, 26.0f, 1.0f);
+    }
+    else
+    {
+        SpawnCustomMob(chosen, Vector2f{home.X, std::max(home.Y, 60.0f)}, 200.0f, 1.25f, 0.0f, 1, 3.0f, 320.0f, 0.0f, 1.48f);
+    }
+    return m_droneReinforceSfxId;
+}
+
+void Zone1Act3EncounterManager::ConfigureOrbitalWaves(bool enabled, float intervalSec, int countPerWave)
+{
+    m_orbitalWavesEnabled = enabled;
+    if (enabled) m_active = true;
+    m_orbitalWaveInterval = std::clamp(intervalSec, 4.0f, 25.0f);
+    m_orbitalWaveCount = std::clamp(countPerWave, 2, 10);
+    m_orbitalWaveTimer = std::min(m_orbitalWaveTimer, m_orbitalWaveInterval * 0.65f);
+}
+
 void Zone1Act3EncounterManager::TriggerOrbitalBrickWave(int count)
 {
     if (!m_active) return;
@@ -280,15 +373,17 @@ Act3StepResult Zone1Act3EncounterManager::Step(float dt, bool allowCombat,
     }
 
     // 1. Periodic Orbital Brick Wave Event (non-mandatory dynamic space debris!)
-    m_orbitalWaveTimer -= dt;
-    if (m_orbitalWaveTimer <= 0.0f)
+    if (m_orbitalWavesEnabled)
     {
-        m_orbitalWaveTimer = m_orbitalWaveInterval;
-        const int waveCount = (m_stageInChapter == 7) ? 4 : ((m_stageInChapter == 8) ? 5 : 6);
-        TriggerOrbitalBrickWave(waveCount);
-        if (m_orbitalWaveSfxId != 0)
+        m_orbitalWaveTimer -= dt;
+        if (m_orbitalWaveTimer <= 0.0f)
         {
-            out.SfxTriggers.push_back(Act3SfxTrigger{m_orbitalWaveSfxId, 68.0f, 1.0f});
+            m_orbitalWaveTimer = m_orbitalWaveInterval;
+            TriggerOrbitalBrickWave(m_orbitalWaveCount);
+            if (m_orbitalWaveSfxId != 0)
+            {
+                out.SfxTriggers.push_back(Act3SfxTrigger{m_orbitalWaveSfxId, 68.0f, 1.0f});
+            }
         }
     }
 
@@ -403,9 +498,9 @@ Act3StepResult Zone1Act3EncounterManager::Step(float dt, bool allowCombat,
                 if (aim.Y < 0.35f) aim = Vector2f{aim.X, 0.65f}.Normalized();
                 Act3PlasmaProjectile proj;
                 proj.Position = muzzle;
-                proj.Velocity = aim * (310.0f + static_cast<float>(m_stageInChapter - 7) * 35.0f);
+                proj.Velocity = aim * mob.AttackSpeed;
                 proj.Radius = 11.0f;
-                proj.Damage = 22.0f;
+                proj.Damage = mob.AttackDamage;
                 m_projectiles.push_back(proj);
 
                 out.Particles.push_back(Act3ParticleBurst{muzzle, Color{255, 105, 230, 255}, 8});
@@ -415,7 +510,7 @@ Act3StepResult Zone1Act3EncounterManager::Step(float dt, bool allowCombat,
                 }
 
                 mob.ActionState = 0;
-                mob.ActionTimer = 3.2f - static_cast<float>(m_stageInChapter - 7) * 0.35f;
+                mob.ActionTimer = mob.AttackCooldown;
             }
         }
         else if (mob.Kind == Act3MobKind::PlasmaDasher)
@@ -454,7 +549,7 @@ Act3StepResult Zone1Act3EncounterManager::Step(float dt, bool allowCombat,
                     mob.ActionState = 2; // Launch high-speed dash!
                     Vector2f dir = (mob.DashTarget - mob.Position).Normalized();
                     if (dir.Y < 0.45f) dir = Vector2f{dir.X, 0.75f}.Normalized();
-                    const float dashSpeed = 720.0f + static_cast<float>(m_stageInChapter - 7) * 65.0f;
+                    const float dashSpeed = std::max(mob.AttackSpeed, 520.0f);
                     mob.Velocity = dir * dashSpeed;
                     if (m_dasherLaunchSfxId != 0)
                     {
@@ -466,34 +561,32 @@ Act3StepResult Zone1Act3EncounterManager::Step(float dt, bool allowCombat,
             {
                 mob.Position += mob.Velocity * dt;
 
-                // Hit paddle -> heavy damage + explode & recycle from top!
+                // Hit paddle -> heavy damage + permanent destruction (no respawn!)
                 if (std::abs(mob.Position.X - paddlePos.X) <= (mob.HalfW + paddleHalfSize.X) &&
                     std::abs(mob.Position.Y - paddlePos.Y) <= (mob.HalfH + paddleHalfSize.Y))
                 {
-                    out.PaddleDamage += 26.0f;
+                    out.PaddleDamage += mob.AttackDamage;
                     out.PaddleHitPos = mob.Position;
                     out.ScreenShakeIntensity = std::max(out.ScreenShakeIntensity, 10.0f);
-                    out.Particles.push_back(Act3ParticleBurst{mob.Position, Color{255, 75, 165, 255}, 22});
-                    m_shockwaves.push_back(Act3ShockwaveRing{mob.Position, 20.0f, 120.0f, 0.0f, 0.28f, Color{255, 85, 175, 255}});
+                    out.Particles.push_back(Act3ParticleBurst{mob.Position, Color{255, 75, 165, 255}, 24});
+                    m_shockwaves.push_back(Act3ShockwaveRing{mob.Position, 20.0f, 130.0f, 0.0f, 0.28f, Color{255, 85, 175, 255}});
                     if (m_mobDestroySfxId != 0)
                     {
                         out.SfxTriggers.push_back(Act3SfxTrigger{m_mobDestroySfxId, 78.0f, 0.9f});
                     }
-                    // Respawn cleanly above arena for next pass
-                    mob.Position = Vector2f{mob.HomePosition.X, kPlayfieldMinY - 120.0f};
-                    mob.Velocity = Vector2f{0.0f, 0.0f};
-                    mob.ActionState = 0;
-                    mob.ActionTimer = 4.6f;
+                    mob.Alive = false;
                 }
                 else if (mob.Position.Y >= kPlayfieldFloorY || std::abs(mob.Position.X) > kPlayfieldHalfW + 60.0f)
                 {
-                    // Crashed into floor -> spark burst & recycle
-                    out.Particles.push_back(Act3ParticleBurst{Vector2f{std::clamp(mob.Position.X, -kPlayfieldHalfW, kPlayfieldHalfW), kPlayfieldFloorY - 8.0f},
-                                                              Color{255, 95, 185, 255}, 14});
-                    mob.Position = Vector2f{mob.HomePosition.X, kPlayfieldMinY - 120.0f};
-                    mob.Velocity = Vector2f{0.0f, 0.0f};
-                    mob.ActionState = 0;
-                    mob.ActionTimer = 4.2f;
+                    // Crashed into floor -> explode permanently (no respawn!)
+                    const Vector2f crashPos{std::clamp(mob.Position.X, -kPlayfieldHalfW, kPlayfieldHalfW), kPlayfieldFloorY - 8.0f};
+                    out.Particles.push_back(Act3ParticleBurst{crashPos, Color{255, 95, 185, 255}, 18});
+                    m_shockwaves.push_back(Act3ShockwaveRing{crashPos, 16.0f, 105.0f, 0.0f, 0.25f, Color{255, 95, 185, 255}});
+                    if (m_mobDestroySfxId != 0)
+                    {
+                        out.SfxTriggers.push_back(Act3SfxTrigger{m_mobDestroySfxId, 64.0f, 1.15f});
+                    }
+                    mob.Alive = false;
                 }
             }
         }
@@ -551,7 +644,7 @@ Act3StepResult Zone1Act3EncounterManager::Step(float dt, bool allowCombat,
                         normal.Y = 0.55f;
                         normal = normal.Normalized();
                     }
-                    const float superSpeed = std::clamp(ball.Velocity.Length() * 1.48f, 820.0f, 1080.0f);
+                    const float superSpeed = std::clamp(ball.Velocity.Length() * mob.BounceBoost, 820.0f, 1080.0f);
                     ball.Velocity = normal * superSpeed;
                     ball.Position = mob.Position + Vector2f{normal.X * (hitW + 4.0f), normal.Y * (hitH + 4.0f)};
                     ball.Modified = true;
@@ -838,4 +931,263 @@ void Zone1Act3EncounterManager::RenderLights(Renderer& render) const
         if (!proj.Alive) continue;
         render.DrawPointLight(proj.Position, 95.0f, Color{245, 95, 255, 255}, 0.48f, BlendMode::Add);
     }
+}
+
+Act3StepResult Zone1Act3EncounterManager::ApplyAreaDamage(const Vector2f& center, float radius, int damage, bool respectCooldown)
+{
+    Act3StepResult out;
+    if (!m_active || damage <= 0) return out;
+
+    const float r = std::max(8.0f, radius);
+
+    // 1. Shatter orbital bricks inside blast radius
+    for (auto& ob : m_orbitalBricks)
+    {
+        if (!ob.Alive) continue;
+        const float closestX = std::clamp(center.X, ob.Position.X - ob.HalfW, ob.Position.X + ob.HalfW);
+        const float closestY = std::clamp(center.Y, ob.Position.Y - ob.HalfH, ob.Position.Y + ob.HalfH);
+        const float dx = center.X - closestX;
+        const float dy = center.Y - closestY;
+        if (dx * dx + dy * dy <= r * r)
+        {
+            ob.Alive = false;
+            out.BonusScore += 120;
+            out.Particles.push_back(Act3ParticleBurst{ob.Position, Color{215, 95, 255, 255}, 14});
+            if (m_mobDestroySfxId != 0)
+            {
+                out.SfxTriggers.push_back(Act3SfxTrigger{m_mobDestroySfxId, 58.0f, 1.35f});
+            }
+        }
+    }
+    m_orbitalBricks.erase(
+        std::remove_if(m_orbitalBricks.begin(), m_orbitalBricks.end(),
+                       [](const Act3OrbitalBrick& b) { return !b.Alive; }),
+        m_orbitalBricks.end());
+
+    // 2. Damage all Act III Mobs (Skirmisher, Dasher, TopWeakDeflector — power-ups & ultimates pierce armor!)
+    for (auto& mob : m_mobs)
+    {
+        if (!mob.Alive) continue;
+        if (respectCooldown && mob.HitCooldown > 0.0f) continue;
+
+        const float closestX = std::clamp(center.X, mob.Position.X - mob.HalfW, mob.Position.X + mob.HalfW);
+        const float closestY = std::clamp(center.Y, mob.Position.Y - mob.HalfH, mob.Position.Y + mob.HalfH);
+        const float dx = center.X - closestX;
+        const float dy = center.Y - closestY;
+        if (dx * dx + dy * dy <= r * r)
+        {
+            mob.HitPoints -= damage;
+            mob.HitFlashTimer = 0.22f;
+            mob.HitCooldown = respectCooldown ? 0.14f : 0.06f;
+
+            if (mob.HitPoints <= 0)
+            {
+                mob.Alive = false;
+                out.BonusScore += 350;
+                out.ScreenShakeIntensity = std::max(out.ScreenShakeIntensity, 7.0f);
+                out.Particles.push_back(Act3ParticleBurst{mob.Position, Color{255, 115, 245, 255}, 24});
+                m_shockwaves.push_back(Act3ShockwaveRing{mob.Position, 20.0f, 128.0f, 0.0f, 0.30f, Color{235, 115, 255, 255}});
+                if (m_mobDestroySfxId != 0)
+                {
+                    out.SfxTriggers.push_back(Act3SfxTrigger{m_mobDestroySfxId, 72.0f, 1.0f});
+                }
+                std::uniform_real_distribution<float> dropRoll(0.0f, 1.0f);
+                if (dropRoll(m_rng) < 0.45f)
+                {
+                    out.PowerUpDrops.push_back(Act3PowerUpDrop{mob.Position, RollRandomPowerUp()});
+                }
+            }
+            else
+            {
+                out.BonusScore += 100;
+                out.Particles.push_back(Act3ParticleBurst{mob.Position, Color{255, 210, 120, 255}, 10});
+                if (m_mobDestroySfxId != 0)
+                {
+                    out.SfxTriggers.push_back(Act3SfxTrigger{m_mobDestroySfxId, 52.0f, 1.45f});
+                }
+            }
+        }
+    }
+    m_mobs.erase(
+        std::remove_if(m_mobs.begin(), m_mobs.end(),
+                       [](const Act3Mob& m) { return !m.Alive; }),
+        m_mobs.end());
+
+    return out;
+}
+
+Act3StepResult Zone1Act3EncounterManager::ApplySegmentDamage(const std::vector<Vector2f>& nodes, float radius, int damage)
+{
+    Act3StepResult out;
+    if (!m_active || nodes.empty() || damage <= 0) return out;
+
+    const float r = std::max(16.0f, radius);
+    const float rSq = r * r;
+
+    auto pointNearBox = [&](const Vector2f& pt, const Vector2f& boxPos, float halfW, float halfH) -> bool {
+        const float cx = std::clamp(pt.X, boxPos.X - halfW, boxPos.X + halfW);
+        const float cy = std::clamp(pt.Y, boxPos.Y - halfH, boxPos.Y + halfH);
+        const float dx = pt.X - cx;
+        const float dy = pt.Y - cy;
+        return (dx * dx + dy * dy <= rSq);
+    };
+
+    for (auto& ob : m_orbitalBricks)
+    {
+        if (!ob.Alive) continue;
+        for (const auto& pt : nodes)
+        {
+            if (pointNearBox(pt, ob.Position, ob.HalfW, ob.HalfH))
+            {
+                ob.Alive = false;
+                out.BonusScore += 120;
+                out.Particles.push_back(Act3ParticleBurst{ob.Position, Color{255, 235, 110, 255}, 14});
+                if (m_mobDestroySfxId != 0)
+                {
+                    out.SfxTriggers.push_back(Act3SfxTrigger{m_mobDestroySfxId, 58.0f, 1.35f});
+                }
+                break;
+            }
+        }
+    }
+    m_orbitalBricks.erase(
+        std::remove_if(m_orbitalBricks.begin(), m_orbitalBricks.end(),
+                       [](const Act3OrbitalBrick& b) { return !b.Alive; }),
+        m_orbitalBricks.end());
+
+    for (auto& mob : m_mobs)
+    {
+        if (!mob.Alive) continue;
+        bool hit = false;
+        for (const auto& pt : nodes)
+        {
+            if (pointNearBox(pt, mob.Position, mob.HalfW + 14.0f, mob.HalfH + 14.0f))
+            {
+                hit = true;
+                break;
+            }
+        }
+        if (!hit) continue;
+
+        mob.HitPoints -= damage;
+        mob.HitFlashTimer = 0.24f;
+        mob.HitCooldown = 0.08f;
+        if (mob.HitPoints <= 0)
+        {
+            mob.Alive = false;
+            out.BonusScore += 350;
+            out.ScreenShakeIntensity = std::max(out.ScreenShakeIntensity, 7.5f);
+            out.Particles.push_back(Act3ParticleBurst{mob.Position, Color{255, 240, 120, 255}, 24});
+            m_shockwaves.push_back(Act3ShockwaveRing{mob.Position, 20.0f, 136.0f, 0.0f, 0.30f, Color{255, 240, 110, 255}});
+            if (m_mobDestroySfxId != 0)
+            {
+                out.SfxTriggers.push_back(Act3SfxTrigger{m_mobDestroySfxId, 74.0f, 1.05f});
+            }
+            std::uniform_real_distribution<float> dropRoll(0.0f, 1.0f);
+            if (dropRoll(m_rng) < 0.45f)
+            {
+                out.PowerUpDrops.push_back(Act3PowerUpDrop{mob.Position, RollRandomPowerUp()});
+            }
+        }
+        else
+        {
+            out.BonusScore += 100;
+            out.Particles.push_back(Act3ParticleBurst{mob.Position, Color{255, 240, 120, 255}, 12});
+        }
+    }
+    m_mobs.erase(
+        std::remove_if(m_mobs.begin(), m_mobs.end(),
+                       [](const Act3Mob& m) { return !m.Alive; }),
+        m_mobs.end());
+
+    return out;
+}
+
+Act3StepResult Zone1Act3EncounterManager::CheckLaserHits(const std::vector<std::pair<uint32_t, Vector2f>>& lasers, std::vector<uint32_t>& outConsumedLasers)
+{
+    Act3StepResult out;
+    outConsumedLasers.clear();
+    if (!m_active || lasers.empty()) return out;
+
+    for (const auto& [laserId, lPos] : lasers)
+    {
+        bool consumed = false;
+
+        for (auto& ob : m_orbitalBricks)
+        {
+            if (!ob.Alive) continue;
+            if (std::abs(lPos.X - ob.Position.X) <= (ob.HalfW + 8.0f) &&
+                std::abs(lPos.Y - ob.Position.Y) <= (ob.HalfH + 14.0f))
+            {
+                ob.Alive = false;
+                consumed = true;
+                out.BonusScore += 120;
+                out.Particles.push_back(Act3ParticleBurst{ob.Position, Color{255, 95, 235, 255}, 12});
+                if (m_mobDestroySfxId != 0)
+                {
+                    out.SfxTriggers.push_back(Act3SfxTrigger{m_mobDestroySfxId, 55.0f, 1.4f});
+                }
+                break;
+            }
+        }
+        if (consumed)
+        {
+            outConsumedLasers.push_back(laserId);
+            continue;
+        }
+
+        for (auto& mob : m_mobs)
+        {
+            if (!mob.Alive) continue;
+            if (std::abs(lPos.X - mob.Position.X) <= (mob.HalfW + 8.0f) &&
+                std::abs(lPos.Y - mob.Position.Y) <= (mob.HalfH + 14.0f))
+            {
+                consumed = true;
+                mob.HitPoints -= 1;
+                mob.HitFlashTimer = 0.18f;
+                if (mob.HitPoints <= 0)
+                {
+                    mob.Alive = false;
+                    out.BonusScore += 350;
+                    out.ScreenShakeIntensity = std::max(out.ScreenShakeIntensity, 6.0f);
+                    out.Particles.push_back(Act3ParticleBurst{mob.Position, Color{255, 95, 195, 255}, 22});
+                    m_shockwaves.push_back(Act3ShockwaveRing{mob.Position, 18.0f, 120.0f, 0.0f, 0.28f, Color{255, 110, 225, 255}});
+                    if (m_mobDestroySfxId != 0)
+                    {
+                        out.SfxTriggers.push_back(Act3SfxTrigger{m_mobDestroySfxId, 70.0f, 1.0f});
+                    }
+                    std::uniform_real_distribution<float> dropRoll(0.0f, 1.0f);
+                    if (dropRoll(m_rng) < 0.40f)
+                    {
+                        out.PowerUpDrops.push_back(Act3PowerUpDrop{mob.Position, RollRandomPowerUp()});
+                    }
+                }
+                else
+                {
+                    out.BonusScore += 80;
+                    out.Particles.push_back(Act3ParticleBurst{lPos, Color{255, 220, 120, 255}, 8});
+                    if (m_mobDestroySfxId != 0)
+                    {
+                        out.SfxTriggers.push_back(Act3SfxTrigger{m_mobDestroySfxId, 50.0f, 1.5f});
+                    }
+                }
+                break;
+            }
+        }
+        if (consumed)
+        {
+            outConsumedLasers.push_back(laserId);
+        }
+    }
+
+    m_orbitalBricks.erase(
+        std::remove_if(m_orbitalBricks.begin(), m_orbitalBricks.end(),
+                       [](const Act3OrbitalBrick& b) { return !b.Alive; }),
+        m_orbitalBricks.end());
+    m_mobs.erase(
+        std::remove_if(m_mobs.begin(), m_mobs.end(),
+                       [](const Act3Mob& m) { return !m.Alive; }),
+        m_mobs.end());
+
+    return out;
 }

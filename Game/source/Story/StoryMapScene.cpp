@@ -78,14 +78,14 @@ void StoryMapScene::OnInit(GameContext& context)
     m_clearSparklesSpawned = false;
     m_mapSparkles.clear();
 
-    if (newlyUnlocked >= 0)
+    if (newlyUnlocked >= 0 && StoryData::IsNodePlayable(newlyUnlocked))
     {
         m_unlockCelebrationNodeIndex = newlyUnlocked;
         m_unlockCelebrationTimer = 3.8f;
         m_selectedNodeIndex = newlyUnlocked;
         campaign.SetSelectedNodeIndex(newlyUnlocked);
     }
-    else if (newlyCleared >= 0)
+    else if (newlyCleared >= 0 && StoryData::IsNodePlayable(newlyCleared))
     {
         m_selectedNodeIndex = newlyCleared;
         campaign.SetSelectedNodeIndex(newlyCleared);
@@ -95,8 +95,9 @@ void StoryMapScene::OnInit(GameContext& context)
         m_selectedNodeIndex = campaign.GetSelectedNodeIndex();
     }
 
-    const int nodeCount = std::max(1, campaign.GetNodeCount());
-    m_selectedNodeIndex = std::clamp(m_selectedNodeIndex, 0, nodeCount - 1);
+    const int playableCount = std::max(1, StoryData::GetPlayableNodeCount());
+    m_selectedNodeIndex = std::clamp(m_selectedNodeIndex, 0, playableCount - 1);
+    campaign.SetSelectedNodeIndex(m_selectedNodeIndex);
     m_drawerNodeIndex = m_selectedNodeIndex;
     m_drawerOpen = false;
     m_drawerProgress = 0.0f;
@@ -222,10 +223,11 @@ Vector2f StoryMapScene::ComputeNodeScreenPos(int nodeIndex, const RectBox& mapRe
 
 void StoryMapScene::OpenDrawer(int nodeIndex, GameContext& context)
 {
-    const auto& nodes = StoryData::GetCampaignNodes();
-    if (nodes.empty()) return;
+    const int playableCount = StoryData::GetPlayableNodeCount();
+    if (playableCount <= 0) return;
 
-    const int clampedIdx = std::clamp(nodeIndex, 0, static_cast<int>(nodes.size()) - 1);
+    const int clampedIdx = std::clamp(nodeIndex, 0, playableCount - 1);
+    if (!StoryData::IsNodePlayable(clampedIdx)) return;
     const bool wasClosed = !m_drawerOpen;
 
     m_selectedNodeIndex = clampedIdx;
@@ -262,7 +264,7 @@ void StoryMapScene::DeploySelectedNode(GameContext& context)
 {
     auto& campaign = StoryCampaignManager::Get();
     const int targetIndex = m_drawerOpen ? m_drawerNodeIndex : m_selectedNodeIndex;
-    if (!campaign.IsNodeUnlocked(targetIndex))
+    if (!StoryData::IsNodePlayable(targetIndex) || !campaign.IsNodeUnlocked(targetIndex))
     {
         m_lockedShakeTimer = 0.35f;
         if (m_lockedSfxId != 0)
@@ -380,7 +382,7 @@ void StoryMapScene::OnUpdate(float dt, GameContext& context)
 
     auto& campaign = StoryCampaignManager::Get();
     const auto& nodes = StoryData::GetCampaignNodes();
-    const int nodeCount = static_cast<int>(nodes.size());
+    const int nodeCount = std::min(static_cast<int>(nodes.size()), StoryData::GetPlayableNodeCount());
     if (nodeCount <= 0)
     {
         return;

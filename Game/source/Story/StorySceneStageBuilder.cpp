@@ -1,5 +1,6 @@
 #include "Scenes/StoryScene.h"
 #include "Story/StoryRenderHelpers.h"
+#include "Story/CampaignLevelConverter.h"
 #include "ECS/Systems/BallSystem.h"
 #include "ECS/Components/Transform2D.h"
 #include "ECS/Components/BrickComponent.h"
@@ -23,6 +24,10 @@ void StoryScene::BuildStageLayout(const StoryNode& node, const StoryChapterTheme
     m_act3Encounter.Reset(node.StageInChapter, node.ChapterIndex == 0 && node.SubBiome == 2 && !node.IsBossNode);
     m_stageCurrentWave = 1;
     m_stageTotalWaves = std::max(1, node.TotalWaves);
+    if (auto edited = CampaignLevelConverter::LoadEditedCampaignLevel(node); edited.has_value())
+    {
+        m_stageTotalWaves = std::max(1, static_cast<int>(edited->GetPageCount()));
+    }
     m_waveTransitionTimer = 0.0f;
 
     BuildStageWave(node, theme, 1);
@@ -30,6 +35,107 @@ void StoryScene::BuildStageLayout(const StoryNode& node, const StoryChapterTheme
 
 void StoryScene::BuildStageWave(const StoryNode& node, const StoryChapterTheme& theme, int waveIndex)
 {
+    // If an editable Campaign Vault file exists for this stage (Resources/levels/campaign/CMP-X-Y.txt),
+    // spawn the wave directly from it so edits made in the Level Editor apply live in Story Mode!
+    if (auto editedOpt = CampaignLevelConverter::LoadEditedCampaignLevel(node); editedOpt.has_value())
+    {
+        const LevelData& edited = *editedOpt;
+        const size_t pageIdx = static_cast<size_t>(std::clamp(waveIndex - 1, 0, static_cast<int>(edited.GetPageCount()) - 1));
+        const auto& gr = edited.GetGamerules();
+
+        m_act3Encounter.ConfigureOrbitalWaves(gr.OrbitalBrickWaves, gr.OrbitalBrickInterval, gr.OrbitalBrickWaveCount);
+
+        for (int r = 0; r < LevelData::GRID_ROWS; ++r)
+        {
+            for (int c = 0; c < LevelData::GRID_COLS; ++c)
+            {
+                const EditorCellData cell = edited.GetCell(c, r, pageIdx);
+                if (cell.Type == EditorTileType::Empty) continue;
+                const Vector2f pos = edited.GetCellCenter(c, r);
+
+                if (cell.Type == EditorTileType::OrbitalBumper)
+                {
+                    m_stageBumpers.push_back(StageOrbitalBumper{
+                        pos, pos, cell.EntityRadius, 0.0f, 0.0f,
+                        cell.MoveAmplitudeX, cell.MoveSpeed, cell.MovePhase,
+                        cell.UseCustomColor ? cell.CustomColor : Color{85, 236, 255, 255}
+                    });
+                    continue;
+                }
+                if (cell.Type == EditorTileType::PlasmaSkirmisher ||
+                    cell.Type == EditorTileType::PlasmaDasher ||
+                    cell.Type == EditorTileType::TopWeakDeflector)
+                {
+                    Act3MobKind kind = Act3MobKind::PlasmaSkirmisher;
+                    if (cell.Type == EditorTileType::PlasmaDasher) kind = Act3MobKind::PlasmaDasher;
+                    else if (cell.Type == EditorTileType::TopWeakDeflector) kind = Act3MobKind::TopWeakDeflector;
+                    m_act3Encounter.SpawnCustomMob(kind, pos, cell.MoveAmplitudeX, cell.MoveSpeed, cell.MovePhase,
+                                                   cell.HitPoints, cell.EntityAttackCooldown, cell.EntityAttackSpeed,
+                                                   cell.EntityDamage, cell.EntityBounceBoost);
+                    continue;
+                }
+                if (cell.Type == EditorTileType::HazardZone)
+                {
+                    if (gr.HazardZones)
+                    {
+                        const HazardEffectType eff = (cell.HazardEffect == 1) ? HazardEffectType::CameraTilt : HazardEffectType::ScreenGlitch;
+                        SpawnHazardZone(pos, Vector2f{cell.EntityRadius * 3.8f, cell.EntityRadius * 1.1f}, eff, 1.25f);
+                    }
+                    continue;
+                }
+
+                BrickType bType = BrickType::Light;
+                bool isSpecial = false;
+                uint32_t texId = m_brickTexId;
+                switch (cell.Type)
+                {
+                case EditorTileType::Light:       bType = BrickType::Light; break;
+                case EditorTileType::Medium:      bType = BrickType::Medium; break;
+                case EditorTileType::Hard:        bType = BrickType::Hard; break;
+                case EditorTileType::Special:     bType = BrickType::Special; isSpecial = true; break;
+                case EditorTileType::Event:       bType = BrickType::Event; break;
+                case EditorTileType::Metal:       bType = BrickType::Metal; break;
+                case EditorTileType::Bomb:        bType = BrickType::Bomb; if (cell.VisualSkin == 1 && m_z1PlasmaCellFrames[0] != 0) texId = m_z1PlasmaCellFrames[0]; break;
+                case EditorTileType::Turret:      bType = BrickType::Hard; break;
+                case EditorTileType::Lantern:     bType = BrickType::Lantern; break;
+                case EditorTileType::PatrolDrone: bType = BrickType::Hard; if (m_z1DroneFrames[0] != 0) texId = m_z1DroneFrames[0]; break;
+                case EditorTileType::PlasmaCell:  bType = BrickType::Bomb; if (m_z1PlasmaCellFrames[0] != 0) texId = m_z1PlasmaCellFrames[0]; break;
+                default: break;
+                }
+
+                Entity b = BrickFactory::Create(m_registry, pos.X, pos.Y, bType, isSpecial, texId, 0, cell.HitPoints);
+                if (m_registry.HasComponent<SpriteComponent>(b))
+                {
+                    if (cell.Type == EditorTileType::PatrolDrone || cell.Type == EditorTileType::PlasmaCell ||
+                        (cell.Type == EditorTileType::Bomb && cell.VisualSkin == 1))
+                        m_registry.GetComponent<SpriteComponent>(b).Tint = Colors::White;
+                    else if (cell.UseCustomColor)
+                        m_registry.GetComponent<SpriteComponent>(b).Tint = cell.CustomColor;
+                }
+                BeginBrickDescent(b, pos.Y, 320.0f, 390.0f);
+
+                if (cell.Type == EditorTileType::Turret)
+                {
+                    m_turretBricks.push_back(TurretBrick{b, cell.TurretInitialDelay, cell.TurretCooldown, theme.TurretColor});
+                }
+                else if (cell.Type == EditorTileType::PatrolDrone)
+                {
+                    m_patrolDrones.push_back(PatrolDroneBrick{b, pos.X, cell.MoveAmplitudeX, cell.MoveSpeed, cell.MovePhase});
+                }
+                else if (cell.Type == EditorTileType::PlasmaCell || (cell.Type == EditorTileType::Bomb && cell.VisualSkin == 1))
+                {
+                    m_plasmaCellBricks.push_back(b);
+                }
+
+                if (bType != BrickType::Metal && bType != BrickType::Special)
+                {
+                    m_brickCount++;
+                }
+            }
+        }
+        return;
+    }
+
     const int rows = 7;
     const int cols = 10;
     const float brickWidth = 96.0f;
@@ -677,6 +783,41 @@ void StoryScene::UpdateZone1Mechanics(float dt, GameContext& context)
         if (res.ScreenShakeIntensity > 0.1f)
         {
             TweenEffects::Shake(m_registry, m_camera, 0.20f, res.ScreenShakeIntensity);
+        }
+
+        // Laser Power-Up hits against Act III mobs & orbital bricks
+        if (allowCombat && mp_ballSystem)
+        {
+            auto& lasers = mp_ballSystem->GetLasers();
+            if (!lasers.empty())
+            {
+                std::vector<std::pair<uint32_t, Vector2f>> laserPositions;
+                laserPositions.reserve(lasers.size());
+                for (Entity lEnt : lasers)
+                {
+                    if (m_registry.IsAlive(lEnt) && !m_registry.IsPendingDestroy(lEnt) && m_registry.HasComponent<Transform2D>(lEnt))
+                    {
+                        laserPositions.emplace_back(static_cast<uint32_t>(lEnt), m_registry.GetComponent<Transform2D>(lEnt).Position);
+                    }
+                }
+                std::vector<uint32_t> consumed;
+                const Act3StepResult lRes = m_act3Encounter.CheckLaserHits(laserPositions, consumed);
+                for (uint32_t id : consumed)
+                {
+                    Entity lEnt = static_cast<Entity>(id);
+                    if (m_registry.IsAlive(lEnt)) m_registry.DestroyEntityDeferred(lEnt);
+                    std::erase(lasers, lEnt);
+                }
+                if (lRes.BonusScore > 0) m_scoreManager.AddScore(lRes.BonusScore);
+                for (const auto& p : lRes.Particles) SpawnExplosionParticles(p.Position, p.Tint, p.Count);
+                for (const auto& drop : lRes.PowerUpDrops) SpawnPowerUpCapsule(drop.Position, drop.Type);
+                if (m_audioEnabled)
+                {
+                    for (const auto& sfx : lRes.SfxTriggers)
+                        if (sfx.SfxId != 0) context.Audio.PlaySfx(sfx.SfxId, sfx.Volume, sfx.Pitch);
+                }
+                if (lRes.ScreenShakeIntensity > 0.1f) TweenEffects::Shake(m_registry, m_camera, 0.20f, lRes.ScreenShakeIntensity);
+            }
         }
         if (res.PaddleDamage > 0.0f && hasPaddle && !IsPaddleExploding())
         {

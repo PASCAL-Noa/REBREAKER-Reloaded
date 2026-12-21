@@ -528,5 +528,29 @@ public:
             }
         };
     }
+
+    // Only Chapter 1 (1-1 through Boss 1-B) is currently playable; Chapters 2 & 3 are masked as COMING SOON.
+    [[nodiscard]] static constexpr bool IsChapterPlayable(int chapterIndex) noexcept
+    {
+        return chapterIndex == 0;
+    }
+
+    [[nodiscard]] static bool IsNodePlayable(int nodeIndex)
+    {
+        const auto& nodes = GetCampaignNodes();
+        if (nodeIndex < 0 || nodeIndex >= static_cast<int>(nodes.size())) return false;
+        return IsChapterPlayable(nodes[static_cast<size_t>(nodeIndex)].ChapterIndex);
+    }
+
+    [[nodiscard]] static int GetPlayableNodeCount()
+    {
+        const auto& nodes = GetCampaignNodes();
+        int count = 0;
+        for (const auto& n : nodes)
+        {
+            if (IsChapterPlayable(n.ChapterIndex)) ++count;
+        }
+        return count;
+    }
 };
 

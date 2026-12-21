@@ -3,6 +3,8 @@
 #include "Scenes/GameScene.h"
 #include "Editor/LevelData.h"
 #include "Editor/CustomThemeLibrary.h"
+#include "Story/Zone1EnvironmentRenderer.h"
+#include "Story/Zone1Act3EncounterManager.h"
 #include <vector>
 #include <string>
 #include <memory>
@@ -80,10 +82,14 @@ public:
     void DeleteEvent(size_t index);
 
 protected:
+    bool RenderCustomArenaBackground(GameContext& context, const Color& bgColor, const Vector2f& camPos, const Vector2f& paddlePos) override;
+    void RenderCustomLights(GameContext& context, const Vector2f& camPos, const Vector2f& paddlePos) const override;
     void RenderSceneSpecificHUD(GameContext& context) override;
     void HandleBrickCollision(Entity entity, Entity ballEntity = NULL_ENTITY, bool isLaser = false, bool isExplosion = false, int damage = 1) override;
     void OnPaddleShattered(GameContext& context) override;
     void OnLifeLost(GameContext& context) override;
+    void OnStormStrikePath(const std::vector<Vector2f>& nodes, float strikeRadius, int damage) override;
+    void OnAreaDamagePulse(const Vector2f& center, float radius, int damage, bool continuous = false) override;
 
 private:
     struct EditorGridLayout
@@ -173,6 +179,7 @@ private:
         Vector2f Velocity{0.0f, 210.0f};
         float    Size = 16.0f;
         float    Damage = 34.0f;
+        float    RotationDeg = 0.0f;
     };
 
     struct TurretBrick
@@ -186,9 +193,39 @@ private:
         int    BaseHP = 3;
     };
 
+    struct EditorPatrolDrone
+    {
+        Entity   EntityId = NULL_ENTITY;
+        Vector2f LastPosition{0.0f, 0.0f};
+        float    BaseX = 0.0f;
+        float    Amplitude = 180.0f;
+        float    Speed = 1.8f;
+        float    Phase = 0.0f;
+        int      SpawnMode = 1;
+        int      SpawnZone = 0;
+        int      SpecificMob = 0;
+    };
+
+    struct EditorOrbitalBumper
+    {
+        Vector2f Position{0.0f, 40.0f};
+        Vector2f BasePosition{0.0f, 40.0f};
+        float    Radius = 30.0f;
+        float    BounceBoost = 1.12f;
+        float    FlashTimer = 0.0f;
+        float    HitCooldown = 0.0f;
+        float    MoveAmpX = 110.0f;
+        float    MoveSpeed = 1.6f;
+        float    MovePhase = 0.0f;
+        int      VisualSkin = 0;
+        Color    Accent{85, 236, 255, 255};
+    };
+
     void UpdateTurrets(float dt, GameContext& context);
     void RenderTurrets(GameContext& context);
     void ResetTurretsAndProjectiles();
+    void UpdateCampaignEntities(float dt, GameContext& context);
+    void RenderCampaignEntities(GameContext& context) const;
 
     void SyncEditorThemeMusic(GameContext& context);
 
@@ -208,6 +245,8 @@ private:
     int                 m_selectedCustomThemeIdx = -1;
     EditorTool          m_tool = EditorTool::Paint;
     EditorTileType      m_selectedTile = EditorTileType::Light;
+    int                 m_paletteCategory = 0; // 0 = BRICKS, 1 = MOBS
+    float               m_bgTransitionTimer = 0.0f;
     EditorTab           m_activeTab = EditorTab::Inspector;
     bool                m_isPlaytesting = false;
     bool                m_environmentMusicMuted = false;
@@ -262,6 +301,21 @@ private:
     // Turrets & Projectiles (paddle damage is unified in GameScene)
     std::vector<TurretBrick>        m_turretBricks;
     std::vector<TriangleProjectile> m_turretBullets;
+
+    // Campaign / Mobile Entities & Thematic Environment Runtime
+    Zone1EnvironmentRenderer         m_zone1Env;
+    Zone1Act3EncounterManager        m_act3Encounter;
+    std::vector<EditorPatrolDrone>   m_patrolDrones;
+    std::vector<EditorOrbitalBumper> m_orbitalBumpers;
+    std::array<uint32_t, 4>          m_droneFrames{};
+    uint32_t                         m_droneTexId = 0;
+    uint32_t                         m_plasmaCellTexId = 0;
+    uint32_t                         m_bumperTexId = 0;
+    uint32_t                         m_bumperHexTexId = 0;
+    uint32_t                         m_skirmisherTexId = 0;
+    uint32_t                         m_dasherTexId = 0;
+    uint32_t                         m_deflectorTexId = 0;
+    uint32_t                         m_bumperSfxId = 0;
 
     // Subtle transient bottom toast (only for explicit user actions like Save/Undo)
     std::string m_toastMessage;

@@ -56,14 +56,21 @@ void RobostockScene::OnInit(GameContext& context)
 
     if (!m_initialSelectedId.empty())
     {
-        if (auto idx = m_library.FindLevelIndex(m_initialSelectedId); idx.has_value())
+        if (auto cIdx = m_library.FindCampaignLevelIndex(m_initialSelectedId); cIdx.has_value())
         {
+            m_vaultSection = VaultSection::Campaign;
+            m_selectedLevelIdx = static_cast<int>(*cIdx);
+            m_vaultPage = m_selectedLevelIdx / kCardsPerPage;
+        }
+        else if (auto idx = m_library.FindLevelIndex(m_initialSelectedId); idx.has_value())
+        {
+            m_vaultSection = VaultSection::Custom;
             m_selectedLevelIdx = static_cast<int>(*idx);
             m_vaultPage = m_selectedLevelIdx / kCardsPerPage;
         }
     }
 
-    const int lvlCount = static_cast<int>(m_library.GetLevels().size());
+    const int lvlCount = static_cast<int>(GetActiveVaultLevels().size());
     m_selectedLevelIdx = (lvlCount > 0) ? std::clamp(m_selectedLevelIdx, 0, lvlCount - 1) : -1;
     m_activePlaylistIdx = m_library.GetPlaylists().empty()
         ? -1
@@ -279,7 +286,7 @@ void RobostockScene::HandleInput(GameContext& context)
 
                 if (m_dragKind == DragKind::LevelCard)
                 {
-                    const auto& levels = m_library.GetLevels();
+                    const auto& levels = GetActiveVaultLevels();
                     if (m_dragSourceIdx >= 0 && m_dragSourceIdx < static_cast<int>(levels.size()))
                     {
                         if (rightPanelRect.Contains(mouse))
@@ -310,9 +317,9 @@ void RobostockScene::HandleInput(GameContext& context)
                                 if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 18.0f);
                             }
                         }
-                        else
+                        else if (m_vaultSection == VaultSection::Custom)
                         {
-                            // Check drop on another vault card to reorder
+                            // Check drop on another custom vault card to reorder
                             const int pageStart = m_vaultPage * kCardsPerPage;
                             for (int vis = 0; vis < kCardsPerPage; ++vis)
                             {
@@ -375,7 +382,7 @@ void RobostockScene::HandleInput(GameContext& context)
         }
     }
 
-    const auto& levels = m_library.GetLevels();
+    const auto& levels = GetActiveVaultLevels();
     const int totalPages = std::max(1, (static_cast<int>(levels.size()) + kCardsPerPage - 1) / kCardsPerPage);
     m_vaultPage = std::clamp(m_vaultPage, 0, totalPages - 1);
 
@@ -398,6 +405,29 @@ void RobostockScene::HandleInput(GameContext& context)
     if (!leftPress)
     {
         return;
+    }
+
+    // 2b. Top Bar Vault Section Tabs: [CUSTOM] [CAMPAIGN]
+    {
+        const float barY = -halfH + kTopBarH * 0.5f;
+        const CardRect customTabBtn{Vector2f{-halfW + 114.0f, barY}, Vector2f{164.0f, 40.0f}};
+        const CardRect campaignTabBtn{Vector2f{-halfW + 292.0f, barY}, Vector2f{172.0f, 40.0f}};
+        if (customTabBtn.Contains(mouse) && m_vaultSection != VaultSection::Custom)
+        {
+            m_vaultSection = VaultSection::Custom;
+            m_vaultPage = 0;
+            m_selectedLevelIdx = m_library.GetLevels().empty() ? -1 : 0;
+            if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 16.0f);
+            return;
+        }
+        if (campaignTabBtn.Contains(mouse) && m_vaultSection != VaultSection::Campaign)
+        {
+            m_vaultSection = VaultSection::Campaign;
+            m_vaultPage = 0;
+            m_selectedLevelIdx = m_library.GetCampaignLevels().empty() ? -1 : 0;
+            if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 16.0f);
+            return;
+        }
     }
 
     // 3. Vault Cartridge Cards (Select + arm Drag)
@@ -484,16 +514,41 @@ void RobostockScene::HandleInput(GameContext& context)
         }
         if (renBtn.Contains(mouse))
         {
-            OpenModal(ModalMode::RenameLevel, sel.Name);
-            if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 16.0f);
+            if (m_vaultSection == VaultSection::Campaign)
+            {
+                const std::string clonedId = m_library.DuplicateCampaignLevelToCustom(sel.Id);
+                if (!clonedId.empty())
+                {
+                    m_vaultSection = VaultSection::Custom;
+                    if (auto idx = m_library.FindLevelIndex(clonedId); idx.has_value())
+                    {
+                        m_selectedLevelIdx = static_cast<int>(*idx);
+                        m_vaultPage = m_selectedLevelIdx / kCardsPerPage;
+                    }
+                    if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 18.0f);
+                }
+            }
+            else
+            {
+                OpenModal(ModalMode::RenameLevel, sel.Name);
+                if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 16.0f);
+            }
             return;
         }
         if (delBtn.Contains(mouse))
         {
-            m_library.DeleteLevel(sel.Id);
-            const int remaining = static_cast<int>(m_library.GetLevels().size());
-            m_selectedLevelIdx = (remaining > 0) ? std::min(m_selectedLevelIdx, remaining - 1) : -1;
-            if (m_switchSfxId != 0) context.Audio.PlaySfx(m_switchSfxId, 16.0f);
+            if (m_vaultSection == VaultSection::Campaign)
+            {
+                m_library.ResetCampaignLevel(sel.Id);
+                if (m_switchSfxId != 0) context.Audio.PlaySfx(m_switchSfxId, 16.0f);
+            }
+            else
+            {
+                m_library.DeleteLevel(sel.Id);
+                const int remaining = static_cast<int>(m_library.GetLevels().size());
+                m_selectedLevelIdx = (remaining > 0) ? std::min(m_selectedLevelIdx, remaining - 1) : -1;
+                if (m_switchSfxId != 0) context.Audio.PlaySfx(m_switchSfxId, 16.0f);
+            }
             return;
         }
     }
@@ -667,24 +722,41 @@ void RobostockScene::OnRender(GameContext& context)
     }
 }
 
-void RobostockScene::RenderTopBar(GameContext& context, const Vector2f& viewSize, const Vector2f& /*mouse*/)
+void RobostockScene::RenderTopBar(GameContext& context, const Vector2f& viewSize, const Vector2f& mouse)
 {
     const float halfW = viewSize.X * 0.5f;
     const float halfH = viewSize.Y * 0.5f;
     const float barY = -halfH + kTopBarH * 0.5f;
+    const bool isCampaign = (m_vaultSection == VaultSection::Campaign);
+    const Color accent = isCampaign ? Color{215, 115, 255, 255} : Color{65, 235, 195, 255};
 
     context.Render.DrawRectangle(viewSize.X, kTopBarH, Transform2D{Vector2f{0.0f, barY}}, Color{18, 24, 34, 250});
-    context.Render.DrawLine(Vector2f{-halfW, -halfH + kTopBarH}, Vector2f{halfW, -halfH + kTopBarH}, Color{65, 235, 195, 190}, 2.0f);
+    context.Render.DrawLine(Vector2f{-halfW, -halfH + kTopBarH}, Vector2f{halfW, -halfH + kTopBarH}, Color{accent.r, accent.g, accent.b, 190}, 2.0f);
 
-    // Centered Animated Strix Emblem + STRIX VAULT Title + Count Pill (no buttons in top bar)
+    // Left Vault Section Tabs: [CUSTOM] [CAMPAIGN]
+    const CardRect customTab{Vector2f{-halfW + 114.0f, barY}, Vector2f{164.0f, 40.0f}};
+    const CardRect campaignTab{Vector2f{-halfW + 292.0f, barY}, Vector2f{172.0f, 40.0f}};
+    auto drawTab = [&](const CardRect& r, const std::string& label, bool active, Color activeCol) {
+        const bool hov = r.Contains(mouse) && (m_modalMode == ModalMode::None);
+        const Color bg = active ? Color{static_cast<uint8_t>(activeCol.r / 4), static_cast<uint8_t>(activeCol.g / 4), static_cast<uint8_t>(activeCol.b / 4), 255}
+                                : (hov ? Color{30, 40, 56, 255} : Color{14, 20, 30, 235});
+        const Color rim = active ? activeCol : (hov ? Color{130, 170, 210, 220} : Color{48, 62, 82, 190});
+        context.Render.DrawRectangle(r.Size.X, r.Size.Y, Transform2D{r.Center}, bg);
+        context.Render.DrawRectangleOutline(r.Size.X, r.Size.Y, Transform2D{r.Center}, rim, active ? 2.2f : 1.3f);
+        context.Render.DrawTextCentered(label, m_fontId, 20.0f, Transform2D{r.Center}, active ? Colors::White : Color{165, 185, 205, 230});
+    };
+    drawTab(customTab, "CUSTOM (" + std::to_string(m_library.GetLevels().size()) + ")", !isCampaign, Color{65, 235, 195, 255});
+    drawTab(campaignTab, "CAMPAIGN (" + std::to_string(m_library.GetCampaignLevels().size()) + ")", isCampaign, Color{215, 115, 255, 255});
+
+    // Centered Animated Strix Emblem + STRIX VAULT Title + Count Pill
     const float bobY = std::sin(m_animTimer * 2.4f) * 2.0f;
     DrawBotBadge(context, Vector2f{-134.0f, barY + 2.0f + bobY}, 38.0f);
-    context.Render.DrawTextCentered("STRIX VAULT", m_fontId, 32.0f, Transform2D{Vector2f{0.0f, barY}}, Color{65, 235, 195, 255});
+    context.Render.DrawTextCentered("STRIX VAULT", m_fontId, 32.0f, Transform2D{Vector2f{0.0f, barY}}, accent);
 
     const Vector2f countPill{Vector2f{128.0f, barY}};
     context.Render.DrawRectangle(58.0f, 30.0f, Transform2D{countPill}, Color{12, 18, 26, 255});
-    context.Render.DrawRectangleOutline(58.0f, 30.0f, Transform2D{countPill}, Color{65, 235, 195, 180}, 1.4f);
-    context.Render.DrawTextCentered(FormatTwoDigits(static_cast<int>(m_library.GetLevels().size())),
+    context.Render.DrawRectangleOutline(58.0f, 30.0f, Transform2D{countPill}, Color{accent.r, accent.g, accent.b, 180}, 1.4f);
+    context.Render.DrawTextCentered(FormatTwoDigits(static_cast<int>(GetActiveVaultLevels().size())),
                                     m_fontId, 20.0f, Transform2D{countPill}, Color{225, 245, 255, 255});
 }
 
@@ -696,7 +768,7 @@ void RobostockScene::RenderVaultGrid(GameContext& context, const Vector2f& viewS
     const float vaultMaxX = halfW - kRightPanelW - 44.0f;
     const float vaultCenterX = (vaultMinX + vaultMaxX) * 0.5f;
 
-    const auto& levels = m_library.GetLevels();
+    const auto& levels = GetActiveVaultLevels();
     if (levels.empty())
     {
         const Vector2f emptyBox{vaultCenterX, -20.0f};
@@ -810,13 +882,14 @@ void RobostockScene::RenderVaultGrid(GameContext& context, const Vector2f& viewS
         int IconType; // -1 = none, 0 = play, 1 = edit, 2 = rename, 3 = trash, 4 = plus
         bool Enabled;
     };
+    const bool isCampaignSection = (m_vaultSection == VaultSection::Campaign);
     const ActBtnSpec specs[6] = {
         {"< TV",   Color{28, 36, 50, 255},   Color{44, 62, 86, 255},   Color{80, 140, 190, 210},  -1, true},
         {"CREATE", Color{185, 130, 28, 255}, Color{235, 175, 45, 255}, Color{255, 225, 110, 230},  4, true},
         {"PLAY",   Color{34, 130, 74, 255},  Color{48, 172, 98, 255},  Color{95, 235, 145, 255},   0, hasSelection},
         {"EDIT",   Color{165, 115, 24, 255}, Color{215, 152, 34, 255}, Color{255, 215, 85, 255},   1, hasSelection},
-        {"RENAME", Color{36, 78, 116, 255},  Color{50, 108, 158, 255}, Color{105, 195, 255, 255},  2, hasSelection},
-        {"DELETE", Color{128, 34, 46, 255},  Color{176, 46, 62, 255},  Color{255, 105, 120, 255},  3, hasSelection}
+        {isCampaignSection ? "CLONE" : "RENAME", Color{36, 78, 116, 255},  Color{50, 108, 158, 255}, Color{105, 195, 255, 255}, isCampaignSection ? 4 : 2, hasSelection},
+        {isCampaignSection ? "RESET" : "DELETE", Color{128, 34, 46, 255},  Color{176, 46, 62, 255},  Color{255, 105, 120, 255},  3, hasSelection}
     };
 
     for (int b = 0; b < btnCount; ++b)
@@ -1051,7 +1124,7 @@ void RobostockScene::RenderDragGhost(GameContext& context)
     std::string label;
     if (m_dragKind == DragKind::LevelCard)
     {
-        const auto& levels = m_library.GetLevels();
+        const auto& levels = GetActiveVaultLevels();
         if (m_dragSourceIdx >= 0 && m_dragSourceIdx < static_cast<int>(levels.size()))
         {
             const auto& e = levels[static_cast<size_t>(m_dragSourceIdx)];
