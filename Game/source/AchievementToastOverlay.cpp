@@ -1,4 +1,5 @@
 #include "UI/AchievementToastOverlay.h"
+#include "UI/UIHelpers.h"
 #include "AudioMixer.h"
 #include "Core/GameContext.h"
 #include "ECS/Components/Transform2D.h"
@@ -21,11 +22,8 @@ namespace
     constexpr float kMarginRight = 24.0f;
     constexpr float kMarginTop = 24.0f;
 
-    Color ScaleAlpha(Color c, float factor) noexcept
-    {
-        const float clamped = std::clamp(factor, 0.0f, 1.0f);
-        return Color{c.r, c.g, c.b, static_cast<uint8_t>(static_cast<float>(c.a) * clamped)};
-    }
+    using UIHelpers::ScaleAlpha;
+    using UIHelpers::TruncateText;
 
     float NextUnitFloat(uint32_t& state) noexcept
     {
@@ -33,13 +31,6 @@ namespace
         state ^= state >> 17;
         state ^= state << 5;
         return static_cast<float>(state & 0x00FFFFFFu) / static_cast<float>(0x01000000u);
-    }
-
-    std::string TruncateText(const std::string& text, size_t maxChars)
-    {
-        if (text.size() <= maxChars) return text;
-        if (maxChars <= 3) return text.substr(0, maxChars);
-        return text.substr(0, maxChars - 3) + "...";
     }
 }
 

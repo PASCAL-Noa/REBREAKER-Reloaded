@@ -70,8 +70,11 @@ float ProceduralEndlessGenerator::GetGenerationSpeedRatio() const noexcept
     const float baseInterval = kInitialCreepInterval - waveDrop - timeDrop;
     const float intraWaveFactor = 1.0f - 0.35f * GetWaveTimeProgress();
     const float rawInterval = std::max(kMinCreepInterval, baseInterval * intraWaveFactor);
-    const float span = kInitialCreepInterval - kMinCreepInterval;
-    if (span <= 0.001f) return 1.0f;
+    constexpr float span = kInitialCreepInterval - kMinCreepInterval;
+    if constexpr (span <= 0.001f)
+    {
+        return 1.0f;
+    }
     return std::clamp((kInitialCreepInterval - rawInterval) / span, 0.0f, 1.0f);
 }
 

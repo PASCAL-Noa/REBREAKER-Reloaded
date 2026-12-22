@@ -1,4 +1,5 @@
 #include "UI/GameplayHudFrame.h"
+#include "UI/UIHelpers.h"
 #include "Story/StoryRenderHelpers.h"
 #include "Core/GameContext.h"
 #include "Core/InputManager.h"
@@ -285,13 +286,7 @@ GameplayHudAction GameplayHudFrame::Update(float dt, GameContext& context, const
 void GameplayHudFrame::DrawStretchedSprite(Renderer& render, uint32_t texId, const Vector2f& center,
                                            float targetW, float targetH, const Color& tint, bool flipX) const
 {
-    if (texId == 0 || targetW <= 0.5f || targetH <= 0.5f) return;
-    const Vector2f texSize = render.GetTextureSize(texId);
-    if (texSize.X <= 0.5f || texSize.Y <= 0.5f) return;
-
-    const float sx = (targetW / texSize.X) * (flipX ? -1.0f : 1.0f);
-    const float sy = targetH / texSize.Y;
-    render.DrawSprite(SpriteComponent{texId, tint}, Transform2D{center, 0.0f, Vector2f{sx, sy}}, BlendMode::Alpha);
+    UIHelpers::DrawStretchedSprite(render, texId, center, targetW, targetH, tint, flipX);
 }
 
 void GameplayHudFrame::DrawTextCrisp(Renderer& render, const std::string& text, uint32_t fontId, float fontSize,
@@ -377,25 +372,8 @@ void GameplayHudFrame::RenderArenaBezelContour(Renderer& render, const Layout& l
 
     // Stylized Cyber-Arcade L-Corner Brackets anchoring the 4 corners of the CRT viewport
     const float armLen = std::clamp(tvW * 0.032f, 26.0f, 64.0f);
-    const float pad = 5.0f;
-    const float left = layout.TvLeft - pad;
-    const float right = layout.TvRight + pad;
-    const float top = layout.TvTop - pad;
-    const float bottom = layout.TvBottom + pad;
     const Color cornerCol = WithAlpha(frameColor, static_cast<uint8_t>(std::min(255, static_cast<int>(outerAlpha) + 85)));
-
-    // Top-Left
-    render.DrawLine(Vector2f{left, top}, Vector2f{left + armLen, top}, cornerCol, 3.2f);
-    render.DrawLine(Vector2f{left, top}, Vector2f{left, top + armLen}, cornerCol, 3.2f);
-    // Top-Right
-    render.DrawLine(Vector2f{right, top}, Vector2f{right - armLen, top}, cornerCol, 3.2f);
-    render.DrawLine(Vector2f{right, top}, Vector2f{right, top + armLen}, cornerCol, 3.2f);
-    // Bottom-Left
-    render.DrawLine(Vector2f{left, bottom}, Vector2f{left + armLen, bottom}, cornerCol, 3.2f);
-    render.DrawLine(Vector2f{left, bottom}, Vector2f{left, bottom - armLen}, cornerCol, 3.2f);
-    // Bottom-Right
-    render.DrawLine(Vector2f{right, bottom}, Vector2f{right - armLen, bottom}, cornerCol, 3.2f);
-    render.DrawLine(Vector2f{right, bottom}, Vector2f{right, bottom - armLen}, cornerCol, 3.2f);
+    UIHelpers::DrawCornerBrackets(render, tvCenter, Vector2f{tvW + 10.0f, tvH + 10.0f}, armLen, 3.2f, cornerCol);
 }
 
 void GameplayHudFrame::RenderStageBadge(Renderer& render, const Layout& layout, const GameplayHudState& state) const

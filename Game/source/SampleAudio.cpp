@@ -11,10 +11,10 @@ void SampleAudio::OnInit(GameContext& context)
 {
     DefaultScene::OnInit(context);
 
-    m_bassem = context.Resources.LoadResource("Resources/audio/sfx/ToDelete/bassem.mp3");
-    m_putine = context.Resources.LoadResource("Resources/audio/sfx/ToDelete/putine.mp3");
-    m_electric_zoo = context.Resources.LoadResource("Resources/audio/sfx/ToDelete/electric-zoo.mp3");
-    m_faaah = context.Resources.LoadResource("Resources/audio/sfx/ToDelete/faaah.mp3");
+    m_bassem = context.Resources.LoadResource("Resources/audio/sfx/ball_hit.wav");
+    m_putine = context.Resources.LoadResource("Resources/audio/sfx/brick_destroy.wav");
+    m_electric_zoo = context.Resources.LoadResource("Resources/audio/sfx/powerup.wav");
+    m_faaah = context.Resources.LoadResource("Resources/audio/sfx/lightning.wav");
     m_brickHit = context.Resources.LoadResource("Resources/audio/sfx/brick_hit.wav");
     m_combo = context.Resources.LoadResource("Resources/audio/sfx/combo.wav");
 
