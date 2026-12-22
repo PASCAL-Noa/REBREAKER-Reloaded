@@ -4,12 +4,8 @@
 #include "ECS/Components/RigidBody.h"
 #include "ECS/Components/CircleCollider.h"
 #include "ECS/Components/BoxCollider.h"
-#include "ECS/Components/PaddleComponent.h"
-#include "ECS/Components/BallComponent.h"
-#include "ECS/Components/BrickComponent.h"
 #include "Events/EventDispatcher.h"
 #include "Events/CollisionEvent.h"
-#include "PowerUps/PowerUpConfig.h"
 #include <algorithm>
 #include <cmath>
 
@@ -85,8 +81,8 @@ void PhysicsSystem::CheckAABBCollisions() const
     m_registry.View<Transform2D, BoxCollider>([this, &movingBoxes](Entity e, Transform2D& t, BoxCollider& b)
     {
         bool isDynamic = m_registry.HasComponent<RigidBody>(e) && !m_registry.GetComponent<RigidBody>(e).IsKinematic;
-        bool isPaddle = m_registry.HasComponent<PaddleComponent>(e);
-        if (isDynamic || isPaddle)
+        bool isCustomMover = m_isActiveBoxQuery && m_isActiveBoxQuery(m_registry, e);
+        if (isDynamic || isCustomMover)
         {
             movingBoxes.push_back({e, &t, &b});
         }
@@ -97,7 +93,7 @@ void PhysicsSystem::CheckAABBCollisions() const
     m_registry.View<Transform2D, BoxCollider>([this, &movingBoxes](Entity e2, Transform2D& t2, BoxCollider& b2)
     {
         bool isMover2 = (m_registry.HasComponent<RigidBody>(e2) && !m_registry.GetComponent<RigidBody>(e2).IsKinematic)
-                     || m_registry.HasComponent<PaddleComponent>(e2);
+                     || (m_isActiveBoxQuery && m_isActiveBoxQuery(m_registry, e2));
 
         for (const auto& mover : movingBoxes)
         {
@@ -129,26 +125,12 @@ void PhysicsSystem::CheckCircleAABBCollisions() const
     {
         m_registry.View<Transform2D, BoxCollider>([&](Entity e2, Transform2D& t2, BoxCollider& b2)
         {
-            // Triggers (bonus capsules, lasers) do not physically collide with balls
+            // Triggers do not physically collide with circles
             if (b2.IsTrigger) return;
 
-            // Ignore regenerating bricks during cooldown
-            if (m_registry.HasComponent<BrickComponent>(e2))
+            if (m_shouldIgnoreCircleBox && m_shouldIgnoreCircleBox(m_registry, e1, e2))
             {
-                if (m_registry.GetComponent<BrickComponent>(e2).IsRegenerating)
-                {
-                    return;
-                }
-            }
-
-            // If the ball is stuck to the paddle, ignore collision between them
-            if (m_registry.HasComponent<BallComponent>(e1))
-            {
-                const auto& ballComp = m_registry.GetComponent<BallComponent>(e1);
-                if (ballComp.IsStuck && m_registry.HasComponent<PaddleComponent>(e2))
-                {
-                    return;
-                }
+                return;
             }
 
             CollisionManifold manifold = Physics::IntersectCircleAABB(c1, t1, b2, t2);
@@ -158,30 +140,7 @@ void PhysicsSystem::CheckCircleAABBCollisions() const
                 b2.IsColliding = true;
                 m_events.Publish(CollisionEvent{e1, e2});
 
-                bool isPiercing = false;
-                if (m_registry.HasComponent<BallComponent>(e1))
-                {
-                    const auto& ballComp = m_registry.GetComponent<BallComponent>(e1);
-                    if (m_registry.HasComponent<BrickComponent>(e2))
-                    {
-                        const auto& brickComp = m_registry.GetComponent<BrickComponent>(e2);
-                        if (brickComp.IsUnbreakable)
-                        {
-                            // Metal / Unbreakable bricks: FireBall breaks & pierces; GhostBall passes cleanly through without bouncing
-                            if (ballComp.IsFireBall || ballComp.IsGhost)
-                            {
-                                isPiercing = true;
-                            }
-                        }
-                        else
-                        {
-                            if ((ballComp.IsBig && PowerUpManager::Get().Big().PiercesBricks) || ballComp.IsFireBall || ballComp.IsGhost)
-                            {
-                                isPiercing = true;
-                            }
-                        }
-                    }
-                }
+                const bool isPiercing = m_shouldPierceCircleBox && m_shouldPierceCircleBox(m_registry, e1, e2);
 
                 if (!c1.IsTrigger && !b2.IsTrigger && !isPiercing)
                 {

@@ -2,6 +2,7 @@
 #include "ECS/Registry.hpp"
 #include "ECS/Systems/BallSystem.h"
 #include "ECS/Systems/PhysicsSystem.h"
+#include "ECS/GameSystemsSetup.h"
 #include "ECS/Components/BallComponent.h"
 #include "ECS/Components/BrickComponent.h"
 #include "ECS/Components/Transform2D.h"
@@ -84,6 +85,7 @@ struct EndlessLifeHarness
         : Balls(Reg, Ctx.Context)
         , Physics(Reg, Ctx.Events)
     {
+        GameSystems::ConfigurePhysicsSystem(Physics);
         Balls.SetPlayfieldBounds(-800.0f, 800.0f, -450.0f, 450.0f);
 
         // Create bottom wall matching GameScene (Y = 550, height = 200 -> top face Y = 450)

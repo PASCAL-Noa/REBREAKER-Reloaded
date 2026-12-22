@@ -17,6 +17,7 @@
 #include "Factories/BrickFactory.h"
 #include "ECS/Systems/PhysicsSystem.h"
 #include "ECS/Systems/RenderSystem.h"
+#include "ECS/GameSystemsSetup.h"
 #include "ECS/Systems/DynamicEventSystem.h"
 #include "Graphics/Renderer.h"
 #include "LevelTheme.h"
@@ -245,8 +246,14 @@ void GameScene::OnInit(GameContext& context)
     {
         mp_ballSystem->SyncTrailFromProfile();
     }
-    m_systemManager.AddSystem<PhysicsSystem>(m_registry, context.Events);
-    m_systemManager.AddSystem<RenderSystem>(m_registry, context.Render);
+    if (auto* physSys = m_systemManager.AddSystem<PhysicsSystem>(m_registry, context.Events))
+    {
+        GameSystems::ConfigurePhysicsSystem(*physSys);
+    }
+    if (auto* renderSys = m_systemManager.AddSystem<RenderSystem>(m_registry, context.Render))
+    {
+        GameSystems::ConfigureRenderSystem(*renderSys);
+    }
     m_systemManager.AddSystem<AnimatorSystem>(m_registry);
     m_particleSystem = m_systemManager.AddSystem<ParticleSystem>(m_registry, context.Render, 20000);
     mp_gameFeelSystem = m_systemManager.AddSystem<GameFeelSystem>(m_registry, context);

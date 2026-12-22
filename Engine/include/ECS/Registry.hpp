@@ -178,6 +178,12 @@ public:
         return GetPool<T>()->Get(entity);
     }
 
+    template <typename T>
+    const T& GetComponent(Entity entity) const
+    {
+        return GetPool<T>()->Get(entity);
+    }
+
     template <typename T1, typename... Tn, typename Func>
     void View(Func&& func)
     {

@@ -23,6 +23,16 @@ add_executable(RebreakerTests
     "${CMAKE_SOURCE_DIR}/Game/source/Story/CampaignLevelConverter.cpp"
     "${CMAKE_SOURCE_DIR}/Game/source/UI/PostMatchSummaryState.cpp"
     "${CMAKE_SOURCE_DIR}/Game/source/UI/GameplayHudFrame.cpp"
+    "${CMAKE_SOURCE_DIR}/Game/source/ECS/BallSystem.cpp"
+    "${CMAKE_SOURCE_DIR}/Game/source/ECS/PaddleSystem.cpp"
+    "${CMAKE_SOURCE_DIR}/Game/source/ECS/PowerUpSystem.cpp"
+    "${CMAKE_SOURCE_DIR}/Game/source/ECS/DynamicEventSystem.cpp"
+    "${CMAKE_SOURCE_DIR}/Game/source/ECS/GameFeelSystem.cpp"
+    "${CMAKE_SOURCE_DIR}/Game/source/Core/AchievementManager.cpp"
+    "${CMAKE_SOURCE_DIR}/Game/source/Core/ProfileManager.cpp"
+    "${CMAKE_SOURCE_DIR}/Game/source/Core/LoreManager.cpp"
+    "${CMAKE_SOURCE_DIR}/Game/source/PowerUps/PowerUpConfig.cpp"
+    "${CMAKE_SOURCE_DIR}/Game/source/Graphics/CosmeticRenderer.cpp"
 )
 
 target_include_directories(RebreakerTests PRIVATE "${CMAKE_SOURCE_DIR}/Game/include")
