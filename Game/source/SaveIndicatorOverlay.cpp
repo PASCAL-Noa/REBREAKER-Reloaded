@@ -1,4 +1,5 @@
 #include "UI/SaveIndicatorOverlay.h"
+#include "UI/UIHelpers.h"
 #include "Core/GameContext.h"
 #include "Core/ProfileManager.h"
 #include "Core/SaveNotifier.h"
@@ -18,17 +19,8 @@ namespace
     constexpr float kMarginBottom = 20.0f;
     constexpr float kMaxStepDt    = 0.05f;
 
-    Color ScaleAlpha(Color c, float factor) noexcept
-    {
-        const float clamped = std::clamp(factor, 0.0f, 1.0f);
-        return Color{c.r, c.g, c.b, static_cast<uint8_t>(static_cast<float>(c.a) * clamped)};
-    }
-
-    float SmoothStep(float t) noexcept
-    {
-        const float x = std::clamp(t, 0.0f, 1.0f);
-        return x * x * (3.0f - 2.0f * x);
-    }
+    using UIHelpers::ScaleAlpha;
+    using UIHelpers::SmoothStep;
 }
 
 Vector2f SaveIndicatorOverlay::GetIndicatorSize() noexcept

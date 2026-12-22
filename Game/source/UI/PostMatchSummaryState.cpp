@@ -1,4 +1,5 @@
 #include "UI/PostMatchSummaryState.h"
+#include "UI/UIHelpers.h"
 
 #include <algorithm>
 #include <cmath>
@@ -452,8 +453,5 @@ void PostMatchSummaryState::BuildBreakdownRows()
 
 std::string PostMatchSummaryState::FormatTime(float seconds)
 {
-    const int total = std::max(0, static_cast<int>(seconds));
-    char buf[16];
-    std::snprintf(buf, sizeof(buf), "%02d:%02d", total / 60, total % 60);
-    return std::string(buf);
+    return UIHelpers::FormatTimeMMSS(seconds);
 }

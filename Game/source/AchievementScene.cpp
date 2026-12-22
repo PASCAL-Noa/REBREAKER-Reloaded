@@ -9,6 +9,7 @@
 #include "Resources/ResourceManager.h"
 #include "Scenes/ProfileScene.h"
 #include "UI/ProfileGarageLayout.h"
+#include "UI/UIHelpers.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -22,11 +23,8 @@ namespace
     constexpr float kCardGapY = 14.0f;
     constexpr float kCardHeight = 132.0f;
 
-    Color ScaleAlpha(Color c, float factor) noexcept
-    {
-        const float clamped = std::clamp(factor, 0.0f, 1.0f);
-        return Color{c.r, c.g, c.b, static_cast<uint8_t>(static_cast<float>(c.a) * clamped)};
-    }
+    using UIHelpers::ScaleAlpha;
+    using UIHelpers::FormatCommas;
 
     Color CategoryAccent(AchievementCategory cat, bool isSecret) noexcept
     {
@@ -43,55 +41,18 @@ namespace
         }
     }
 
-    std::string FormatCommas(int value)
-    {
-        std::string s = std::to_string(std::max(0, value));
-        int pos = static_cast<int>(s.length()) - 3;
-        while (pos > 0)
-        {
-            s.insert(static_cast<size_t>(pos), ",");
-            pos -= 3;
-        }
-        return s;
-    }
-
-    std::string FormatDuration(int totalSeconds)
-    {
-        const int clamped = std::max(0, totalSeconds);
-        const int mins = clamped / 60;
-        const int secs = clamped % 60;
-        char buf[24];
-        std::snprintf(buf, sizeof(buf), "%02d:%02d", mins, secs);
-        return std::string(buf);
-    }
-
     std::string FormatProgressLabel(const AchievementDefinition& def, const AchievementState& st)
     {
         if (def.ProgressUnit == "SEC")
         {
-            return FormatDuration(st.Progress) + " / " + FormatDuration(def.Target);
+            return UIHelpers::FormatTimeMMSS(st.Progress) + " / " + UIHelpers::FormatTimeMMSS(def.Target);
         }
         return FormatCommas(st.Progress) + " / " + FormatCommas(def.Target) + " " + def.ProgressUnit;
     }
 
     void DrawReliefBox(Renderer& r, const UIRect& rect, Color fill, Color border, float borderW, bool hovered, bool recessed)
     {
-        const float yOff = hovered ? -2.0f : 0.0f;
-        const Vector2f c{rect.Center.X, rect.Center.Y + yOff};
-
-        if (!recessed)
-        {
-            r.DrawRectangle(rect.Size.X + 2.0f, rect.Size.Y + 2.0f,
-                            Transform2D{Vector2f{c.X, c.Y + 4.0f}}, Color{3, 6, 12, 185});
-        }
-        r.DrawRectangle(rect.Size.X, rect.Size.Y, Transform2D{c}, fill);
-        if (!recessed)
-        {
-            r.DrawRectangle(rect.Size.X - 4.0f, std::max(4.0f, rect.Size.Y * 0.28f),
-                            Transform2D{Vector2f{c.X, c.Y - rect.Size.Y * 0.34f}},
-                            Color{255, 255, 255, hovered ? static_cast<uint8_t>(26) : static_cast<uint8_t>(14)});
-        }
-        r.DrawRectangleOutline(rect.Size.X, rect.Size.Y, Transform2D{c}, border, borderW);
+        UIHelpers::DrawReliefPanel(r, rect.Center, rect.Size, fill, border, borderW, hovered, false, recessed);
     }
 
     void DrawTrophyBadge(Renderer& r, const Vector2f& center, float scale, Color gold, Color highlight)

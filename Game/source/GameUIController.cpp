@@ -75,7 +75,6 @@ void GameUIController::OnInit(uint32_t fontId, uint32_t heartTexId, uint32_t fir
     CreatePowerUpTesterUI();
     CreateGameOverMenu();
     CreateLevelClearMenu();
-    CreateVictoryMenu();
 
     SetupSubscriptions();
 }
@@ -174,11 +173,6 @@ void GameUIController::ShowState(GameUIState state)
         {
             SyncSummaryWidgetsToState();
         }
-    }
-
-    if (m_victoryCanvas != NULL_ENTITY && m_registry.HasComponent<CanvasComponent>(m_victoryCanvas))
-    {
-        m_registry.GetComponent<CanvasComponent>(m_victoryCanvas).IsEnabled = false;
     }
 }
 
@@ -1163,12 +1157,6 @@ void GameUIController::SetupVictory(
     if (m_submitNameBtn != NULL_ENTITY && m_registry.HasComponent<TextComponent>(m_submitNameBtn))
     {
         m_registry.GetComponent<TextComponent>(m_submitNameBtn).Text = "SAVE";
-    }
-
-    if (m_victoryStatsText != NULL_ENTITY && m_registry.HasComponent<TextComponent>(m_victoryStatsText))
-    {
-        m_registry.GetComponent<TextComponent>(m_victoryStatsText).Text =
-            "SCORE: " + std::to_string(finalScore) + "   +" + std::to_string(earnedCredits) + " CR";
     }
 
     if (!defaultName.empty())
@@ -2251,123 +2239,6 @@ void GameUIController::CreateLevelClearMenu()
         .FontSize = 25.0f,
         .AnchorPoint = Anchor::Center,
         .ZOrder = 4
-    });
-
-    m_levelClearTitleText = NULL_ENTITY;
-    m_levelClearStatsText = NULL_ENTITY;
-    m_levelClearTimerText = NULL_ENTITY;
-}
-
-void GameUIController::CreateVictoryMenu()
-{
-    m_victoryCanvas = m_registry.CreateEntity();
-    m_registry.AddComponent<CanvasComponent>(m_victoryCanvas, CanvasComponent{.IsEnabled = false});
-
-    float viewX = m_context.Render.GetLogicalViewSize().X;
-    float viewY = m_context.Render.GetLogicalViewSize().Y;
-
-    // --- FOREGROUND: Buttons, Texts ---
-    UIFactory::CreateButton(m_registry, m_victoryCanvas, ButtonDescriptor{
-        .Text = "PLAY AGAIN",
-        .OnClick = [this]() {
-            m_scene.OnReplayRequested();
-        },
-        .Position = {-160.0f, 175.0f},
-        .Size = {240.0f, 56.0f},
-        .DefaultColor = Color{50, 110, 160, 255},
-        .HoverColor = Color{75, 145, 205, 255},
-        .PressedColor = Color{35, 75, 110, 255},
-        .TextColor = Colors::White,
-        .FontId = m_fontId,
-        .FontSize = 26.0f,
-        .AnchorPoint = Anchor::Center
-    });
-
-    UIFactory::CreateButton(m_registry, m_victoryCanvas, ButtonDescriptor{
-        .Text = "MAIN MENU",
-        .OnClick = [this]() {
-            if (m_onQuitOverride)
-            {
-                m_onQuitOverride();
-                return;
-            }
-            m_context.Audio.FadeToMusic("Resources/audio/music/Game-menu.ogg", 1.0f, AudioMixer::kNominalMusicLevel, true);
-            MenuScene::SetReturnWithDezoom(true);
-            m_context.Scenes.LoadSceneWithTransition<MenuScene>(SceneTransitionType::StaticSnow, 0.65f);
-        },
-        .Position = {160.0f, 175.0f},
-        .Size = {240.0f, 56.0f},
-        .DefaultColor = Color{80, 80, 80, 255},
-        .HoverColor = Color{115, 115, 115, 255},
-        .PressedColor = Color{45, 45, 45, 255},
-        .TextColor = Colors::White,
-        .FontId = m_fontId,
-        .FontSize = 26.0f,
-        .AnchorPoint = Anchor::Center
-    });
-
-    m_victoryStatsText = UIFactory::CreateText(m_registry, m_victoryCanvas, TextDescriptor{
-        .Text = "SCORE: 0",
-        .Position = {0.0f, -30.0f},
-        .FontId = m_fontId,
-        .FontSize = 42.0f,
-        .Tint = Colors::White,
-        .AnchorPoint = Anchor::Center
-    });
-
-    UIFactory::CreateText(m_registry, m_victoryCanvas, TextDescriptor{
-        .Text = "ALL STAGES COMPLETED",
-        .Position = {0.0f, -135.0f},
-        .FontId = m_fontId,
-        .FontSize = 32.0f,
-        .Tint = Color{120, 230, 255, 255},
-        .AnchorPoint = Anchor::Center
-    });
-
-    UIFactory::CreateText(m_registry, m_victoryCanvas, TextDescriptor{
-        .Text = "VICTORY",
-        .Position = {0.0f, -210.0f},
-        .FontId = m_fontId,
-        .FontSize = 80.0f,
-        .Tint = Color{255, 225, 50, 255},
-        .AnchorPoint = Anchor::Center
-    });
-
-    // --- MIDGROUND: Inner Stats panel & accent line ---
-    UIFactory::CreatePanel(m_registry, m_victoryCanvas, PanelDescriptor{
-        .Position = {0.0f, -30.0f},
-        .Size = {1000.0f, 130.0f},
-        .Tint = Color{35, 30, 55, 230},
-        .AnchorPoint = Anchor::Center
-    });
-
-    UIFactory::CreatePanel(m_registry, m_victoryCanvas, PanelDescriptor{
-        .Position = {0.0f, -280.0f},
-        .Size = {1080.0f, 4.0f},
-        .Tint = Color{255, 215, 0, 220},
-        .AnchorPoint = Anchor::Center
-    });
-
-    // --- BACKGROUND: Main card & Backdrop overlay ---
-    UIFactory::CreatePanel(m_registry, m_victoryCanvas, PanelDescriptor{
-        .Position = {0.0f, 0.0f},
-        .Size = {1140.0f, 680.0f},
-        .Tint = Color{22, 18, 34, 245},
-        .AnchorPoint = Anchor::Center
-    });
-
-    UIFactory::CreatePanel(m_registry, m_victoryCanvas, PanelDescriptor{
-        .Position = {0.0f, 0.0f},
-        .Size = {1148.0f, 688.0f},
-        .Tint = Color{255, 215, 0, 180},
-        .AnchorPoint = Anchor::Center
-    });
-
-    UIFactory::CreatePanel(m_registry, m_victoryCanvas, PanelDescriptor{
-        .Position = {0.0f, 0.0f},
-        .Size = {viewX * 2.0f, viewY * 2.0f},
-        .Tint = Color{0, 0, 0, 210},
-        .AnchorPoint = Anchor::Center
     });
 }
 

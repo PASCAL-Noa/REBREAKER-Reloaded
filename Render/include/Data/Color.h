@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <cstdint>
 
 struct Color
@@ -9,6 +10,28 @@ struct Color
     uint8_t a = 255;
 
     constexpr bool operator==(const Color& other) const = default;
+
+    [[nodiscard]] constexpr Color WithAlpha(uint8_t alpha) const noexcept
+    {
+        return Color{r, g, b, alpha};
+    }
+
+    [[nodiscard]] inline Color ScaleAlpha(float factor) const noexcept
+    {
+        const float clamped = std::clamp(factor, 0.0f, 1.0f);
+        return Color{r, g, b, static_cast<uint8_t>(static_cast<float>(a) * clamped)};
+    }
+
+    [[nodiscard]] static inline Color Lerp(Color from, Color to, float t) noexcept
+    {
+        const float k = std::clamp(t, 0.0f, 1.0f);
+        return Color{
+            static_cast<uint8_t>(static_cast<float>(from.r) + static_cast<float>(to.r - from.r) * k),
+            static_cast<uint8_t>(static_cast<float>(from.g) + static_cast<float>(to.g - from.g) * k),
+            static_cast<uint8_t>(static_cast<float>(from.b) + static_cast<float>(to.b - from.b) * k),
+            static_cast<uint8_t>(static_cast<float>(from.a) + static_cast<float>(to.a - from.a) * k)
+        };
+    }
 };
 
 namespace Colors

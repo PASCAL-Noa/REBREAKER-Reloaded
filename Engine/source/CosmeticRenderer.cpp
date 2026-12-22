@@ -12,30 +12,19 @@ namespace
     constexpr float kDegToRad = kPi / 180.0f;
     constexpr float kRadToDeg = 180.0f / kPi;
 
-    Color ScaleAlpha(Color c, float alphaScale)
+    Color ScaleAlpha(Color c, float alphaScale) noexcept
     {
-        float a = static_cast<float>(c.a) * std::clamp(alphaScale, 0.0f, 1.0f);
-        c.a = static_cast<uint8_t>(std::clamp(a, 0.0f, 255.0f));
-        return c;
+        return c.ScaleAlpha(alphaScale);
     }
 
-    Color WithAlpha(Color c, uint8_t alpha, float alphaScale = 1.0f)
+    Color WithAlpha(Color c, uint8_t alpha, float alphaScale = 1.0f) noexcept
     {
-        float a = static_cast<float>(alpha) * std::clamp(alphaScale, 0.0f, 1.0f);
-        c.a = static_cast<uint8_t>(std::clamp(a, 0.0f, 255.0f));
-        return c;
+        return c.WithAlpha(alpha).ScaleAlpha(alphaScale);
     }
 
-    Color BlendColor(Color a, Color b, float t, float alphaScale = 1.0f)
+    Color BlendColor(Color a, Color b, float t, float alphaScale = 1.0f) noexcept
     {
-        t = std::clamp(t, 0.0f, 1.0f);
-        Color out;
-        out.r = static_cast<uint8_t>(a.r * (1.0f - t) + b.r * t);
-        out.g = static_cast<uint8_t>(a.g * (1.0f - t) + b.g * t);
-        out.b = static_cast<uint8_t>(a.b * (1.0f - t) + b.b * t);
-        float alpha = (a.a * (1.0f - t) + b.a * t) * std::clamp(alphaScale, 0.0f, 1.0f);
-        out.a = static_cast<uint8_t>(std::clamp(alpha, 0.0f, 255.0f));
-        return out;
+        return Color::Lerp(a, b, t).ScaleAlpha(alphaScale);
     }
 
     Color Darken(Color c, float factor, float alphaScale = 1.0f)

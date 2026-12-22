@@ -135,7 +135,6 @@ private:
     void CreatePowerUpTesterUI();
     void CreateGameOverMenu();
     void CreateLevelClearMenu();
-    void CreateVictoryMenu();
 
     Registry&       m_registry;
     GameContext&    m_context;
@@ -164,7 +163,6 @@ private:
     Entity          m_pauseCanvas = NULL_ENTITY;
     Entity          m_gameOverCanvas = NULL_ENTITY;
     Entity          m_levelClearCanvas = NULL_ENTITY;
-    Entity          m_victoryCanvas = NULL_ENTITY;
     Entity          m_powerUpTesterCanvas = NULL_ENTITY;
 
     // HUD Entities
@@ -212,13 +210,9 @@ private:
     bool                  m_summaryJustSkippedThisFrame = false;
 
     // Level Clear widgets
-    Entity          m_levelClearTitleText = NULL_ENTITY;
-    Entity          m_levelClearStatsText = NULL_ENTITY;
-    Entity          m_levelClearTimerText = NULL_ENTITY;
     Entity          m_levelClearNextBtn = NULL_ENTITY;
     Entity          m_levelClearStageSelectBtn = NULL_ENTITY;
     Entity          m_levelClearMainMenuBtn = NULL_ENTITY;
-    Entity          m_victoryStatsText = NULL_ENTITY;
 
     // Level Select Modal widgets
     Entity          m_levelSelectCanvas = NULL_ENTITY;

@@ -1,4 +1,5 @@
 #include "Scenes/CrashBallScene.h"
+#include "UI/UIHelpers.h"
 #include "Scenes/MenuScene.h"
 #include "Core/GameContext.h"
 #include "Core/SceneManager.h"
@@ -22,10 +23,7 @@ constexpr float kMinBallSpeed = 590.0f;
 constexpr float kMaxBallSpeed = 1120.0f;
 constexpr float kStunDuration = 3.0f;
 
-Color WithAlpha(const Color& c, uint8_t a) noexcept
-{
-    return Color{c.r, c.g, c.b, a};
-}
+using UIHelpers::WithAlpha;
 
 float RandRange(std::mt19937& rng, float minV, float maxV)
 {
@@ -35,10 +33,7 @@ float RandRange(std::mt19937& rng, float minV, float maxV)
 
 std::string FormatMatchTime(float seconds)
 {
-    const int totalSec = std::max(0, static_cast<int>(seconds));
-    char buf[16];
-    std::snprintf(buf, sizeof(buf), "%02d:%02d", totalSec / 60, totalSec % 60);
-    return std::string(buf);
+    return UIHelpers::FormatTimeMMSS(seconds);
 }
 } // namespace
 

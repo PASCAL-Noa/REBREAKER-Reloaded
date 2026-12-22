@@ -1,4 +1,5 @@
 #pragma once
+#include "UI/UIHelpers.h"
 #include "Data/Color.h"
 #include "Math/Vector2.h"
 #include "Graphics/Renderer.h"
@@ -18,7 +19,7 @@ constexpr float kTvHeight     = kTvHalfHeight * 2.0f;
 
 [[nodiscard]] inline Color WithAlpha(const Color& c, uint8_t a) noexcept
 {
-    return Color{c.r, c.g, c.b, a};
+    return UIHelpers::WithAlpha(c, a);
 }
 
 [[nodiscard]] inline Color ScaleColor(const Color& c, float factor, uint8_t alpha) noexcept

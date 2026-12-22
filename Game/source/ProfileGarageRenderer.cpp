@@ -1,4 +1,5 @@
 #include "UI/ProfileGarageRenderer.h"
+#include "UI/UIHelpers.h"
 #include "Core/AchievementManager.h"
 #include "Core/PlayerPrefs.h"
 #include "PowerUps/PowerUpConfig.h"
@@ -10,69 +11,14 @@
 
 namespace
 {
-    Color ScaleAlpha(Color c, float factor)
-    {
-        c.a = static_cast<uint8_t>(std::clamp(static_cast<float>(c.a) * factor, 0.0f, 255.0f));
-        return c;
-    }
-
-    Color MixColor(Color a, Color b, float t)
-    {
-        t = std::clamp(t, 0.0f, 1.0f);
-        return Color{
-            static_cast<uint8_t>(a.r + (b.r - a.r) * t),
-            static_cast<uint8_t>(a.g + (b.g - a.g) * t),
-            static_cast<uint8_t>(a.b + (b.b - a.b) * t),
-            static_cast<uint8_t>(a.a + (b.a - a.a) * t)
-        };
-    }
-
-    std::string FormatCommas(uint32_t value)
-    {
-        std::string s = std::to_string(value);
-        int pos = static_cast<int>(s.length()) - 3;
-        while (pos > 0)
-        {
-            s.insert(static_cast<size_t>(pos), ",");
-            pos -= 3;
-        }
-        return s;
-    }
-
-    void DrawCornerBrackets(Renderer& r, Vector2f c, Vector2f s, float arm, float thick, Color col)
-    {
-        const float l = c.X - s.X * 0.5f;
-        const float ri = c.X + s.X * 0.5f;
-        const float t = c.Y - s.Y * 0.5f;
-        const float b = c.Y + s.Y * 0.5f;
-        r.DrawLine(Vector2f{l, t}, Vector2f{l + arm, t}, col, thick);
-        r.DrawLine(Vector2f{l, t}, Vector2f{l, t + arm}, col, thick);
-        r.DrawLine(Vector2f{ri, t}, Vector2f{ri - arm, t}, col, thick);
-        r.DrawLine(Vector2f{ri, t}, Vector2f{ri, t + arm}, col, thick);
-        r.DrawLine(Vector2f{l, b}, Vector2f{l + arm, b}, col, thick);
-        r.DrawLine(Vector2f{l, b}, Vector2f{l, b - arm}, col, thick);
-        r.DrawLine(Vector2f{ri, b}, Vector2f{ri - arm, b}, col, thick);
-        r.DrawLine(Vector2f{ri, b}, Vector2f{ri, b - arm}, col, thick);
-    }
+    using UIHelpers::ScaleAlpha;
+    using UIHelpers::MixColor;
+    using UIHelpers::FormatCommas;
+    using UIHelpers::DrawCornerBrackets;
 
     void DrawReliefPanel(Renderer& r, const UIRect& rect, Color baseFill, Color borderCol, float borderThick, bool hovered, bool pressed, bool recessed)
     {
-        const float offsetY = pressed ? 3.0f : (hovered ? -2.0f : 0.0f);
-        const float shadowOffY = pressed ? 1.5f : (hovered ? 7.0f : 5.0f);
-        const Vector2f c{rect.Center.X, rect.Center.Y + offsetY};
-
-        r.DrawRectangle(rect.Size.X + 2.0f, rect.Size.Y + 2.0f, Transform2D{Vector2f{rect.Center.X, rect.Center.Y + shadowOffY}}, Color{0, 0, 0, 145});
-        r.DrawRectangle(rect.Size.X, rect.Size.Y, Transform2D{c}, baseFill);
-
-        const float bevelH = std::max(3.0f, std::min(7.0f, rect.Size.Y * 0.06f));
-        const Color topStrip = recessed ? Color{4, 7, 14, 130} : Color{255, 255, 255, pressed ? static_cast<uint8_t>(14) : static_cast<uint8_t>(42)};
-        const Color botStrip = recessed ? Color{255, 255, 255, 22} : Color{4, 7, 14, 145};
-
-        r.DrawRectangle(rect.Size.X - 6.0f, bevelH, Transform2D{Vector2f{c.X, c.Y - rect.Size.Y * 0.5f + bevelH * 0.5f + 2.0f}}, topStrip);
-        r.DrawRectangle(rect.Size.X - 6.0f, bevelH, Transform2D{Vector2f{c.X, c.Y + rect.Size.Y * 0.5f - bevelH * 0.5f - 2.0f}}, botStrip);
-
-        r.DrawRectangleOutline(rect.Size.X - 6.0f, rect.Size.Y - 6.0f, Transform2D{c}, Color{255, 255, 255, pressed ? static_cast<uint8_t>(18) : static_cast<uint8_t>(30)}, 1.0f);
-        r.DrawRectangleOutline(rect.Size.X, rect.Size.Y, Transform2D{c}, borderCol, borderThick);
+        UIHelpers::DrawReliefPanel(r, rect.Center, rect.Size, baseFill, borderCol, borderThick, hovered, pressed, recessed);
     }
 
     void DrawChevron(Renderer& r, Vector2f c, float size, bool pointRight, Color col, float thick)

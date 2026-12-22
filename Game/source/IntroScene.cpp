@@ -1,6 +1,7 @@
 #include "Scenes/IntroScene.h"
 #include "Scenes/MenuScene.h"
 #include "UI/IntroSequenceState.h"
+#include "UI/UIHelpers.h"
 #include "Core/GameContext.h"
 #include "Core/InputManager.h"
 #include "Core/PlayerPrefs.h"
@@ -24,18 +25,8 @@ namespace
     constexpr float kTwoPi = 6.28318530718f;
     constexpr const char* kStudioIntroVideoPath = "Resources/video/studio_intro.mpg";
 
-    Color ScaleAlpha(Color c, float factor) noexcept
-    {
-        const float clamped = std::clamp(factor, 0.0f, 1.0f);
-        return Color{c.r, c.g, c.b, static_cast<uint8_t>(static_cast<float>(c.a) * clamped)};
-    }
-
-    float SmoothStep(float edge0, float edge1, float x) noexcept
-    {
-        if (edge1 <= edge0) return (x >= edge1) ? 1.0f : 0.0f;
-        const float t = std::clamp((x - edge0) / (edge1 - edge0), 0.0f, 1.0f);
-        return t * t * (3.0f - 2.0f * t);
-    }
+    using UIHelpers::ScaleAlpha;
+    using UIHelpers::SmoothStep;
 
     uint32_t NextRng(uint32_t& state) noexcept
     {
