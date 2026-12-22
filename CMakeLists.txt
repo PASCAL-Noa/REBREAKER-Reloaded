@@ -50,6 +50,7 @@ add_subdirectory(Render)
 add_subdirectory(Audio)
 add_subdirectory(Engine)
 add_subdirectory(Game)
+add_subdirectory(Samples/HelloEngine)
 
 enable_testing()
 add_subdirectory(Tests)
