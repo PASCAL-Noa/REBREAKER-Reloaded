@@ -1,7 +1,9 @@
 #include "Core/PlayerPrefs.h"
 #include "Core/ProfileManager.h"
 #include "Core/Debug.h"
+#include "Core/InputRemapManager.h"
 #include "Application.h"
+#include <SFML/Window/VideoMode.hpp>
 #include <iostream>
 #include <fstream>
 
@@ -168,15 +170,49 @@ int main(int argc, char* argv[])
         ProfileManager::Get().EvaluateAchievementUnlocks();
         Debug::Info("Engine initialized successfully.");
 
+        // First-launch hardware auto-detection: keyboard layout (AZERTY/QWERTY) & native max Borderless resolution
+        if (!PlayerPrefs::HasKey("FirstLaunchInitialized"))
+        {
+            const auto detectedLayout = InputRemapManager::DetectSystemKeyboardLayout();
+            const char* layoutName = InputRemapManager::KeyboardLayoutToString(detectedLayout);
+            PlayerPrefs::SetString("KeyboardLayout", layoutName);
+            InputRemapManager::Get().LoadDefaults();
+            InputRemapManager::Get().SaveToPrefs();
+
+            const sf::VideoMode desktop = sf::VideoMode::getDesktopMode();
+            const int maxW = (desktop.size.x > 0) ? static_cast<int>(desktop.size.x) : 1920;
+            const int maxH = (desktop.size.y > 0) ? static_cast<int>(desktop.size.y) : 1080;
+
+            if (!PlayerPrefs::HasKey("ResolutionWidth"))
+            {
+                PlayerPrefs::SetInt("ResolutionWidth", maxW);
+            }
+            if (!PlayerPrefs::HasKey("ResolutionHeight"))
+            {
+                PlayerPrefs::SetInt("ResolutionHeight", maxH);
+            }
+            if (!PlayerPrefs::HasKey("DisplayMode") && !PlayerPrefs::HasKey("Fullscreen"))
+            {
+                PlayerPrefs::SetString("DisplayMode", "Borderless");
+            }
+            PlayerPrefs::SetBool("FirstLaunchInitialized", true);
+            PlayerPrefs::Save();
+            Debug::Info("First launch detected: layout={}, display={}x{} Borderless", layoutName, maxW, maxH);
+        }
+
         WindowConfig config{};
+        const sf::VideoMode desktopFallback = sf::VideoMode::getDesktopMode();
+        const int defaultW = (desktopFallback.size.x > 0) ? static_cast<int>(desktopFallback.size.x) : 1920;
+        const int defaultH = (desktopFallback.size.y > 0) ? static_cast<int>(desktopFallback.size.y) : 1080;
+
         int resW = PlayerPrefs::GetInt("ResolutionWidth", 0);
-        if (resW <= 0) resW = PlayerPrefs::GetInt("WindowWidth", 1920);
-        if (resW <= 0) resW = 1920;
+        if (resW <= 0) resW = PlayerPrefs::GetInt("WindowWidth", defaultW);
+        if (resW <= 0) resW = defaultW;
         config.Width = resW;
 
         int resH = PlayerPrefs::GetInt("ResolutionHeight", 0);
-        if (resH <= 0) resH = PlayerPrefs::GetInt("WindowHeight", 1080);
-        if (resH <= 0) resH = 1080;
+        if (resH <= 0) resH = PlayerPrefs::GetInt("WindowHeight", defaultH);
+        if (resH <= 0) resH = defaultH;
         config.Height = resH;
 
         bool isSmokeTest = false;
@@ -216,7 +252,7 @@ int main(int argc, char* argv[])
         }
         else
         {
-            const bool fs = PlayerPrefs::GetBool("Fullscreen", false);
+            const bool fs = PlayerPrefs::GetBool("Fullscreen", true);
             config.Mode = fs ? WindowMode::Borderless : WindowMode::Windowed;
         }
 

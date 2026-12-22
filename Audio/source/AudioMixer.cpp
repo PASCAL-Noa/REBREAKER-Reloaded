@@ -111,8 +111,8 @@ struct AudioMixer::Impl
     float pitchGlideSpeed = 2.0f;
     float temporalSfxMultiplier = 1.0f;
 
-    static constexpr size_t kMaxConcurrentVoicesPerSound = 3;
-    static constexpr std::chrono::milliseconds kMinTriggerCooldown{30};
+    static constexpr size_t kMaxConcurrentVoicesPerSound = 4;
+    static constexpr std::chrono::milliseconds kMinTriggerCooldown{25};
 
     explicit Impl(ResourceManager& rm) : resourceManager(rm) {}
 
@@ -418,20 +418,37 @@ void AudioMixer::PlaySfx(uint32_t soundId, float volume, float pitch, float pan)
         }
     }
 
-    // Drop-new cleanly instead of hard voice-stealing mid-waveform (eliminates OpenAL click/crackle bursts!)
+    // If max concurrent voices reached for this sound, recycle the oldest playing voice (tail is already fading)
     if (count >= Impl::kMaxConcurrentVoicesPerSound)
     {
-        return;
+        for (auto it = mp_impl->sfxPool.begin(); it != mp_impl->sfxPool.end(); ++it)
+        {
+            if (it->soundId == soundId && it->sound && it->sound->getStatus() == sf::SoundSource::Status::Playing)
+            {
+                it->sound->stop();
+                mp_impl->sfxPool.erase(it);
+                if (totalActive > 0) --totalActive;
+                break;
+            }
+        }
     }
 
-    // Global voice cap + dense-burst cooldown to prevent audio saturation during heavy power-up cascades
-    if (totalActive >= 10)
+    // Global voice limiter: keep max active voices <= 16 by recycling the oldest voice
+    while (totalActive >= 16 && !mp_impl->sfxPool.empty())
     {
-        return;
-    }
-    if (totalActive >= 4 && (now - mp_impl->lastAnySfxTime) < std::chrono::milliseconds{25})
-    {
-        return;
+        bool erased = false;
+        for (auto it = mp_impl->sfxPool.begin(); it != mp_impl->sfxPool.end(); ++it)
+        {
+            if (it->sound && it->sound->getStatus() == sf::SoundSource::Status::Playing)
+            {
+                it->sound->stop();
+                mp_impl->sfxPool.erase(it);
+                if (totalActive > 0) --totalActive;
+                erased = true;
+                break;
+            }
+        }
+        if (!erased) break;
     }
 
     if (mp_impl->sfxPool.size() > 32) return;
