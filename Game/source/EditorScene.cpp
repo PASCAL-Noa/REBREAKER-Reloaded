@@ -405,8 +405,12 @@ void EditorScene::FullReset()
         m_playtestPageIndex = FindNextPlayablePage(0).value_or(0);
         RebuildPlayfieldFromPage(m_playtestPageIndex, *mp_context, true);
         m_pageBannerTimer = (m_levelData.GetPageCount() > 1) ? 2.2f : 0.0f;
+        ClearTemporaryDefenses();
+        m_scoreManager.Reset();
+        SetUltimateCharge(0.0f);
         m_lives = 3;
         mp_context->Events.Publish(LivesChangedEvent(m_lives));
+        mp_context->Events.Publish(ScoreChangedEvent(0, 0));
         ResetBallAndPaddle();
         StartCountdown();
         SyncEditorThemeMusic(*mp_context);
@@ -441,8 +445,12 @@ void EditorScene::OnVictoryExit()
         m_playlist.Clear();
         m_playtestPageIndex = FindNextPlayablePage(0).value_or(0);
         RebuildPlayfieldFromPage(m_playtestPageIndex, *mp_context, true);
+        ClearTemporaryDefenses();
+        m_scoreManager.Reset();
+        SetUltimateCharge(0.0f);
         m_lives = 3;
         mp_context->Events.Publish(LivesChangedEvent(m_lives));
+        mp_context->Events.Publish(ScoreChangedEvent(0, 0));
         ResetPaddleDurability(0.0f);
         ResetBallAndPaddle();
         SyncEditorThemeMusic(*mp_context);
@@ -901,8 +909,12 @@ void EditorScene::StartPlaytesting(GameContext& context)
     RebuildPlayfieldFromPage(m_playtestPageIndex, context, true);
     m_pageBannerTimer = (m_levelData.GetPageCount() > 1) ? 2.2f : 0.0f;
 
+    ClearTemporaryDefenses();
+    m_scoreManager.Reset();
+    SetUltimateCharge(0.0f);
     m_lives = 3;
     context.Events.Publish(LivesChangedEvent(m_lives));
+    context.Events.Publish(ScoreChangedEvent(0, 0));
     ResetBallAndPaddle();
 
     // 4. Enter playing state immediately (countdown is suppressed in Editor Playtest)

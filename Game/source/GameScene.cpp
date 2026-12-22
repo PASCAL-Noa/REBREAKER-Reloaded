@@ -17,6 +17,7 @@
 #include "Factories/BrickFactory.h"
 #include "ECS/Systems/PhysicsSystem.h"
 #include "ECS/Systems/RenderSystem.h"
+#include "ECS/GameSystemsSetup.h"
 #include "ECS/Systems/DynamicEventSystem.h"
 #include "Graphics/Renderer.h"
 #include "LevelTheme.h"
@@ -146,10 +147,19 @@ void GameScene::PlaySfx(uint32_t id, float volume, float pitch, float pan) const
 
 void GameScene::SetAudioEnabled(bool enabled)
 {
+    const bool wasEnabled = m_audioEnabled;
     m_audioEnabled = enabled;
     if (mp_gameFeelSystem)
     {
         mp_gameFeelSystem->SetAudioEnabled(enabled);
+    }
+    if (wasEnabled && !enabled && m_ownsFireballBurnLoop)
+    {
+        if (mp_context && m_fireballBurnSfxId != 0)
+        {
+            mp_context->Audio.StopLoopingSfx(m_fireballBurnSfxId);
+        }
+        m_ownsFireballBurnLoop = false;
     }
 }
 
@@ -245,8 +255,14 @@ void GameScene::OnInit(GameContext& context)
     {
         mp_ballSystem->SyncTrailFromProfile();
     }
-    m_systemManager.AddSystem<PhysicsSystem>(m_registry, context.Events);
-    m_systemManager.AddSystem<RenderSystem>(m_registry, context.Render);
+    if (auto* physSys = m_systemManager.AddSystem<PhysicsSystem>(m_registry, context.Events))
+    {
+        GameSystems::ConfigurePhysicsSystem(*physSys);
+    }
+    if (auto* renderSys = m_systemManager.AddSystem<RenderSystem>(m_registry, context.Render))
+    {
+        GameSystems::ConfigureRenderSystem(*renderSys);
+    }
     m_systemManager.AddSystem<AnimatorSystem>(m_registry);
     m_particleSystem = m_systemManager.AddSystem<ParticleSystem>(m_registry, context.Render, 20000);
     mp_gameFeelSystem = m_systemManager.AddSystem<GameFeelSystem>(m_registry, context);
@@ -974,19 +990,25 @@ void GameScene::OnUpdate(const float dt, GameContext& context)
         }
     }
 
-    if (hasActiveFireball)
+    if (hasActiveFireball && m_audioEnabled && AllowsLoopingGameplaySfx())
     {
         if (m_fireballBurnSfxId != 0)
         {
-            context.Audio.PlayLoopingSfx(m_fireballBurnSfxId, 65.0f);
+            const float burnVolume = 65.0f * GetLoopingSfxVolumeScale();
+            if (burnVolume > 0.0f)
+            {
+                context.Audio.PlayLoopingSfx(m_fireballBurnSfxId, burnVolume);
+                m_ownsFireballBurnLoop = true;
+            }
         }
     }
-    else
+    else if (m_ownsFireballBurnLoop)
     {
         if (m_fireballBurnSfxId != 0 && context.Audio.IsLoopingSfxPlaying(m_fireballBurnSfxId))
         {
             context.Audio.StopLoopingSfx(m_fireballBurnSfxId);
         }
+        m_ownsFireballBurnLoop = false;
     }
 
     // 1. Dynamic background color modulation reacting to combo multipliers
@@ -2214,10 +2236,11 @@ void GameScene::OnDestroy(GameContext& context)
     {
         mp_eventSystem->RestoreStandardPhysics();
     }
-    if (m_fireballBurnSfxId != 0)
+    if (m_ownsFireballBurnLoop && m_fireballBurnSfxId != 0)
     {
         context.Audio.StopLoopingSfx(m_fireballBurnSfxId);
     }
+    m_ownsFireballBurnLoop = false;
     m_uiController.reset();
     mp_state_machine.reset();
     mp_levelGenerator.reset();
@@ -2847,10 +2870,11 @@ void GameScene::ResetBallAndPaddle(bool smooth)
         bc.IsStuck = false;
         bc.StuckOffsetX = 0.0f;
     });
-    if (mp_context && m_fireballBurnSfxId != 0)
+    if (m_ownsFireballBurnLoop && mp_context && m_fireballBurnSfxId != 0)
     {
         mp_context->Audio.StopLoopingSfx(m_fireballBurnSfxId);
     }
+    m_ownsFireballBurnLoop = false;
     if (mp_ballSystem)
     {
         mp_ballSystem->SetTempoBallActive(false);

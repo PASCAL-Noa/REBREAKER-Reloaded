@@ -88,6 +88,9 @@ void StoryCampaignManager::LoadFromPrefs()
     m_selectedNodeIndex = std::clamp(GetHighestUnlockedNodeIndex(), 0, std::max(0, GetNodeCount() - 1));
     m_recentlyUnlockedNodeIndex = -1;
     m_recentlyClearedNodeIndex = -1;
+    const int defaultLives = std::max(3, PlayerPrefs::GetInt("Lives", 3));
+    const int savedRunLives = PlayerPrefs::GetInt("Story_RunLives", defaultLives);
+    m_currentRunLives = (savedRunLives > 0) ? std::clamp(savedRunLives, 1, 9) : defaultLives;
 }
 
 void StoryCampaignManager::SaveToPrefs() const
@@ -107,6 +110,19 @@ void StoryCampaignManager::SaveToPrefs() const
         PlayerPrefs::SetInt(prefix + "BestScore", clampedScore);
     }
     PlayerPrefs::SetInt("Story_LastClearedNode", m_lastClearedNodeIndex);
+    PlayerPrefs::SetInt("Story_RunLives", m_currentRunLives);
+}
+
+void StoryCampaignManager::SetCurrentRunLives(int lives)
+{
+    m_currentRunLives = std::clamp(lives, 1, 9);
+    PlayerPrefs::SetInt("Story_RunLives", m_currentRunLives);
+}
+
+void StoryCampaignManager::ResetRunLives()
+{
+    m_currentRunLives = std::max(3, PlayerPrefs::GetInt("Lives", 3));
+    PlayerPrefs::SetInt("Story_RunLives", m_currentRunLives);
 }
 
 void StoryCampaignManager::ResetToDefaults()
@@ -121,6 +137,7 @@ void StoryCampaignManager::ResetToDefaults()
     m_lastClearedNodeIndex = -1;
     m_recentlyUnlockedNodeIndex = -1;
     m_recentlyClearedNodeIndex = -1;
+    m_currentRunLives = std::max(3, PlayerPrefs::GetInt("Lives", 3));
     SaveToPrefs();
     PlayerPrefs::Save();
 }

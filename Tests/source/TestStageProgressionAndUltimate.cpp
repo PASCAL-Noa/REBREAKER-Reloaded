@@ -6,6 +6,7 @@
 #include "ECS/Components/RigidBody.h"
 #include "ECS/Registry.hpp"
 #include "ECS/Systems/PhysicsSystem.h"
+#include "ECS/GameSystemsSetup.h"
 #include "Events/EventDispatcher.h"
 #include "PowerUps/PowerUpConfig.h"
 #include "Core/ProfileManager.h"
@@ -27,6 +28,7 @@ TEST_SUITE("Stage Progression and Ultimate Abilities Tests")
         Registry registry;
         EventDispatcher dispatcher;
         PhysicsSystem physicsSystem(registry, dispatcher);
+        GameSystems::ConfigurePhysicsSystem(physicsSystem);
 
         // Create a ball moving right toward the brick
         Entity ball = registry.CreateEntity();

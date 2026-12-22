@@ -166,6 +166,10 @@ void StoryScene::OnInit(GameContext& context)
 
 void StoryScene::OnDestroy(GameContext& context)
 {
+    if (m_lives > 0)
+    {
+        StoryCampaignManager::Get().SetCurrentRunLives(m_lives);
+    }
     context.Audio.ResetMusicPitch();
     m_bossBullets.clear();
     m_bossUltimatePlasmaOrbs.clear();
@@ -358,6 +362,10 @@ void StoryScene::StartLevelTransition()
     }
 
     const StoryStarEvaluation starEval = StoryCampaignManager::EvaluateStars(m_lives, durabilityRatio);
+    if (m_lives > 0)
+    {
+        StoryCampaignManager::Get().SetCurrentRunLives(m_lives);
+    }
     const uint32_t runScore = m_scoreManager.GetScore();
     const uint32_t maxCombo = m_scoreManager.GetMaxCombo();
     const bool unlockedNext = GrantChapterRewards();
@@ -486,6 +494,7 @@ void StoryScene::CompleteLevelTransition()
 
 void StoryScene::OnGameOverEnter()
 {
+    StoryCampaignManager::Get().ResetRunLives();
     ClearActiveUltimates();
     ClearVisualMalus();
     RestoreTemporalAudio(0.05f);
@@ -529,6 +538,7 @@ void StoryScene::OnGameOverEnter()
 
 void StoryScene::OnGameOverExit()
 {
+    StoryCampaignManager::Get().ResetRunLives();
     if (m_uiController)
     {
         m_uiController->ResetGameOverStaging();
@@ -683,8 +693,9 @@ void StoryScene::LoadNode(int nodeIndex)
     // Apply dedicated chapter or boss soundtrack
     ApplyStoryNodeAudio(node);
 
-    // Every Story stage begins fresh so per-stage Best Score and 3-Star conditions are fair
-    m_lives = std::max(3, PlayerPrefs::GetInt("Lives", 3));
+    // Preserve the player's Story Mode hearts across levels until they lose (Game Over)
+    const int persistedLives = StoryCampaignManager::Get().GetCurrentRunLives();
+    m_lives = (persistedLives > 0) ? persistedLives : std::max(3, PlayerPrefs::GetInt("Lives", 3));
     m_scoreManager.Reset();
     SetUltimateCharge(0.0f);
     if (mp_context)

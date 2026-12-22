@@ -105,20 +105,47 @@ void PreviewScene::SetAudioEnabled(bool enabled)
     GameScene::SetAudioEnabled(enabled);
     if (m_isEmbeddedMode && mp_gameFeelSystem)
     {
-        const float feelMult = (m_previewMode == PreviewMode::Ultimate) ? 0.35f : 0.45f;
+        const bool isRain = (m_previewMode == PreviewMode::Ultimate && m_currentUltimate == UltimateAbilityType::PowerUpRain);
+        const float feelMult = isRain ? 0.22f : ((m_previewMode == PreviewMode::Ultimate) ? 0.35f : 0.45f);
         mp_gameFeelSystem->SetVolumeMultiplier(feelMult);
     }
-    if (!enabled && mp_context && m_fireballBurnSfxId != 0)
+}
+
+bool PreviewScene::AllowsLoopingGameplaySfx() const
+{
+    // Suppress continuous fireball burn loop during embedded PowerUpRain previews so it never clashes with the track
+    if (m_isEmbeddedMode && m_previewMode == PreviewMode::Ultimate && m_currentUltimate == UltimateAbilityType::PowerUpRain)
     {
-        mp_context->Audio.StopLoopingSfx(m_fireballBurnSfxId);
+        return false;
     }
+    return true;
+}
+
+float PreviewScene::GetLoopingSfxVolumeScale() const
+{
+    if (!m_isEmbeddedMode) return 1.0f;
+    return (m_previewMode == PreviewMode::Ultimate) ? 0.30f : 0.42f;
 }
 
 void PreviewScene::PlaySfx(uint32_t id, float volume, float pitch, float pan) const
 {
     if (!m_audioEnabled) return;
+
+    if (m_isEmbeddedMode)
+    {
+        const bool isRain = (m_previewMode == PreviewMode::Ultimate && m_currentUltimate == UltimateAbilityType::PowerUpRain);
+        const auto now = std::chrono::steady_clock::now();
+        const auto minGap = isRain ? std::chrono::milliseconds{125} : std::chrono::milliseconds{60};
+        if ((now - m_lastPreviewSfxTime) < minGap)
+        {
+            return;
+        }
+        m_lastPreviewSfxTime = now;
+    }
+
+    const bool isRain = (m_previewMode == PreviewMode::Ultimate && m_currentUltimate == UltimateAbilityType::PowerUpRain);
     const float mult = m_isEmbeddedMode
-        ? ((m_previewMode == PreviewMode::Ultimate) ? 0.38f : 0.48f)
+        ? (isRain ? 0.28f : ((m_previewMode == PreviewMode::Ultimate) ? 0.38f : 0.48f))
         : 1.0f;
     GameScene::PlaySfx(id, volume * mult, pitch, pan);
 }
@@ -166,7 +193,7 @@ void PreviewScene::SetPreviewUltimate(UltimateAbilityType type, int level)
     m_previewMode = PreviewMode::Ultimate;
     m_currentUltimate = type;
     m_previewLevel = std::clamp(level, 1, 5);
-    if (mp_context)
+    if (m_audioEnabled && mp_context)
     {
         mp_context->Audio.StopSfx();
     }
@@ -448,6 +475,11 @@ void PreviewScene::OnDestroy(GameContext& context)
     }
     else
     {
+        if (m_ownsFireballBurnLoop && m_fireballBurnSfxId != 0)
+        {
+            context.Audio.StopLoopingSfx(m_fireballBurnSfxId);
+        }
+        m_ownsFireballBurnLoop = false;
         ClearActiveUltimates();
         ClearVisualMalus();
         m_collisionSub.Reset();
@@ -508,6 +540,10 @@ void PreviewScene::OnUpdate(float dt, GameContext& context)
     // PowerUpRain preview must refresh every 20s because it is too long
     if (m_previewMode == PreviewMode::Ultimate && m_currentUltimate == UltimateAbilityType::PowerUpRain)
     {
+        if (m_isEmbeddedMode && IsTemporalAudioDistortionActive())
+        {
+            RestoreTemporalAudio(0.05f);
+        }
         m_powerUpRainPreviewTimer += dt;
         if (m_powerUpRainPreviewTimer >= 20.0f)
         {
@@ -1073,10 +1109,11 @@ void PreviewScene::ResetPreview()
     m_lightFlashes.clear();
     m_stuckBalls.clear();
 
-    if (m_fireballBurnSfxId != 0 && mp_context)
+    if (m_ownsFireballBurnLoop && m_fireballBurnSfxId != 0 && mp_context)
     {
         mp_context->Audio.StopLoopingSfx(m_fireballBurnSfxId);
     }
+    m_ownsFireballBurnLoop = false;
 
     ClearActiveUltimates();
 

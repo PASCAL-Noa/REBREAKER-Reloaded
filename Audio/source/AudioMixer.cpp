@@ -79,6 +79,7 @@ struct AudioMixer::Impl
     std::unordered_map<uint32_t, std::unique_ptr<sf::Sound>> loopingSfx;
     std::unordered_map<uint32_t, float> loopingBaseVolume;
     std::unordered_map<uint32_t, std::chrono::steady_clock::time_point> lastTriggerTime;
+    std::chrono::steady_clock::time_point lastAnySfxTime{};
 
     // Ducking state: lower music by 30-50% during heavy streaks, restoring over 0.5s
     bool duckingEnabled = true;
@@ -417,42 +418,26 @@ void AudioMixer::PlaySfx(uint32_t soundId, float volume, float pitch, float pan)
         }
     }
 
-    // If max concurrent voices reached for this sound, steal the oldest playing voice
+    // Drop-new cleanly instead of hard voice-stealing mid-waveform (eliminates OpenAL click/crackle bursts!)
     if (count >= Impl::kMaxConcurrentVoicesPerSound)
     {
-        for (auto it = mp_impl->sfxPool.begin(); it != mp_impl->sfxPool.end(); ++it)
-        {
-            if (it->soundId == soundId && it->sound && it->sound->getStatus() == sf::SoundSource::Status::Playing)
-            {
-                it->sound->stop();
-                mp_impl->sfxPool.erase(it);
-                if (totalActive > 0) --totalActive;
-                break;
-            }
-        }
+        return;
     }
 
-    // Global voice limiter: keep max active voices <= 12 to eliminate audio device buffer saturation / crackling
-    while (totalActive >= 12 && !mp_impl->sfxPool.empty())
+    // Global voice cap + dense-burst cooldown to prevent audio saturation during heavy power-up cascades
+    if (totalActive >= 10)
     {
-        bool erased = false;
-        for (auto it = mp_impl->sfxPool.begin(); it != mp_impl->sfxPool.end(); ++it)
-        {
-            if (it->sound && it->sound->getStatus() == sf::SoundSource::Status::Playing)
-            {
-                it->sound->stop();
-                mp_impl->sfxPool.erase(it);
-                if (totalActive > 0) --totalActive;
-                erased = true;
-                break;
-            }
-        }
-        if (!erased) break;
+        return;
+    }
+    if (totalActive >= 4 && (now - mp_impl->lastAnySfxTime) < std::chrono::milliseconds{25})
+    {
+        return;
     }
 
     if (mp_impl->sfxPool.size() > 32) return;
 
     mp_impl->lastTriggerTime[soundId] = now;
+    mp_impl->lastAnySfxTime = now;
 
     // 3. Audio ducking on explosion / heavy SFX streaks
     if (mp_impl->duckingEnabled)

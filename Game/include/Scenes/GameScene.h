@@ -191,6 +191,8 @@ protected:
     Entity  CreateWall(float x, float y, float w, float h);
     virtual void HandleInput(float dt, const GameContext& context);
     virtual void PlaySfx(uint32_t id, float volume = 100.0f, float pitch = 1.0f, float pan = 0.0f) const;
+    [[nodiscard]] virtual bool  AllowsLoopingGameplaySfx() const { return true; }
+    [[nodiscard]] virtual float GetLoopingSfxVolumeScale() const { return 1.0f; }
 
     void    HandleDeath();
     virtual void HandleBrickCollision(Entity entity, Entity ballEntity = NULL_ENTITY, bool isLaser = false, bool isExplosion = false, int damage = 1);
@@ -373,6 +375,7 @@ protected:
     int                 m_initialBrickCount = 0;
     bool                m_musicEnabled = true;
     bool                m_audioEnabled = true;
+    bool                m_ownsFireballBurnLoop = false;
     bool                m_renderGameUI = true;
     bool                m_isInUpdateStep = false;
 

@@ -148,6 +148,7 @@ void CustomLevelPlayScene::FullReset()
     m_victoryReturnTimer = 0.0f;
     m_currentSlot = 0;
     m_scoreManager.Reset();
+    SetUltimateCharge(0.0f);
     m_lives = 3;
     mp_context->Events.Publish(LivesChangedEvent(m_lives));
 
@@ -245,6 +246,7 @@ void CustomLevelPlayScene::LoadSlotLevel(size_t slotIndex, GameContext& context,
 
     if (!preserveStats)
     {
+        SetUltimateCharge(0.0f);
         m_lives = 3;
         context.Events.Publish(LivesChangedEvent(m_lives));
     }

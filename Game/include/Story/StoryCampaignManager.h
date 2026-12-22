@@ -63,6 +63,11 @@ public:
     int               ConsumeRecentlyUnlockedNode();
     int               ConsumeRecentlyClearedNode();
 
+    // Persistent Story run lives (preserved across cleared stages until Game Over)
+    [[nodiscard]] int GetCurrentRunLives() const noexcept { return m_currentRunLives; }
+    void              SetCurrentRunLives(int lives);
+    void              ResetRunLives();
+
 private:
     StoryCampaignManager();
     void EnsureInitialized();
@@ -72,4 +77,5 @@ private:
     int                            m_lastClearedNodeIndex = -1;
     int                            m_recentlyUnlockedNodeIndex = -1;
     int                            m_recentlyClearedNodeIndex = -1;
+    int                            m_currentRunLives = 3;
 };

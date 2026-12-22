@@ -6,10 +6,6 @@
 #include "ECS/Components/BoxCollider.h"
 #include "ECS/Components/CircleCollider.h"
 #include "ECS/Components/TrailComponent.h"
-#include "ECS/Components/PaddleComponent.h"
-#include "ECS/Components/BallComponent.h"
-#include "Core/ProfileManager.h"
-#include "Graphics/CosmeticRenderer.h"
 #include "Graphics/Renderer.h"
 
 #include <algorithm>
@@ -24,10 +20,10 @@ void RenderSystem::OnUpdate(float dt)
 
 void RenderSystem::OnRender()
 {
-    // 1. Render glowing motion trails beneath sprites
+    // 1. Render motion trails beneath sprites
     RenderTrails();
 
-    // 2. Render sorted sprites & customized paddle/ball cosmetics
+    // 2. Render sorted sprites (with optional custom entity renderer hook)
     m_renderQueue.clear();
 
     m_registry.View<Transform2D, SpriteComponent>([this](const Entity e, const Transform2D& transform, const SpriteComponent& sprite)
@@ -75,59 +71,11 @@ void RenderSystem::OnRender()
         return a.entity < b.entity;
     });
 
-    const auto& pm = ProfileManager::Get();
-    const Color primaryCol = pm.GetEquippedPrimaryColor();
-    const Color secondaryCol = pm.GetEquippedSecondaryColor();
-    const PaddleSkinStyle paddleSkin = pm.GetEquippedPaddleSkinStyle();
-    const BallSkinStyle ballSkin = pm.GetEquippedBallSkinStyle();
-
     for (const auto& item : m_renderQueue)
     {
-        const float alphaScale = static_cast<float>(item.sprite->Tint.a) / 255.0f;
-
-        if (m_registry.HasComponent<PaddleComponent>(item.entity) && m_registry.HasComponent<BoxCollider>(item.entity))
+        if (m_customEntityRenderer &&
+            m_customEntityRenderer(m_registry, m_renderer, item.entity, item.worldTransform, *item.sprite, m_animTime))
         {
-            if (alphaScale > 0.01f)
-            {
-                const auto& box = m_registry.GetComponent<BoxCollider>(item.entity);
-                const Vector2f effectiveSize = box.GetEffectiveSize(item.worldTransform.Scale);
-                CosmeticRenderer::DrawPaddle(
-                    m_renderer,
-                    item.worldTransform.Position,
-                    effectiveSize,
-                    item.worldTransform.Rotation,
-                    paddleSkin,
-                    primaryCol,
-                    secondaryCol,
-                    m_animTime,
-                    alphaScale,
-                    item.sprite->TextureId);
-            }
-            continue;
-        }
-
-        if (m_registry.HasComponent<BallComponent>(item.entity) && m_registry.HasComponent<CircleCollider>(item.entity))
-        {
-            if (alphaScale > 0.01f)
-            {
-                const auto& circle = m_registry.GetComponent<CircleCollider>(item.entity);
-                const auto& bc = m_registry.GetComponent<BallComponent>(item.entity);
-                const float radius = circle.GetEffectiveRadius(item.worldTransform.Scale);
-                const bool isTempo = (item.sprite->Tint.r == 210 && item.sprite->Tint.g == 160 && item.sprite->Tint.b == 255);
-                CosmeticRenderer::DrawBall(
-                    m_renderer,
-                    item.worldTransform.Position,
-                    radius,
-                    ballSkin,
-                    primaryCol,
-                    secondaryCol,
-                    m_animTime,
-                    alphaScale,
-                    bc.IsFireBall,
-                    bc.IsGhost,
-                    isTempo,
-                    item.sprite->TextureId);
-            }
             continue;
         }
 
@@ -139,6 +87,56 @@ void RenderSystem::RenderTrails()
 {
     m_registry.View<TrailComponent>([this](Entity /*e*/, TrailComponent& trail)
     {
-        CosmeticRenderer::RenderTrail(m_renderer, trail, m_animTime, m_trailVerticesScratch);
+        if (m_customTrailRenderer)
+        {
+            m_customTrailRenderer(m_renderer, trail, m_animTime, m_trailVerticesScratch);
+        }
+        else
+        {
+            RenderDefaultRibbonTrail(trail);
+        }
     });
+}
+
+void RenderSystem::RenderDefaultRibbonTrail(const TrailComponent& trail)
+{
+    if (trail.Points.size() < 2) return;
+
+    m_trailVerticesScratch.clear();
+    const size_t count = trail.Points.size();
+    m_trailVerticesScratch.reserve(count * 2);
+
+    const float life = std::max(0.001f, trail.Config.Lifetime);
+    for (size_t i = 0; i < count; ++i)
+    {
+        const auto& pt = trail.Points[i];
+        const float t = std::clamp(pt.Age / life, 0.0f, 1.0f);
+        const float halfW = (trail.Config.FadeWidth
+            ? (trail.Config.StartWidth * (1.0f - t) + trail.Config.EndWidth * t)
+            : trail.Config.StartWidth) * 0.5f;
+
+        Vector2f dir{1.0f, 0.0f};
+        if (i + 1 < count)
+        {
+            dir = trail.Points[i + 1].Position - pt.Position;
+        }
+        else if (i > 0)
+        {
+            dir = pt.Position - trail.Points[i - 1].Position;
+        }
+        const float len = dir.Length();
+        if (len > 0.001f) dir /= len;
+        const Vector2f perp{-dir.Y, dir.X};
+
+        Color col = Color::Lerp(trail.Config.StartColor, trail.Config.EndColor, t);
+        if (trail.Config.FadeAlpha)
+        {
+            col = col.ScaleAlpha(1.0f - t);
+        }
+
+        m_trailVerticesScratch.push_back(Vertex{pt.Position.X + perp.X * halfW, pt.Position.Y + perp.Y * halfW, col});
+        m_trailVerticesScratch.push_back(Vertex{pt.Position.X - perp.X * halfW, pt.Position.Y - perp.Y * halfW, col});
+    }
+
+    m_renderer.DrawVertices(m_trailVerticesScratch, PrimitiveType::TriangleStrip, 0u, trail.Config.Blend);
 }
