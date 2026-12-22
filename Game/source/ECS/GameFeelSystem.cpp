@@ -82,6 +82,13 @@ GameFeelSystem::GameFeelSystem(Registry& registry, GameContext& context)
         if (!m_audioEnabled) return;
         if (!m_registry.IsAlive(e.PaddleEntity)) return;
 
+        const auto now = std::chrono::steady_clock::now();
+        if (std::chrono::duration_cast<std::chrono::milliseconds>(now - m_lastPaddleSfxTime).count() < 45)
+        {
+            return;
+        }
+        m_lastPaddleSfxTime = now;
+
         constexpr float kHalfPlayfieldWidth = 800.0f;
         float pan = std::clamp(e.ContactPoint.X / kHalfPlayfieldWidth, -1.0f, 1.0f);
         m_context.Audio.PlaySfx(m_sfxPaddleHit, 90.0f * m_volumeMultiplier, 1.0f, pan);

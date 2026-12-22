@@ -27,6 +27,7 @@ private:
     std::chrono::steady_clock::time_point m_lastPowerUpSfxTime{};
     std::chrono::steady_clock::time_point m_lastBrickSfxTime{};
     std::chrono::steady_clock::time_point m_lastComboSfxTime{};
+    std::chrono::steady_clock::time_point m_lastPaddleSfxTime{};
 
     ScopedSubscription m_brickHitSub;
     ScopedSubscription m_paddleHitSub;

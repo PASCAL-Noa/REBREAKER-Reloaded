@@ -5,6 +5,7 @@
 #include "Data/Color.h"
 #include <vector>
 #include <functional>
+#include <chrono>
 
 enum class PreviewMode
 {
@@ -66,6 +67,8 @@ protected:
     void SpawnPowerUp(const Vector2f& position) override;
     void ApplyPowerUp(PowerUpType type) override;
     void PlaySfx(uint32_t id, float volume = 100.0f, float pitch = 1.0f, float pan = 0.0f) const override;
+    [[nodiscard]] bool  AllowsLoopingGameplaySfx() const override;
+    [[nodiscard]] float GetLoopingSfxVolumeScale() const override;
 
 private:
     void SpawnPreviewCapsule();
@@ -90,5 +93,6 @@ private:
     float  m_extraLifeTimer = 0.0f;
     float  m_powerUpRainPreviewTimer = 0.0f;
     float  m_resetTransitionTimer = 0.0f;
+    mutable std::chrono::steady_clock::time_point m_lastPreviewSfxTime{};
     std::function<void()> m_onResetCallback;
 };

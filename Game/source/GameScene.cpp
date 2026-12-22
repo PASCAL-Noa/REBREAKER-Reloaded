@@ -147,10 +147,19 @@ void GameScene::PlaySfx(uint32_t id, float volume, float pitch, float pan) const
 
 void GameScene::SetAudioEnabled(bool enabled)
 {
+    const bool wasEnabled = m_audioEnabled;
     m_audioEnabled = enabled;
     if (mp_gameFeelSystem)
     {
         mp_gameFeelSystem->SetAudioEnabled(enabled);
+    }
+    if (wasEnabled && !enabled && m_ownsFireballBurnLoop)
+    {
+        if (mp_context && m_fireballBurnSfxId != 0)
+        {
+            mp_context->Audio.StopLoopingSfx(m_fireballBurnSfxId);
+        }
+        m_ownsFireballBurnLoop = false;
     }
 }
 
@@ -981,19 +990,25 @@ void GameScene::OnUpdate(const float dt, GameContext& context)
         }
     }
 
-    if (hasActiveFireball)
+    if (hasActiveFireball && m_audioEnabled && AllowsLoopingGameplaySfx())
     {
         if (m_fireballBurnSfxId != 0)
         {
-            context.Audio.PlayLoopingSfx(m_fireballBurnSfxId, 65.0f);
+            const float burnVolume = 65.0f * GetLoopingSfxVolumeScale();
+            if (burnVolume > 0.0f)
+            {
+                context.Audio.PlayLoopingSfx(m_fireballBurnSfxId, burnVolume);
+                m_ownsFireballBurnLoop = true;
+            }
         }
     }
-    else
+    else if (m_ownsFireballBurnLoop)
     {
         if (m_fireballBurnSfxId != 0 && context.Audio.IsLoopingSfxPlaying(m_fireballBurnSfxId))
         {
             context.Audio.StopLoopingSfx(m_fireballBurnSfxId);
         }
+        m_ownsFireballBurnLoop = false;
     }
 
     // 1. Dynamic background color modulation reacting to combo multipliers
@@ -2221,10 +2236,11 @@ void GameScene::OnDestroy(GameContext& context)
     {
         mp_eventSystem->RestoreStandardPhysics();
     }
-    if (m_fireballBurnSfxId != 0)
+    if (m_ownsFireballBurnLoop && m_fireballBurnSfxId != 0)
     {
         context.Audio.StopLoopingSfx(m_fireballBurnSfxId);
     }
+    m_ownsFireballBurnLoop = false;
     m_uiController.reset();
     mp_state_machine.reset();
     mp_levelGenerator.reset();
@@ -2854,10 +2870,11 @@ void GameScene::ResetBallAndPaddle(bool smooth)
         bc.IsStuck = false;
         bc.StuckOffsetX = 0.0f;
     });
-    if (mp_context && m_fireballBurnSfxId != 0)
+    if (m_ownsFireballBurnLoop && mp_context && m_fireballBurnSfxId != 0)
     {
         mp_context->Audio.StopLoopingSfx(m_fireballBurnSfxId);
     }
+    m_ownsFireballBurnLoop = false;
     if (mp_ballSystem)
     {
         mp_ballSystem->SetTempoBallActive(false);

@@ -533,6 +533,14 @@ void MenuScene::OnUpdate(float dt, GameContext& context)
     {
         if (m_workshopActiveTabCanvas == m_workshopUpgradesCanvas)
         {
+            for (int i = 0; i < 3; ++i)
+            {
+                if (m_ultimatePreviewScenes[i])
+                {
+                    if (m_ultimatePreviewScenes[i]->IsAudioEnabled()) m_ultimatePreviewScenes[i]->SetAudioEnabled(false);
+                    if (m_ultimatePreviewScenes[i]->IsMusicEnabled()) m_ultimatePreviewScenes[i]->SetMusicEnabled(false);
+                }
+            }
             if (m_previewScene)
             {
                 if (!m_previewScene->IsAudioEnabled())
@@ -578,18 +586,32 @@ void MenuScene::OnUpdate(float dt, GameContext& context)
             if (m_lastInspectedUltimate == UltimateAbilityType::DiscoBall) activeIdx = 1;
             else if (m_lastInspectedUltimate == UltimateAbilityType::PowerUpRain) activeIdx = 2;
 
+            // Disable inactive ultimate previews first (only on state transition) so they never stomp the active preview's looping SFX
             for (int i = 0; i < 3; ++i)
             {
-                if (m_ultimatePreviewScenes[i])
+                if (i != activeIdx && m_ultimatePreviewScenes[i])
                 {
-                    bool isActive = (i == activeIdx);
-                    m_ultimatePreviewScenes[i]->SetAudioEnabled(isActive);
-                    m_ultimatePreviewScenes[i]->SetMusicEnabled(isActive);
-                    if (isActive)
+                    if (m_ultimatePreviewScenes[i]->IsAudioEnabled())
                     {
-                        m_ultimatePreviewScenes[i]->OnUpdate(dt, context);
+                        m_ultimatePreviewScenes[i]->SetAudioEnabled(false);
+                    }
+                    if (m_ultimatePreviewScenes[i]->IsMusicEnabled())
+                    {
+                        m_ultimatePreviewScenes[i]->SetMusicEnabled(false);
                     }
                 }
+            }
+            if (m_ultimatePreviewScenes[activeIdx])
+            {
+                if (!m_ultimatePreviewScenes[activeIdx]->IsAudioEnabled())
+                {
+                    m_ultimatePreviewScenes[activeIdx]->SetAudioEnabled(true);
+                }
+                if (!m_ultimatePreviewScenes[activeIdx]->IsMusicEnabled())
+                {
+                    m_ultimatePreviewScenes[activeIdx]->SetMusicEnabled(true);
+                }
+                m_ultimatePreviewScenes[activeIdx]->OnUpdate(dt, context);
             }
 
             // Click anywhere on an ultimate card's viewport to inspect that ultimate
@@ -632,6 +654,14 @@ void MenuScene::OnUpdate(float dt, GameContext& context)
             {
                 m_previewScene->SetAudioEnabled(false);
             }
+            for (int i = 0; i < 3; ++i)
+            {
+                if (m_ultimatePreviewScenes[i])
+                {
+                    if (m_ultimatePreviewScenes[i]->IsAudioEnabled()) m_ultimatePreviewScenes[i]->SetAudioEnabled(false);
+                    if (m_ultimatePreviewScenes[i]->IsMusicEnabled()) m_ultimatePreviewScenes[i]->SetMusicEnabled(false);
+                }
+            }
         }
     }
     else
@@ -639,6 +669,14 @@ void MenuScene::OnUpdate(float dt, GameContext& context)
         if (m_previewScene && m_previewScene->IsAudioEnabled())
         {
             m_previewScene->SetAudioEnabled(false);
+        }
+        for (int i = 0; i < 3; ++i)
+        {
+            if (m_ultimatePreviewScenes[i])
+            {
+                if (m_ultimatePreviewScenes[i]->IsAudioEnabled()) m_ultimatePreviewScenes[i]->SetAudioEnabled(false);
+                if (m_ultimatePreviewScenes[i]->IsMusicEnabled()) m_ultimatePreviewScenes[i]->SetMusicEnabled(false);
+            }
         }
     }
 
