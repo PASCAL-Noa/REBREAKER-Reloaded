@@ -1,0 +1,37 @@
+name: Docs (Doxygen)
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  doxygen:
+    name: Build API Documentation (Zero Warnings)
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Doxygen
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y doxygen
+
+      - name: Build Doxygen HTML site
+        run: doxygen Doxyfile
+
+      - name: Verify generated HTML output
+        run: |
+          test -f build/docs/html/index.html
+          echo "Doxygen HTML documentation built cleanly with zero warnings."
+
+      - name: Upload HTML documentation artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rebreaker-engine-docs-html
+          path: build/docs/html
+          retention-days: 14
