@@ -1,6 +1,9 @@
 /**
  * @file Action.h
  * @brief Abstract state behavior interface executed while a @ref State is active inside a @ref StateMachine.
+ */
+
+/**
  * @defgroup StateMachine Finite State Machine
  * @brief Generic templated finite state machine composed of states, actions, conditions, and transitions.
  */

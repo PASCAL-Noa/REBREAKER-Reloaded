@@ -1,6 +1,9 @@
 /**
  * @file AnimatorComponent.h
  * @brief ECS component driving frame-based 2D sprite sheet playback.
+ */
+
+/**
  * @defgroup ECSComponents ECS Components
  * @ingroup ECS
  * @brief Plain-old-data and lightweight ECS components representing transforms, rendering, physics, audio, and UI.

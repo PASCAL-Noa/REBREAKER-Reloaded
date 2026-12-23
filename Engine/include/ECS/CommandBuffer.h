@@ -1,6 +1,9 @@
 /**
  * @file CommandBuffer.h
  * @brief Deferred ECS structural command queue for safe entity/component mutations during iteration.
+ */
+
+/**
  * @defgroup ECS ECS Architecture
  * @brief Generational entity handles, paged sparse sets, component registry, command buffers, and systems.
  */

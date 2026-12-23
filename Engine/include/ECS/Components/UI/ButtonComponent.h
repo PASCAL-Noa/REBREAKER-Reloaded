@@ -1,6 +1,9 @@
 /**
  * @file ButtonComponent.h
  * @brief Interactive UI button component processed by @ref UISystem.
+ */
+
+/**
  * @defgroup UI UI Components & System
  * @ingroup ECS
  * @brief Anchored canvas hierarchy, panels, buttons, labels, dropdowns, text inputs, and @ref UISystem.

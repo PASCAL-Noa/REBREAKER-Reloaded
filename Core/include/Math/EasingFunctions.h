@@ -1,6 +1,9 @@
 /**
  * @file EasingFunctions.h
  * @brief Standard normalized easing curves for animations, tweens, and transitions.
+ */
+
+/**
  * @defgroup Core Core Module
  * @brief Foundational utilities including asset management, threading, and easing math.
  */

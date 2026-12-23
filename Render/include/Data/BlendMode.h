@@ -1,6 +1,9 @@
 /**
  * @file BlendMode.h
  * @brief Pixel blending modes supported by the 2D renderer.
+ */
+
+/**
  * @defgroup Render Render Module
  * @brief Windowing, 2D hardware-accelerated rendering, dynamic lighting, post-processing, and video playback.
  */

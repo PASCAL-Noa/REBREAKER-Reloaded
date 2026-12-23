@@ -1,6 +1,9 @@
 /**
  * @file CollisionEvent.h
  * @brief Built-in physics collision event emitted by @ref PhysicsSystem.
+ */
+
+/**
  * @defgroup Events Event System
  * @brief Type-safe publish/subscribe event bus and RAII subscription lifetime guards.
  */

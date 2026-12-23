@@ -1,6 +1,9 @@
 /**
  * @file AudioMixer.h
  * @brief Multi-bus audio mixer supporting pooled SFX, crossfading music tracks, ducking, low-pass edit filter, and pitch warps.
+ */
+
+/**
  * @defgroup Audio Audio Module
  * @brief Sound effect playback, streaming music crossfades, bus mixing, and real-time audio effects.
  */

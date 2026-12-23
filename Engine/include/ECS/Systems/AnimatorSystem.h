@@ -1,6 +1,9 @@
 /**
  * @file AnimatorSystem.h
  * @brief ECS system advancing frame-based sprite-sheet animations.
+ */
+
+/**
  * @defgroup ECSSystems ECS Systems
  * @ingroup ECS
  * @brief Built-in per-frame processors for animation, audio, particles, physics, rendering, tweening, and UI.

@@ -1,6 +1,9 @@
 /**
  * @file Debug.h
  * @brief Lightweight C++20 formatted console logger with automatic source file and line tagging.
+ */
+
+/**
  * @defgroup EngineCore Engine Core
  * @brief Application context, scene management, input handling, persistence, rules, timing, and logging.
  */

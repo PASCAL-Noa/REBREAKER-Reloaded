@@ -1,6 +1,9 @@
 /**
  * @file Physics.h
  * @brief Narrow-phase 2D geometric intersection primitives and collision manifold data.
+ */
+
+/**
  * @defgroup Math Math & Physics
  * @brief 2D vectors, integer rectangles, and narrow-phase AABB/Circle intersection utilities.
  */
