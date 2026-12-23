@@ -93,6 +93,7 @@ DISABLE_INDEX          = NO
 FULL_SIDEBAR           = NO
 SEARCHENGINE           = YES
 SERVER_BASED_SEARCH    = NO
+USE_MATHJAX            = YES
 
 # Disable unused output formats
 GENERATE_LATEX         = NO
