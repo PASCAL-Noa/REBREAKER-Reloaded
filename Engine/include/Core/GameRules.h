@@ -10,7 +10,6 @@
 #include "PlayerPrefs.h"
 
 /**
- * @enum RuleAccess
  * @ingroup EngineCore
  * @brief Determines whether a rule is user-facing/persisted or internal/session-only.
  */

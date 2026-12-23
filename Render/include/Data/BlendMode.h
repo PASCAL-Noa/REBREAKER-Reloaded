@@ -10,7 +10,6 @@
 #pragma once
 
 /**
- * @enum BlendMode
  * @ingroup Render
  * @brief Specifies how source pixels are composited onto the destination render target.
  */

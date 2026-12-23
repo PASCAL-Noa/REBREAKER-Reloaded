@@ -5,7 +5,6 @@
 #pragma once
 
 /**
- * @enum PrimitiveType
  * @ingroup Render
  * @brief Specifies how vertices submitted to @ref Renderer::DrawVertices are assembled into geometry.
  */

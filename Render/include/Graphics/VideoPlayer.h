@@ -13,7 +13,6 @@
 class Renderer;
 
 /**
- * @enum VideoScaleMode
  * @ingroup Render
  * @brief Controls aspect-ratio fitting when rendering a video frame into a target rectangle.
  */
@@ -46,7 +45,7 @@ public:
     VideoPlayer& operator=(const VideoPlayer&) = delete;
     /// @brief Move constructor.
     VideoPlayer(VideoPlayer&&) noexcept;
-    /// @brief Move assignment operator.
+    /** @brief Move assignment operator. @return Reference to this video player. */
     VideoPlayer& operator=(VideoPlayer&&) noexcept;
 
     /**

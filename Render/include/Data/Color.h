@@ -68,8 +68,11 @@ struct Color
  */
 namespace Colors
 {
-    /// @name Standard Named Colors
-    /// @{
+    /**
+     * @name Standard Named Colors
+     * @{
+     */
+    /// @brief Predefined CSS/X11 named RGBA color constant.
     constexpr Color AliceBlue            { 240, 248, 255, 255 };
     constexpr Color AntiqueWhite         { 250, 235, 215, 255 };
     constexpr Color Aqua                 { 0,   255, 255, 255 };
@@ -219,5 +222,5 @@ namespace Colors
     constexpr Color Yellow               { 255, 255, 0,   255 };
     constexpr Color YellowGreen          { 154, 205, 50,  255 };
     constexpr Color Transparent          { 0,   0,   0,   0 };
-    /// @}
+    /** @} */
 }

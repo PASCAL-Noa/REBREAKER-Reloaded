@@ -8,7 +8,6 @@
 #include <cmath>
 
 /**
- * @enum LightType
  * @ingroup ECSComponents
  * @brief Selects the emission geometry of a @ref LightSourceComponent.
  */

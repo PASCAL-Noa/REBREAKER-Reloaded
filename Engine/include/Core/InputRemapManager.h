@@ -16,7 +16,6 @@ class InputRemapManager
 {
 public:
     /**
-     * @enum KeyboardLayout
      * @brief Detected hardware keyboard layout family used to seed ergonomic default bindings.
      */
     enum class KeyboardLayout

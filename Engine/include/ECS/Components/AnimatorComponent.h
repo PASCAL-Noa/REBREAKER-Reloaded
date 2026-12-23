@@ -22,7 +22,7 @@ struct AnimatorComponent
     AnimationData   CurrentAnimation; ///< Currently playing animation clip definition.
     
     float   CurrentTime = 0.0f;       ///< Accumulated time on the current frame in seconds.
-    int     CurrentFrame = 0;         ///< Zero-based index into @ref AnimationData::Frames.
+    int     CurrentFrame = 0;         ///< Zero-based frame index in `[0, AnimationData::FrameCount)`.
     bool    IsPlaying = false;        ///< Whether playback advances each tick.
 
     /**

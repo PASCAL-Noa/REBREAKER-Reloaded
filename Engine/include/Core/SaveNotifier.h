@@ -7,7 +7,6 @@
 #include <cstdint>
 
 /**
- * @enum SaveSource
  * @ingroup EngineCore
  * @brief Identifies which persistence subsystem triggered a save notification.
  */

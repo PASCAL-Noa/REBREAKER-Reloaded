@@ -22,7 +22,7 @@ namespace EasingFunctions
     constexpr float PI = 3.14159265358979323846f;
 
     /**
-     * @brief Enumerates all built-in easing curves supported by @ref GetFunction.
+     * @brief Enumerates all built-in easing curves supported by @ref EasingFunctions::GetFunction.
      */
     enum class EasingType
     {

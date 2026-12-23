@@ -5,7 +5,6 @@
 #pragma once
 
 /**
- * @enum SceneTransitionType
  * @ingroup Render
  * @brief Identifies the visual wipe or fade overlay rendered during a scene transition.
  */

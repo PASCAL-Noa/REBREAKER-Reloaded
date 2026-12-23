@@ -6,7 +6,6 @@
 #include <string>
 
 /**
- * @enum WindowMode
  * @ingroup Render
  * @brief Display presentation mode for the OS application window.
  */

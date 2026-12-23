@@ -8,7 +8,6 @@
 #include <cstdint>
 
 /**
- * @enum KeyCode
  * @ingroup EngineCore
  * @brief Engine-agnostic keyboard key identifiers decoupled from the underlying windowing backend.
  */
@@ -27,7 +26,6 @@ enum class KeyCode : uint8_t
 };
 
 /**
- * @enum InputAction
  * @ingroup EngineCore
  * @brief Remappable logical gameplay actions queried via @ref InputManager and @ref InputRemapManager.
  */

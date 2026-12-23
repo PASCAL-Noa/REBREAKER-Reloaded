@@ -73,7 +73,7 @@ public:
     Registry& operator=(const Registry&) = delete;
     /// @brief Move constructor.
     Registry(Registry&&) noexcept = default;
-    /// @brief Move assignment operator.
+    /** @brief Move assignment operator. @return Reference to this registry. */
     Registry& operator=(Registry&&) noexcept = default;
 
     /**

@@ -8,7 +8,6 @@
 #include "Math/EasingFunctions.h"
 
 /**
- * @enum SceneTransitionPhase
  * @ingroup EngineCore
  * @brief Represents the current stage of a two-phase scene transition.
  */

@@ -13,7 +13,6 @@
 #include <algorithm>
 
 /**
- * @enum TrailShape
  * @ingroup ECSComponents
  * @brief Visual geometry style used to render an entity's motion wake.
  */
@@ -28,7 +27,6 @@ enum class TrailShape : uint8_t
 };
 
 /**
- * @enum TrailCosmeticId
  * @ingroup ECSComponents
  * @brief Built-in visual color/style presets for @ref TrailPresets::GetPreset.
  */

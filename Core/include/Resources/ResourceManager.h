@@ -48,7 +48,7 @@ public:
     ResourceManager& operator=(const ResourceManager&) = delete;
     /// @brief Move constructor.
     ResourceManager(ResourceManager&&) noexcept;
-    /// @brief Move assignment operator.
+    /** @brief Move assignment operator. @return Reference to this resource manager. */
     ResourceManager& operator=(ResourceManager&&) noexcept;
 
     /**

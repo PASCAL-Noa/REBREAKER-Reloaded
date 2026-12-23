@@ -10,7 +10,6 @@
 #include "Core/InputActions.h"
 
 /**
- * @enum GamepadDirection
  * @ingroup EngineCore
  * @brief Cardinal directional inputs synthesized from gamepad left stick and D-Pad axes.
  */
@@ -23,7 +22,6 @@ enum class GamepadDirection : uint8_t
 };
 
 /**
- * @enum MouseButton
  * @ingroup EngineCore
  * @brief Engine-agnostic mouse button identifiers.
  */

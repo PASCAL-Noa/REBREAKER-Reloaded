@@ -14,7 +14,6 @@
 #include <cstdint>
 
 /**
- * @enum ButtonState
  * @ingroup UI
  * @brief Visual and interaction state of a @ref ButtonComponent.
  */

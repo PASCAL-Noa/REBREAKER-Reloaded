@@ -42,7 +42,7 @@ public:
     /** @brief Registers an optional custom entity renderer hook. @param fn Callback returning `true` when custom rendering handled the entity. */
     void SetCustomEntityRenderer(CustomEntityRenderer fn) { m_customEntityRenderer = std::move(fn); }
 
-    /** @brief Registers an optional custom trail renderer hook overriding @ref RenderDefaultRibbonTrail. @param fn Trail rendering callback. */
+    /** @brief Registers an optional custom trail renderer hook overriding the default ribbon trail renderer. @param fn Trail rendering callback. */
     void SetCustomTrailRenderer(CustomTrailRenderer fn) { m_customTrailRenderer = std::move(fn); }
 
 private:

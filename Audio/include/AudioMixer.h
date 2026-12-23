@@ -50,7 +50,7 @@ public:
     AudioMixer& operator=(const AudioMixer&) = delete;
     /// @brief Move constructor.
     AudioMixer(AudioMixer&&) noexcept;
-    /// @brief Move assignment operator.
+    /** @brief Move assignment operator. @return Reference to this mixer. */
     AudioMixer& operator=(AudioMixer&&) noexcept;
 
     /**

@@ -38,7 +38,7 @@ public:
     CommandBuffer& operator=(const CommandBuffer&) = delete;
     /// @brief Move constructor.
     CommandBuffer(CommandBuffer&&) noexcept = default;
-    /// @brief Move assignment operator.
+    /** @brief Move assignment operator. @return Reference to this command buffer. */
     CommandBuffer& operator=(CommandBuffer&&) noexcept = default;
 
     /**

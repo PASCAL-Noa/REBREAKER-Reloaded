@@ -7,7 +7,6 @@
 #include "ECS/Entity.h"
 
 /**
- * @enum Anchor
  * @ingroup UI
  * @brief 9-point screen or parent-rect anchor origin for @ref RectTransform positioning.
  */
