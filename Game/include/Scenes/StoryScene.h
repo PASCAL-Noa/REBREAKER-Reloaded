@@ -353,7 +353,6 @@ private:
     uint32_t m_bossLightningSfxId = 0;
     uint32_t m_bossConductionSfxId = 0;
     uint32_t m_bossFireBurnSfxId = 0;
-    uint32_t m_dialogueBlipSfxId = 0;
     uint32_t m_shieldAbsorbSfxId = 0;
     uint32_t m_repairSfxId = 0;
 
