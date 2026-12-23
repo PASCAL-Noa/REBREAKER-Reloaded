@@ -1,3 +1,7 @@
+/**
+ * @file UISystem.h
+ * @brief Static ECS UI layout, hit-testing, keyboard/gamepad focus navigation, and widget rendering system.
+ */
 #pragma once
 #include "ECS/Registry.hpp"
 #include "Core/GameContext.h"
@@ -5,20 +9,61 @@
 #include "Math/Vector2.h"
 #include "ECS/Components/UI/RectTransform.h"
 
+/**
+ * @class UISystem
+ * @ingroup UI
+ * @brief Updates interactive UI widgets (buttons, dropdowns, text inputs) and renders anchored UI hierarchies in Z-order.
+ */
 class UISystem
 {
 public:
+    /// @brief Default constructor.
     UISystem() = default;
+    /// @brief Default destructor.
     ~UISystem() = default;
 
+    /**
+     * @brief Processes pointer hover/click, keyboard/gamepad menu navigation, dropdown scrolling, and text input editing.
+     * @param dt Frame delta time in seconds.
+     * @param registry Scene ECS registry containing UI entities.
+     * @param context Shared engine context providing input, renderer, and audio.
+     */
     static void OnUpdate(float dt, Registry& registry, const GameContext& context);
+
+    /**
+     * @brief Renders all enabled UI panels, buttons, sprites, text labels, and text inputs sorted by @ref RectTransform::ZOrder.
+     * @param registry Scene ECS registry containing UI entities.
+     * @param context Shared engine context providing the active @ref Renderer.
+     */
     static void OnRender(Registry& registry, const GameContext& context);
+
+    /**
+     * @brief Resolves a UI widget's absolute logical screen coordinates from its @ref RectTransform anchor and parent hierarchy.
+     * @param registry Scene ECS registry.
+     * @param entity Widget entity handle.
+     * @param transform Widget's @ref RectTransform.
+     * @param viewSize Current logical viewport size from @ref Renderer::GetLogicalViewSize.
+     * @return Resolved absolute logical screen coordinates.
+     */
     static Vector2f GetAbsolutePosition(Registry& registry, Entity entity, const RectTransform& transform, const Vector2f& viewSize);
+
+    /** @brief Enables or disables automatic keyboard/gamepad button focus cycling. @param enabled `true` to enable navigation. */
     static void SetNavigationEnabled(bool enabled);
+
+    /** @brief Returns whether keyboard/gamepad UI navigation is currently enabled. @return `true` if enabled. */
     static bool IsNavigationEnabled();
 
+    /**
+     * @brief Configures global default hover and click SFX handles played by buttons without custom sound IDs.
+     * @param hoverSoundId Loaded sound buffer handle for hover cues (`0` = silent).
+     * @param clickSoundId Loaded sound buffer handle for click cues (`0` = silent).
+     */
     static void SetDefaultAudio(uint32_t hoverSoundId, uint32_t clickSoundId);
+
+    /** @brief Returns the configured default UI hover sound handle. @return Sound resource ID. */
     static uint32_t GetDefaultHoverSound();
+
+    /** @brief Returns the configured default UI click sound handle. @return Sound resource ID. */
     static uint32_t GetDefaultClickSound();
 
 private:

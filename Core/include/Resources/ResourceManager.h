@@ -1,3 +1,7 @@
+/**
+ * @file ResourceManager.h
+ * @brief Thread-safe synchronous and asynchronous asset cache for textures, shaders, fonts, audio, and text files.
+ */
 #pragma once
 #include <cstdint>
 #include <string>
@@ -14,46 +18,133 @@
 
 class ThreadPool;
 
+/**
+ * @class ResourceManager
+ * @ingroup Core
+ * @brief Central handle-based asset manager supporting background decoding and main-thread GPU upload.
+ *
+ * Resources are identified by deterministic 32-bit IDs derived from their file path via @ref GetResourceId.
+ * Disk I/O and CPU image/audio decoding can run asynchronously on the internal @ref ThreadPool, while
+ * OpenGL texture and shader uploads are deferred to @ref ProcessPendingUploads on the main thread.
+ *
+ * @code{.cpp}
+ * ResourceManager resources;
+ * uint32_t texId = resources.LoadResource("Resources/sprite/ball.png");
+ * sf::Texture* tex = resources.Get<sf::Texture>(texId);
+ * @endcode
+ */
 class ResourceManager
 {
 public:
+    /// @brief Constructs the resource manager, initializes its worker thread pool, and creates fallback assets.
     ResourceManager();
+
+    /// @brief Stops background worker threads and releases all cached resources.
     ~ResourceManager();
 
+    /// @brief Non-copyable.
     ResourceManager(const ResourceManager&) = delete;
+    /// @brief Non-copy-assignable.
     ResourceManager& operator=(const ResourceManager&) = delete;
+    /// @brief Move constructor.
     ResourceManager(ResourceManager&&) noexcept;
+    /// @brief Move assignment operator.
     ResourceManager& operator=(ResourceManager&&) noexcept;
 
-    // Synchronous resource loading
+    /**
+     * @brief Synchronously loads (or returns the cached handle for) an asset based on its file extension.
+     * @param filepath Relative or absolute path to the resource file.
+     * @return Deterministic 32-bit resource handle, or 0 if loading failed.
+     * @note Supported extensions: `.png/.jpg/.jpeg/.bmp/.tga` (textures), `.frag/.vert/.glsl` (shaders),
+     *       `.ttf/.otf` (fonts), `.wav/.ogg/.flac/.mp3` (sound buffers), `.txt/.json/.csv` (text).
+     */
     uint32_t                                        LoadResource(const std::string& filepath);
 
-    // Asynchronous resource loading (returns future and invokes optional callback)
+    /**
+     * @brief Asynchronously decodes an asset on the background thread pool.
+     * @param filepath Relative or absolute path to the resource file.
+     * @param onLoaded Optional callback invoked with the resource handle once the asset is ready.
+     * @return Future resolving to the resource handle once fully loaded (including GPU upload if applicable).
+     * @note Call @ref ProcessPendingUploads each frame on the main thread so textures and shaders finish uploading.
+     */
     std::future<uint32_t>                           LoadResourceAsync(
         const std::string& filepath, 
         std::function<void(uint32_t)> onLoaded = nullptr
     );
 
-    // Check if resource is completely ready in memory/GPU
+    /**
+     * @brief Checks whether a resource handle is fully loaded and ready for immediate use.
+     * @param id Resource handle returned by @ref LoadResource or @ref GetResourceId.
+     * @return `true` if the asset resides in memory/GPU, `false` otherwise.
+     */
     [[nodiscard]] bool                              IsResourceLoaded(uint32_t id) const;
 
-    // Process pending GPU texture / shader uploads on the main thread (called each frame)
+    /**
+     * @brief Uploads asynchronously decoded textures and shaders onto the OpenGL context on the main thread.
+     * @param maxUploadsPerFrame Maximum number of assets to upload during this call (`0` = upload all pending).
+     */
     void                                            ProcessPendingUploads(size_t maxUploadsPerFrame = 0);
 
-    // Access to worker thread pool
+    /**
+     * @brief Returns a reference to the internal background @ref ThreadPool.
+     * @return Reference to the worker thread pool.
+     */
     [[nodiscard]] ThreadPool&                       GetThreadPool() noexcept;
 
+    /**
+     * @brief Retrieves a typed pointer to a loaded resource by handle.
+     * @tparam T Asset type (`sf::Texture`, `sf::Shader`, `sf::Font`, `sf::SoundBuffer`, or `std::string`).
+     * @param id Resource handle.
+     * @return Pointer to the loaded asset, fallback asset (for textures/sounds), or `nullptr` if missing.
+     */
     template <typename T> T*                        Get(uint32_t id) const;
 
+    /**
+     * @brief Returns the built-in magenta/black checkerboard fallback texture used when an image is missing.
+     * @return Pointer to the fallback `sf::Texture`.
+     */
     [[nodiscard]] sf::Texture*                      GetFallbackTexture() const;
+
+    /**
+     * @brief Returns the built-in silent fallback sound buffer used when an audio file fails to load.
+     * @return Pointer to the fallback `sf::SoundBuffer`.
+     */
     [[nodiscard]] sf::SoundBuffer*                  GetFallbackSoundBuffer() const;
 
+    /// @brief Releases all loaded resources from the cache.
     void                                            Clear();
 
+    /**
+     * @brief Computes the deterministic 32-bit resource handle for a file path.
+     * @param filepath Asset path string.
+     * @return Hashed 32-bit resource identifier.
+     */
     [[nodiscard]] static uint32_t                   GetResourceId(const std::string& filepath);
+
+    /**
+     * @brief Extracts the lowercase file extension (without leading dot) from a path.
+     * @param filepath Asset path string.
+     * @return Lowercase extension string, or empty string if none is present.
+     */
     [[nodiscard]] static std::string                GetExtension(const std::string& filepath);
+
+    /**
+     * @brief Resolves a relative asset path across the working directory, executable directory, macOS bundle Resources, and parent directories.
+     * @param filepath Input relative or absolute path.
+     * @return Resolved existing file path, or @p filepath unchanged if not found.
+     */
     [[nodiscard]] static std::string                ResolveFilePath(const std::string& filepath);
+
+    /**
+     * @brief Returns the global mutex serializing non-reentrant audio file decoding across threads.
+     * @return Reference to the shared audio decode mutex.
+     */
     [[nodiscard]] static std::mutex&                GetAudioDecodeMutex();
+
+    /**
+     * @brief Returns the global mutex serializing FreeType font decoding across threads.
+     * @return Reference to the shared font decode mutex.
+     */
     [[nodiscard]] static std::mutex&                GetFontDecodeMutex();
 
 private:

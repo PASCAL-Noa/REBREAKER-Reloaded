@@ -1,3 +1,7 @@
+/**
+ * @file EventDispatcher.h
+ * @brief Type-safe synchronous publish/subscribe event bus and RAII @ref ScopedSubscription guard.
+ */
 #pragma once
 #include "Events/Event.h"
 #include <unordered_map>
@@ -8,24 +12,47 @@
 
 class EventDispatcher;
 
+/**
+ * @class ScopedSubscription
+ * @ingroup Events
+ * @brief Move-only RAII handle that automatically unsubscribes from an @ref EventDispatcher upon destruction.
+ *
+ * @code{.cpp}
+ * ScopedSubscription sub = events.SubscribeScoped<CollisionEvent>([](const CollisionEvent& e) {
+ *     // Handle collision
+ * });
+ * // Automatically unsubscribed when `sub` leaves scope.
+ * @endcode
+ */
 class ScopedSubscription
 {
 public:
+    /// @brief Constructs an empty (inactive) subscription handle.
     ScopedSubscription() = default;
 
+    /**
+     * @brief Constructs an active subscription handle owned by this guard.
+     * @param dispatcher Event bus holding the subscription.
+     * @param eventId Runtime event type identifier.
+     * @param subId Unique subscription ID returned by @ref EventDispatcher::Subscribe.
+     */
     ScopedSubscription(EventDispatcher& dispatcher, uint32_t eventId, uint64_t subId)
         : m_dispatcher(&dispatcher), m_eventId(eventId), m_subId(subId)
     {
     }
 
+    /// @brief Automatically unsubscribes if still active.
     ~ScopedSubscription()
     {
         Reset();
     }
 
+    /// @brief Non-copyable.
     ScopedSubscription(const ScopedSubscription&) = delete;
+    /// @brief Non-copy-assignable.
     ScopedSubscription& operator=(const ScopedSubscription&) = delete;
 
+    /** @brief Transfers subscription ownership from @p other. @param other Source guard (left inactive). */
     ScopedSubscription(ScopedSubscription&& other) noexcept
         : m_dispatcher(other.m_dispatcher), m_eventId(other.m_eventId), m_subId(other.m_subId)
     {
@@ -34,6 +61,7 @@ public:
         other.m_subId = 0;
     }
 
+    /** @brief Unsubscribes any currently held handle and transfers ownership from @p other. @param other Source guard. @return Reference to `*this`. */
     ScopedSubscription& operator=(ScopedSubscription&& other) noexcept
     {
         if (this != &other)
@@ -49,8 +77,10 @@ public:
         return *this;
     }
 
+    /// @brief Immediately unsubscribes from the dispatcher and marks this handle inactive.
     void Reset();
 
+    /// @brief Detaches the subscription without unsubscribing (caller assumes manual cleanup responsibility).
     void Release()
     {
         m_dispatcher = nullptr;
@@ -58,16 +88,19 @@ public:
         m_subId = 0;
     }
 
+    /** @brief Checks whether this guard currently manages a live subscription. @return `true` if active. */
     [[nodiscard]] bool IsActive() const
     {
         return m_dispatcher != nullptr && m_subId != 0;
     }
 
+    /** @brief Returns the underlying subscription ID (`0` if inactive). @return Subscription ID. */
     [[nodiscard]] uint64_t GetId() const
     {
         return m_subId;
     }
 
+    /** @brief Returns the subscribed event type ID (`0` if inactive). @return Event type ID. */
     [[nodiscard]] uint32_t GetEventId() const
     {
         return m_eventId;
@@ -79,25 +112,54 @@ private:
     uint64_t m_subId = 0;
 };
 
+/**
+ * @class EventDispatcher
+ * @ingroup Events
+ * @brief Synchronous, re-entrancy-safe publish/subscribe message bus decoupling systems, scenes, and UI overlays.
+ *
+ * Subscriptions may be managed manually via @ref Subscribe / @ref Unsubscribe, grouped by owner pointer via
+ * @ref SubscribeForOwner / @ref ClearForOwner, or automatically scoped with @ref SubscribeScoped.
+ */
 class EventDispatcher
 {
 public:
+    /// @brief Type-erased observer callback signature.
     using EventCallback = std::function<void(const Event&)>;
+    /// @brief Unique monotonically increasing subscription handle.
     using SubscriptionID = uint64_t;
 
+    /**
+     * @struct ObserverInfo
+     * @brief Internal record storing a registered observer's ID, optional owner tag, and callback.
+     */
     struct ObserverInfo
     {
-        SubscriptionID Id = 0;
-        const void* Owner = nullptr;
-        EventCallback Callback;
+        SubscriptionID Id = 0;        ///< Unique subscription handle.
+        const void* Owner = nullptr;  ///< Optional owner tag for bulk removal via @ref ClearForOwner.
+        EventCallback Callback;       ///< Type-erased listener callback.
     };
 
+    /**
+     * @brief Subscribes a listener callback to events of type @p T.
+     * @tparam T Event type deriving from @ref Event.
+     * @tparam F Callable invocable with `const T&`.
+     * @param callback Listener callback.
+     * @return Unique @ref SubscriptionID usable with @ref Unsubscribe.
+     */
     template <typename T, typename F>
     SubscriptionID Subscribe(F&& callback)
     {
         return SubscribeForOwner<T>(nullptr, std::forward<F>(callback));
     }
 
+    /**
+     * @brief Subscribes a listener tagged with @p owner for bulk unsubscription via @ref ClearForOwner.
+     * @tparam T Event type deriving from @ref Event.
+     * @tparam F Callable invocable with `const T&`.
+     * @param owner Arbitrary non-owning pointer identifying the subscribing object.
+     * @param callback Listener callback.
+     * @return Unique @ref SubscriptionID.
+     */
     template <typename T, typename F>
     SubscriptionID SubscribeForOwner(const void* owner, F&& callback)
     {
@@ -116,6 +178,13 @@ public:
         return subId;
     }
 
+    /**
+     * @brief Subscribes to event type @p T and returns an RAII @ref ScopedSubscription guard.
+     * @tparam T Event type deriving from @ref Event.
+     * @tparam F Callable invocable with `const T&`.
+     * @param callback Listener callback.
+     * @return Active @ref ScopedSubscription guard.
+     */
     template <typename T, typename F>
     [[nodiscard]] ScopedSubscription SubscribeScoped(F&& callback)
     {
@@ -124,6 +193,11 @@ public:
         return ScopedSubscription(*this, eventId, subId);
     }
 
+    /**
+     * @brief Removes a specific observer subscription.
+     * @param eventId Event type ID from @ref GetEventId.
+     * @param subId Subscription ID returned by @ref Subscribe or @ref SubscribeForOwner.
+     */
     void Unsubscribe(uint32_t eventId, SubscriptionID subId)
     {
         auto it = m_observers.find(eventId);
@@ -145,6 +219,10 @@ public:
         }
     }
 
+    /**
+     * @brief Removes every subscription across all event types registered with @p owner.
+     * @param owner Owner pointer previously passed to @ref SubscribeForOwner.
+     */
     void ClearForOwner(const void* owner)
     {
         if (!owner) return;
@@ -165,6 +243,12 @@ public:
         }
     }
 
+    /**
+     * @brief Synchronously dispatches @p event to a snapshot of all listeners subscribed to type @p T.
+     * @tparam T Concrete event type deriving from @ref Event.
+     * @param event Event payload passed by const reference to every observer.
+     * @note Iterates over a copy of the observer list so callbacks may safely subscribe or unsubscribe re-entrantly.
+     */
     template <typename T>
     void Publish(const T& event)
     {
@@ -181,11 +265,13 @@ public:
         }
     }
 
+    /// @brief Unsubscribes all listeners for every event type.
     void Clear()
     {
         m_observers.clear();
     }
 
+    /** @brief Returns the total number of registered observers across all event types. @return Total observer count. */
     [[nodiscard]] size_t GetObserverCount() const
     {
         size_t count = 0;
@@ -196,6 +282,11 @@ public:
         return count;
     }
 
+    /**
+     * @brief Returns the number of observers subscribed specifically to event type @p T.
+     * @tparam T Event type deriving from @ref Event.
+     * @return Observer count for @p T.
+     */
     template <typename T>
     [[nodiscard]] size_t GetObserverCount() const
     {
