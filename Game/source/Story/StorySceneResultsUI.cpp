@@ -190,10 +190,10 @@ void StoryScene::UpdateResultsScreen(float dt, GameContext& context)
         return;
     }
 
-    if (context.Input.IsKeyPress(KeyCode::Left) || context.Input.IsKeyPress(KeyCode::A) ||
-        context.Input.IsKeyPress(KeyCode::Right) || context.Input.IsKeyPress(KeyCode::D) ||
+    if (context.Input.IsMenuLeftTriggered() || context.Input.IsKeyPress(KeyCode::A) ||
+        context.Input.IsMenuRightTriggered() || context.Input.IsKeyPress(KeyCode::D) ||
         context.Input.IsKeyPress(KeyCode::Tab) ||
-        context.Input.IsJoystickButtonPress(0, 100) || context.Input.IsJoystickButtonPress(0, 101))
+        context.Input.IsGamepadLeftBumperTriggered() || context.Input.IsGamepadRightBumperTriggered())
     {
         m_resultsState.SetFocusedButton(m_resultsState.GetFocusedButton() == 0 ? 1 : 0);
         if (m_audioEnabled && m_resultsHoverSfxId != 0)
@@ -202,8 +202,7 @@ void StoryScene::UpdateResultsScreen(float dt, GameContext& context)
         }
     }
 
-    if (context.Input.IsKeyPress(KeyCode::Enter) || context.Input.IsKeyPress(KeyCode::Space) ||
-        context.Input.IsJoystickButtonPress(0, 0))
+    if (context.Input.IsMenuSelectTriggered())
     {
         if (!m_resultsState.IsRevealComplete())
         {

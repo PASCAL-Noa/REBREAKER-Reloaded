@@ -42,10 +42,17 @@
 *.log
 /.idea
 /.vs
+/.gemini
+/.agents
 /out
+/build
+/dist
+/release-assets
+/cmake-build-*
 out/build/
 vcpkg_installed/
 playerprefs.json
 leaderboard.json
 SaveData/
 test_playerprefs*.json
+crash.log

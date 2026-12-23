@@ -37,7 +37,8 @@ void DefaultScene::OnUpdate(float dt, GameContext& context)
     Scene::OnUpdate(dt, context);
     mp_context = &context;
 
-    // Universal quick scene navigation from anywhere
+#ifdef REBREAKER_DEBUG_TOOLS
+    // Universal quick scene navigation from anywhere (developer debug builds only)
     if (context.Input.IsKeyPress(KeyCode::F1) || context.Input.IsKeyPress(KeyCode::F10)) context.Scenes.LoadScene<PreviewScene>();
     else if (context.Input.IsKeyPress(KeyCode::F2)) context.Scenes.LoadScene<SamplePhysics>();
     else if (context.Input.IsKeyPress(KeyCode::F3)) context.Scenes.LoadScene<SampleAudio>();
@@ -53,6 +54,7 @@ void DefaultScene::OnUpdate(float dt, GameContext& context)
         context.Audio.FadeToMusic("Resources/audio/music/Game-menu.ogg", 1.0f, AudioMixer::kNominalMusicLevel, true);
         context.Scenes.LoadSceneWithTransition<MenuScene>(SceneTransitionType::StaticSnow, 0.65f);
     }
+#endif
 }
 
 void DefaultScene::OnRender(GameContext& context)

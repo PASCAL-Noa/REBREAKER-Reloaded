@@ -9,6 +9,12 @@ target_link_libraries(RebreakerReload PUBLIC RebreakerEngine::Engine)
 if(WIN32)
     target_link_libraries(RebreakerReload PUBLIC dbghelp)
 endif()
+if(MSVC)
+    target_link_options(RebreakerReload PRIVATE
+        $<$<CONFIG:Release>:/SUBSYSTEM:WINDOWS>
+        $<$<CONFIG:Release>:/ENTRY:mainCRTStartup>
+    )
+endif()
 
 function(add_auto_copy NAME SOURCE_DIR DEST_DIR)
     file(GLOB_RECURSE FILES_TO_WATCH "${SOURCE_DIR}/*")

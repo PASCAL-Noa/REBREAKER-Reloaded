@@ -160,6 +160,45 @@ void SettingsUIController::Update(float dt)
 {
     if (!m_registry || !m_context) return;
 
+    // Reveal the Cheats tab immediately when the Konami Code unlocks it (no reopen/refresh needed)
+    const bool cheatsUnlocked = m_context->Rules.GetRule(Rule::Gameplay::CheatsUnlocked);
+    if (m_cheatsTabBtn != NULL_ENTITY && m_registry->HasComponent<RectTransform>(m_cheatsTabBtn))
+    {
+        auto& cheatRect = m_registry->GetComponent<RectTransform>(m_cheatsTabBtn);
+        if (cheatRect.IsActive != cheatsUnlocked)
+        {
+            cheatRect.IsActive = cheatsUnlocked;
+        }
+    }
+
+    // Gamepad LB / RB tab switching across active Settings tabs (when not rebinding & no dropdown is open)
+    if (IsOpen() && !m_isRebinding && !UISystem::HasOpenDropdown(*m_registry))
+    {
+        const bool prevTab = m_context->Input.IsGamepadLeftBumperTriggered();
+        const bool nextTab = m_context->Input.IsGamepadRightBumperTriggered();
+        if (prevTab || nextTab)
+        {
+            std::vector<Entity> tabs = {m_audioCanvas, m_renderCanvas, m_inputsCanvas, m_gamerulesCanvas};
+            if (cheatsUnlocked && m_cheatsCanvas != NULL_ENTITY)
+            {
+                tabs.push_back(m_cheatsCanvas);
+            }
+            int curIdx = 0;
+            for (size_t i = 0; i < tabs.size(); ++i)
+            {
+                if (tabs[i] == m_activeTabCanvas)
+                {
+                    curIdx = static_cast<int>(i);
+                    break;
+                }
+            }
+            const int count = static_cast<int>(tabs.size());
+            const int nextIdx = nextTab ? ((curIdx + 1) % count) : ((curIdx - 1 + count) % count);
+            OpenSettingsTab(tabs[static_cast<size_t>(nextIdx)]);
+            if (m_clickSfxId != 0) m_context->Audio.PlaySfx(m_clickSfxId, 24.0f, 1.05f);
+        }
+    }
+
     if (m_isRebinding && m_rebindAction != InputAction::Count)
     {
         m_rebindTimer -= dt;

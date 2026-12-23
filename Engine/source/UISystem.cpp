@@ -138,6 +138,30 @@ bool UISystem::IsNavigationEnabled()
     return s_navigationEnabled;
 }
 
+bool UISystem::HasOpenDropdown(Registry& registry)
+{
+    bool anyOpen = false;
+    registry.View<CanvasComponent, DropdownComponent>([&](const Entity, const CanvasComponent& canvas, const DropdownComponent&)
+    {
+        if (canvas.IsEnabled) anyOpen = true;
+    });
+    return anyOpen;
+}
+
+bool UISystem::CloseOpenDropdowns(Registry& registry)
+{
+    bool closedAny = false;
+    registry.View<CanvasComponent, DropdownComponent>([&](const Entity, CanvasComponent& canvas, const DropdownComponent&)
+    {
+        if (canvas.IsEnabled)
+        {
+            canvas.IsEnabled = false;
+            closedAny = true;
+        }
+    });
+    return closedAny;
+}
+
 void UISystem::UpdateButtons(Registry& registry, const GameContext& context, const Vector2f& logicalMousePos, const Vector2f& viewSize)
 {
     const bool isLeftMouseDown = s_navigationEnabled && context.Input.IsMouseButtonDown(MouseButton::Left);
@@ -163,17 +187,42 @@ void UISystem::UpdateButtons(Registry& registry, const GameContext& context, con
         s_usingGamepadOrNav = true;
     }
 
+    // Check whether a dropdown popup is currently open; if so, scope keyboard/gamepad navigation to its options
+    Entity openDropdownEntity = NULL_ENTITY;
+    registry.View<CanvasComponent, DropdownComponent>([&](const Entity entity, const CanvasComponent& canvas, const DropdownComponent&)
+    {
+        if (canvas.IsEnabled)
+        {
+            openDropdownEntity = entity;
+        }
+    });
+
     // Collect all active buttons
     std::vector<ButtonCandidate> candidates;
-    registry.View<RectTransform, ButtonComponent>([&](const Entity entity, const RectTransform& transform, ButtonComponent& button)
+    if (s_usingGamepadOrNav && openDropdownEntity != NULL_ENTITY && registry.HasComponent<DropdownComponent>(openDropdownEntity))
     {
-        if (button.IgnoreMenuNavigation) return;
-        if (!transform.IsActive || !IsParentEnabled(registry, transform.Parent)) return;
-        if (!button.OnClick && !button.OnHoverEnter) return;
+        auto& dd = registry.GetComponent<DropdownComponent>(openDropdownEntity);
+        for (Entity optBtn : dd.OptionButtons)
+        {
+            if (!registry.IsAlive(optBtn) || !registry.HasComponent<RectTransform>(optBtn) || !registry.HasComponent<ButtonComponent>(optBtn))
+                continue;
+            const auto& transform = registry.GetComponent<RectTransform>(optBtn);
+            if (!transform.IsActive) continue;
+            candidates.push_back({optBtn, GetAbsolutePosition(registry, optBtn, transform, viewSize)});
+        }
+    }
+    else
+    {
+        registry.View<RectTransform, ButtonComponent>([&](const Entity entity, const RectTransform& transform, ButtonComponent& button)
+        {
+            if (button.IgnoreMenuNavigation) return;
+            if (!transform.IsActive || !IsParentEnabled(registry, transform.Parent)) return;
+            if (!button.OnClick && !button.OnHoverEnter) return;
 
-        Vector2f absolutePos = GetAbsolutePosition(registry, entity, transform, viewSize);
-        candidates.push_back({entity, absolutePos});
-    });
+            Vector2f absolutePos = GetAbsolutePosition(registry, entity, transform, viewSize);
+            candidates.push_back({entity, absolutePos});
+        });
+    }
 
     std::function<void()> onClickToCall = nullptr;
     Entity clickedEntity = NULL_ENTITY;
@@ -208,10 +257,71 @@ void UISystem::UpdateButtons(Registry& registry, const GameContext& context, con
 
             if (navUp || navDown || navLeft || navRight)
             {
+                // Auto-scroll an open dropdown when stepping past its visible top/bottom edges
+                bool scrolledDropdown = false;
+                if (openDropdownEntity != NULL_ENTITY && (navUp || navDown) &&
+                    registry.HasComponent<DropdownComponent>(openDropdownEntity) &&
+                    registry.HasComponent<RectTransform>(openDropdownEntity))
+                {
+                    auto& dd = registry.GetComponent<DropdownComponent>(openDropdownEntity);
+                    if (dd.Options.size() > static_cast<size_t>(dd.MaxVisible) && !dd.OptionButtons.empty())
+                    {
+                        const int maxScroll = static_cast<int>(dd.Options.size()) - dd.MaxVisible;
+                        int scrollDelta = 0;
+                        if (navUp && s_focusedButton == dd.OptionButtons.front() && dd.ScrollOffset > 0)
+                        {
+                            scrollDelta = -1;
+                        }
+                        else if (navDown && s_focusedButton == dd.OptionButtons.back() && dd.ScrollOffset < maxScroll)
+                        {
+                            scrollDelta = 1;
+                        }
+
+                        if (scrollDelta != 0)
+                        {
+                            dd.ScrollOffset = std::clamp(dd.ScrollOffset + scrollDelta, 0, maxScroll);
+                            for (size_t i = 0; i < dd.OptionButtons.size(); ++i)
+                            {
+                                const int index = dd.ScrollOffset + static_cast<int>(i);
+                                const Entity btnEntity = dd.OptionButtons[i];
+                                if (index < static_cast<int>(dd.Options.size()))
+                                {
+                                    registry.GetComponent<TextComponent>(btnEntity).Text = dd.Options[static_cast<size_t>(index)];
+                                    auto optionText = dd.Options[static_cast<size_t>(index)];
+                                    auto onSelect = dd.OnSelect;
+                                    auto headBtn = dd.HeadButton;
+                                    const Entity ddEntity = openDropdownEntity;
+                                    registry.GetComponent<ButtonComponent>(btnEntity).OnClick = [&registry, headBtn, ddEntity, onSelect, index, optionText]() {
+                                        if (onSelect) onSelect(index, optionText);
+                                        if (registry.HasComponent<TextComponent>(headBtn))
+                                        {
+                                            registry.GetComponent<TextComponent>(headBtn).Text = optionText;
+                                        }
+                                        registry.GetComponent<CanvasComponent>(ddEntity).IsEnabled = false;
+                                    };
+                                }
+                            }
+                            if (dd.ScrollbarFill != NULL_ENTITY && registry.HasComponent<RectTransform>(dd.ScrollbarFill))
+                            {
+                                const auto& ddTransform = registry.GetComponent<RectTransform>(openDropdownEntity);
+                                auto& fillTransform = registry.GetComponent<RectTransform>(dd.ScrollbarFill);
+                                const float scrollableSpace = ddTransform.Size.Y - fillTransform.Size.Y;
+                                const float scrollRatio = static_cast<float>(dd.ScrollOffset) / static_cast<float>(maxScroll);
+                                fillTransform.Position.Y = (fillTransform.Size.Y * 0.5f) + (scrollRatio * scrollableSpace);
+                            }
+                            scrolledDropdown = true;
+                        }
+                    }
+                }
+
                 Entity bestCandidate = s_focusedButton;
                 float bestScore = 1e9f;
 
-                if (navUp)
+                if (scrolledDropdown)
+                {
+                    // Keep focus pinned to edge button after scrolling list underneath it
+                }
+                else if (navUp)
                 {
                     // Look for candidates above current (Y < currPos.Y - 5)
                     for (const auto& c : candidates)
@@ -498,7 +608,9 @@ void UISystem::UpdateButtons(Registry& registry, const GameContext& context, con
 void UISystem::UpdateDropdowns(Registry& registry, const GameContext& context, const Vector2f& logicalMousePos, const Vector2f& viewSize)
 {
     float wheelDelta = context.Input.GetMouseWheelDelta();
-    if (wheelDelta == 0.0f) return;
+    const bool rsUp = context.Input.IsGamepadRightStickUpTriggered();
+    const bool rsDown = context.Input.IsGamepadRightStickDownTriggered();
+    if (wheelDelta == 0.0f && !rsUp && !rsDown) return;
 
     registry.View<RectTransform, CanvasComponent, DropdownComponent>([&](const Entity entity, const RectTransform& transform, CanvasComponent& canvas, DropdownComponent& dropdown)
     {
@@ -507,12 +619,12 @@ void UISystem::UpdateDropdowns(Registry& registry, const GameContext& context, c
         Vector2f absolutePos = GetAbsolutePosition(registry, entity, transform, viewSize);
         bool isHovered = IsPointInsideRect(logicalMousePos, absolutePos, transform.Size);
 
-        if (isHovered && dropdown.Options.size() > static_cast<size_t>(dropdown.MaxVisible))
+        if ((isHovered || rsUp || rsDown) && dropdown.Options.size() > static_cast<size_t>(dropdown.MaxVisible))
         {
             int maxScroll = static_cast<int>(dropdown.Options.size()) - dropdown.MaxVisible;
             
-            if (wheelDelta > 0.0f) dropdown.ScrollOffset--;
-            if (wheelDelta < 0.0f) dropdown.ScrollOffset++;
+            if (wheelDelta > 0.0f || rsUp) dropdown.ScrollOffset--;
+            if (wheelDelta < 0.0f || rsDown) dropdown.ScrollOffset++;
 
             if (dropdown.ScrollOffset < 0) dropdown.ScrollOffset = 0;
             if (dropdown.ScrollOffset > maxScroll) dropdown.ScrollOffset = maxScroll;
@@ -642,6 +754,12 @@ void UISystem::RenderButton(Registry& registry, const GameContext& context, Enti
     else
     {
         context.Render.DrawRectangle(transform.Size.X, transform.Size.Y, drawTransform, tint);
+    }
+
+    // Crisp visual focus frame when navigating menus via keyboard or gamepad
+    if (s_usingGamepadOrNav && entity == s_focusedButton && button.State == ButtonState::Hovered)
+    {
+        context.Render.DrawRectangleOutline(transform.Size.X + 4.0f, transform.Size.Y + 4.0f, drawTransform, Color{255, 224, 92, 235}, 2.5f);
     }
 }
 

@@ -1,0 +1,279 @@
+name: Release Builds (Windows / Linux / macOS)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag name (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    name: Build & Package (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            os: windows-latest
+            triplet: x64-windows
+            platform_id: windows-x64
+          - name: Linux x64
+            os: ubuntu-24.04
+            triplet: x64-linux
+            platform_id: linux-x64
+          - name: macOS arm64
+            os: macos-15
+            triplet: arm64-osx
+            platform_id: macos-arm64
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release version
+        id: version
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            libx11-dev \
+            libxrandr-dev \
+            libxcursor-dev \
+            libxi-dev \
+            libudev-dev \
+            libgl1-mesa-dev \
+            libglu1-mesa-dev \
+            libasound2-dev \
+            libflac-dev \
+            libogg-dev \
+            libvorbis-dev \
+            libopenal-dev \
+            xvfb
+
+      - name: Configure OpenAL for headless testing
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p ~/.config
+          cat << 'EOF' > ~/.config/alsoft.conf
+          [general]
+          drivers = null
+          EOF
+
+      - name: Setup vcpkg
+        uses: lukka/run-vcpkg@v11
+        with:
+          vcpkgGitCommitId: '2b65c20fc66eda893aa15a15a453c3cf09500b19'
+
+      - name: Configure CMake (Release, Debug Tools OFF)
+        run: >
+          cmake -B build -S .
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/vcpkg/scripts/buildsystems/vcpkg.cmake
+          -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }}
+          -DTREAT_WARNINGS_AS_ERRORS=ON
+          -DREBREAKER_ENABLE_DEBUG_TOOLS=OFF
+
+      - name: Build Game, Engine & Tests
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Run Unit Tests (Linux)
+        if: runner.os == 'Linux'
+        env:
+          ALSOFT_DRIVERS: "null"
+        run: xvfb-run -a ctest --test-dir build --output-on-failure -C Release
+
+      - name: Run Unit Tests (Windows / macOS)
+        if: runner.os != 'Linux'
+        run: ctest --test-dir build --output-on-failure -C Release
+
+      - name: Package Windows Release Archive & Engine SDK
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.version.outputs.tag }}"
+          $stageName = "REBREAKER-Reloaded-$tag-windows-x64"
+          $stageDir = "dist/$stageName"
+          New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+
+          $binDir = if (Test-Path "build/bin/Release/RebreakerReload.exe") { "build/bin/Release" } else { "build/bin" }
+          Copy-Item "$binDir/RebreakerReload.exe" "$stageDir/"
+          Get-ChildItem "$binDir/*.dll" -ErrorAction SilentlyContinue | Copy-Item -Destination "$stageDir/"
+          Copy-Item -Recurse "build/bin/Resources" "$stageDir/Resources"
+          Copy-Item "README.md", "LICENSE", "CHANGELOG.md" "$stageDir/"
+
+          New-Item -ItemType Directory -Force -Path "release-assets" | Out-Null
+          Compress-Archive -Path "$stageDir" -DestinationPath "release-assets/$stageName.zip" -Force
+
+          # Package standalone RebreakerEngine SDK
+          $sdkName = "RebreakerEngine-SDK-$tag-windows-x64"
+          cmake --install build --config Release --prefix "dist/$sdkName"
+          Copy-Item "Engine/README.md" "dist/$sdkName/README.md"
+          Copy-Item "LICENSE" "dist/$sdkName/LICENSE"
+          Compress-Archive -Path "dist/$sdkName" -DestinationPath "release-assets/$sdkName.zip" -Force
+
+      - name: Package Linux Release Archive
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.version.outputs.tag }}"
+          STAGE_NAME="REBREAKER-Reloaded-${TAG}-linux-x64"
+          STAGE_DIR="dist/${STAGE_NAME}"
+          mkdir -p "${STAGE_DIR}/lib" release-assets
+
+          cp build/bin/RebreakerReload "${STAGE_DIR}/"
+          chmod +x "${STAGE_DIR}/RebreakerReload"
+          cp -r build/bin/Resources "${STAGE_DIR}/Resources"
+          cp README.md LICENSE CHANGELOG.md "${STAGE_DIR}/"
+
+          # Bundle non-core shared libraries if any were linked dynamically
+          ldd "${STAGE_DIR}/RebreakerReload" | awk '/=> \// { print $3 }' | while read -r lib; do
+            base="$(basename "$lib")"
+            case "$base" in
+              libc.so*|libm.so*|libdl.so*|librt.so*|libpthread.so*|libstdc++.so*|libgcc_s.so*|libGL*.so*|libX11*.so*|libXext*.so*|libXrandr*.so*|libXcursor*.so*|libXi*.so*|libudev*.so*|libasound*.so*|ld-linux*.so*)
+                ;;
+              *)
+                cp -L "$lib" "${STAGE_DIR}/lib/" || true
+                ;;
+            esac
+          done
+
+          cat << 'EOF' > "${STAGE_DIR}/run.sh"
+          #!/usr/bin/env bash
+          set -euo pipefail
+          DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+          cd "$DIR"
+          export LD_LIBRARY_PATH="${DIR}/lib:${LD_LIBRARY_PATH:-}"
+          exec "${DIR}/RebreakerReload" "$@"
+          EOF
+          chmod +x "${STAGE_DIR}/run.sh"
+
+          tar -czf "release-assets/${STAGE_NAME}.tar.gz" -C dist "${STAGE_NAME}"
+
+      - name: Package macOS .app Bundle
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.version.outputs.tag }}"
+          VERSION_CLEAN="${TAG#v}"
+          APP_DIR="dist/REBREAKER-Reloaded.app"
+          mkdir -p "${APP_DIR}/Contents/MacOS" "${APP_DIR}/Contents/Frameworks" "${APP_DIR}/Contents/Resources" release-assets
+
+          cp build/bin/RebreakerReload "${APP_DIR}/Contents/MacOS/RebreakerReload"
+          chmod +x "${APP_DIR}/Contents/MacOS/RebreakerReload"
+          cp -r build/bin/Resources "${APP_DIR}/Contents/MacOS/Resources"
+
+          cat << EOF > "${APP_DIR}/Contents/Info.plist"
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key>
+            <string>REBREAKER-Reloaded</string>
+            <key>CFBundleDisplayName</key>
+            <string>REBREAKER-Reloaded</string>
+            <key>CFBundleIdentifier</key>
+            <string>com.pascalnoa.rebreaker-reloaded</string>
+            <key>CFBundleVersion</key>
+            <string>${VERSION_CLEAN}</string>
+            <key>CFBundleShortVersionString</key>
+            <string>${VERSION_CLEAN}</string>
+            <key>CFBundleExecutable</key>
+            <string>RebreakerReload</string>
+            <key>CFBundlePackageType</key>
+            <string>APPL</string>
+            <key>NSHighResolutionCapable</key>
+            <true/>
+            <key>LSMinimumSystemVersion</key>
+            <string>13.0</string>
+          </dict>
+          </plist>
+          EOF
+
+          # Bundle any non-system dylibs into Contents/Frameworks and fix install names
+          otool -L "${APP_DIR}/Contents/MacOS/RebreakerReload" | awk 'NR>1 { print $1 }' | while read -r dylib; do
+            case "$dylib" in
+              /System/*|/usr/lib/*|@*)
+                ;;
+              *)
+                if [ -f "$dylib" ]; then
+                  base="$(basename "$dylib")"
+                  cp -L "$dylib" "${APP_DIR}/Contents/Frameworks/${base}"
+                  chmod u+w "${APP_DIR}/Contents/Frameworks/${base}"
+                  install_name_tool -id "@executable_path/../Frameworks/${base}" "${APP_DIR}/Contents/Frameworks/${base}"
+                  install_name_tool -change "$dylib" "@executable_path/../Frameworks/${base}" "${APP_DIR}/Contents/MacOS/RebreakerReload"
+                fi
+                ;;
+            esac
+          done
+
+          codesign --force --deep --sign - "${APP_DIR}"
+          ditto -c -k --keepParent "${APP_DIR}" "release-assets/REBREAKER-Reloaded-${TAG}-macos-arm64.zip"
+
+      - name: Upload packaged release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-assets-${{ matrix.platform_id }}
+          path: release-assets/*
+          retention-days: 7
+
+  publish-draft-release:
+    name: Create Draft GitHub Release
+    needs: build-release
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release version
+        id: version
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Download all platform release assets
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-assets-*
+          merge-multiple: true
+          path: final-assets
+
+      - name: Generate SHA-256 checksums
+        run: |
+          cd final-assets
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create Draft GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: "REBREAKER-Reloaded ${{ steps.version.outputs.tag }}"
+          draft: true
+          generate_release_notes: true
+          files: final-assets/*

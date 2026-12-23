@@ -22,6 +22,11 @@ set(CMAKE_JOB_POOL_COMPILE compile_job_pool)
 set(CMAKE_JOB_POOL_LINK link_job_pool)
 
 option(TREAT_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+option(REBREAKER_ENABLE_DEBUG_TOOLS "Enable developer debug hotkeys and test panels" OFF)
+
+if(REBREAKER_ENABLE_DEBUG_TOOLS)
+    add_compile_definitions(REBREAKER_DEBUG_TOOLS=1)
+endif()
 
 if(MSVC)
     add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/W4> /bigobj /utf-8)

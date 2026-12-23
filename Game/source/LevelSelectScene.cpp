@@ -87,7 +87,7 @@ void LevelSelectScene::OnUpdate(float dt, GameContext& context)
         return;
     }
 
-    if (context.Input.IsKeyPress(KeyCode::C))
+    if (context.Input.IsKeyPress(KeyCode::C) || context.Input.IsJoystickButtonPress(0, 3))
     {
         if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 80.0f);
         context.Scenes.LoadSceneWithTransition<CustomGameScene>(SceneTransitionType::StaticSnow, 0.65f);
@@ -97,24 +97,32 @@ void LevelSelectScene::OnUpdate(float dt, GameContext& context)
     const int totalLevels = m_levelManager.GetLevelCount();
     const int totalPages = std::max(1, (totalLevels + kCardsPerPage - 1) / kCardsPerPage);
 
-    // Left / Right page flip (LB/RB or left/right arrow or left stick)
-    if (context.Input.IsKeyPress(KeyCode::Left) || context.Input.IsJoystickButtonPress(0, 4) || context.Input.IsJoystickButtonPress(0, 100))
+    // Card-by-card Left / Right navigation (Keyboard arrows, Gamepad D-Pad & Left Stick)
+    if (context.Input.IsMenuLeftTriggered() && m_selectedLevelIndex > 0)
     {
-        if (m_currentPage > 0)
-        {
-            if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 80.0f);
-            m_currentPage--;
-            m_selectedLevelIndex = m_currentPage * kCardsPerPage;
-        }
+        if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 80.0f);
+        m_selectedLevelIndex--;
+        m_currentPage = m_selectedLevelIndex / kCardsPerPage;
     }
-    else if (context.Input.IsKeyPress(KeyCode::Right) || context.Input.IsJoystickButtonPress(0, 5) || context.Input.IsJoystickButtonPress(0, 101))
+    else if (context.Input.IsMenuRightTriggered() && m_selectedLevelIndex + 1 < totalLevels)
     {
-        if (m_currentPage < totalPages - 1)
-        {
-            if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 80.0f);
-            m_currentPage++;
-            m_selectedLevelIndex = m_currentPage * kCardsPerPage;
-        }
+        if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 80.0f);
+        m_selectedLevelIndex++;
+        m_currentPage = m_selectedLevelIndex / kCardsPerPage;
+    }
+
+    // Fast page flip (Gamepad LB / RB)
+    if (context.Input.IsGamepadLeftBumperTriggered() && m_currentPage > 0)
+    {
+        if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 80.0f);
+        m_currentPage--;
+        m_selectedLevelIndex = m_currentPage * kCardsPerPage;
+    }
+    else if (context.Input.IsGamepadRightBumperTriggered() && m_currentPage < totalPages - 1)
+    {
+        if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 80.0f);
+        m_currentPage++;
+        m_selectedLevelIndex = m_currentPage * kCardsPerPage;
     }
 
     // Direct key shortcuts 1 through 5 for current page
@@ -126,7 +134,7 @@ void LevelSelectScene::OnUpdate(float dt, GameContext& context)
     else if (context.Input.IsKeyPress(KeyCode::Num5) || context.Input.IsKeyPress(KeyCode::Numpad5)) LaunchLevel(context, startLevelIndex + 4);
 
     // Enter / Space or Gamepad A to launch selected
-    if (context.Input.IsKeyPress(KeyCode::Enter) || context.Input.IsKeyPress(KeyCode::Space) || context.Input.IsJoystickButtonPress(0, 0))
+    if (context.Input.IsMenuSelectTriggered())
     {
         LaunchLevel(context, m_selectedLevelIndex);
         return;

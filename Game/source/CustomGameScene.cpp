@@ -194,10 +194,9 @@ void CustomGameScene::HandleInput(GameContext& context)
         if (m_hoverSfxId != 0) context.Audio.PlaySfx(m_hoverSfxId, 40.0f);
     }
 
-    // Left / Right / Enter Interaction
-    bool triggerToggle = context.Input.IsKeyPress(KeyCode::Left) || context.Input.IsKeyPress(KeyCode::Right) ||
+    // Left / Right / Enter / Gamepad A Interaction
+    bool triggerToggle = context.Input.IsMenuLeftTriggered() || context.Input.IsMenuRightTriggered() ||
                          context.Input.IsKeyPress(KeyCode::A) || context.Input.IsKeyPress(KeyCode::D) ||
-                         context.Input.IsKeyPress(KeyCode::Space) || context.Input.IsKeyPress(KeyCode::Enter) ||
                          context.Input.IsMenuSelectTriggered();
 
     if (triggerToggle)
@@ -233,8 +232,8 @@ void CustomGameScene::HandleInput(GameContext& context)
         }
     }
 
-    // Escape shortcut: Return to Menu
-    if (context.Input.IsKeyPress(KeyCode::Escape))
+    // Escape / Gamepad B shortcut: Return to Menu
+    if (context.Input.IsMenuCancelTriggered())
     {
         context.Scenes.LoadSceneWithTransition<MenuScene>(SceneTransitionType::StaticSnow, 0.65f);
     }

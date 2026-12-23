@@ -1,169 +1,175 @@
-# REBREAKER-Reloaded 🕹️💥
+# REBREAKER-Reloaded
 
-[![C++20](https://img.shields.io/badge/Language-C%2B%2B20-blue.svg)](https://en.cppreference.com/w/cpp/20)
-[![SFML 3](https://img.shields.io/badge/Render-SFML%203.0.2-green.svg)](https://www.sfml-dev.org/)
-[![Tests](https://img.shields.io/badge/Unit%20Tests-155%20Passed%20(100%25)-brightgreen.svg)]()
-[![License](https://img.shields.io/badge/License-Proprietary-red.svg)]()
+[![CI](https://github.com/PASCAL-Noa/REBREAKER-Reloaded/actions/workflows/ci.yml/badge.svg)](https://github.com/PASCAL-Noa/REBREAKER-Reloaded/actions/workflows/ci.yml)
+[![Docs (Doxygen)](https://github.com/PASCAL-Noa/REBREAKER-Reloaded/actions/workflows/docs.yml/badge.svg)](https://pascal-noa.github.io/REBREAKER-Reloaded/)
+[![Latest Release](https://img.shields.io/github/v/release/PASCAL-Noa/REBREAKER-Reloaded?include_prereleases&label=Release&color=brightgreen)](https://github.com/PASCAL-Noa/REBREAKER-Reloaded/releases/latest)
+[![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C.svg)](https://en.cppreference.com/w/cpp/20)
+[![SFML 3](https://img.shields.io/badge/Render-SFML%203-8CC445.svg)](https://www.sfml-dev.org/)
+[![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux%20%7C%20macOS-blue.svg)](#download--play)
+[![Tests](https://img.shields.io/badge/Unit%20Tests-249%20Passed%20(4%2C298%20Assertions)-brightgreen.svg)](#automated-testing)
+[![License](https://img.shields.io/badge/License-All%20Rights%20Reserved-red.svg)](LICENSE)
 
-> **The classic arcade brick-breaker reinvented.** Built in modern C++20 with an authentic 1980s woodgrain CRT television aesthetic, a high-performance Entity-Component-System (ECS) engine, dynamic super-weapons, and deep persistent progression.
-
----
-
-## 🌟 Key Features
-
-- 📺 **Authentic Retro CRT Experience**:
-  - Immersive 1980s woodgrain TV cabinet with rotatable physical dials (volume & stepped channel selector).
-  - Wii-inspired channel selector grid with live animated vignettes.
-  - Realistic CRT optical simulation: barrel curvature, scanlines, phosphor glow, static bursts, and an authentic 3-phase CRT power-off collapse animation.
-- 🧱 **High-Impact Modernized Brick-Breaking**:
-  - 7 unique brick archetypes: Normal, Multi-hit Hard, Indestructible Gold, Explosive TNT Cascades, Guaranteed Items, Speed Boosters, and Toxic Hazards.
-  - Dynamic paddle deflection physics based on strike offset, angular momentum, and anti-stall protection.
-  - Uncapped streak combos with neon float text feedback and arena palette shifts.
-- ⚡ **16 Unique Power-Ups**:
-  - Tactical enhancements: Multi-Ball, FireBall (piercing comet), Dual Laser Cannons, Sticky Paddle, Bottom Shield, Lightning Storm, Ghost Ball, and more!
-- 🔮 **Devastating Ultimate Abilities**:
-  - Charge your super meter through gameplay to unleash screen-clearing super-weapons: **Boule de Plasma** (radial electric shockwaves), **Ball Disco** (360° rotating laser party), and **Pluie de Power-Up** (torrential bonus cascade).
-- 🛠️ **Permanent Workshop Progression**:
-  - Earn bank currency across campaigns to permanently upgrade power-up durations and ultimate tier potencies in the Workshop.
-  - Interactive right-column inspector with real-time animated stage simulations.
-- ⚙️ **Unified Settings & Full Accessibility (`SettingsUIController`)**:
-  - 5 comprehensive tabs: Audio (LED meters, device switching), Render (Fullscreen, resolutions, shaders), Inputs (Keyboard & Gamepad rebinding with live countdown), Gamerules, and Cheat Engine.
-- 🏆 **Local High Scores & Records**:
-  - Persistent leaderboards tracking player initials, scores, and highest stages achieved.
+> **The classic arcade brick-breaker reinvented.** Built in modern **C++20** atop a custom standalone 2D ECS engine (**RebreakerEngine**), featuring an authentic 1980s CRT television aesthetic, a multi-stage Story Campaign with a multi-phase boss battle, an Endless Roguelite mode, a full Level Editor & Strix Vault, and deep persistent progression.
 
 ---
 
-## 🏛️ Architecture & Codebase Structure
+## Download & Play
 
-REBREAKER-Reloaded follows a strictly decoupled, data-oriented architecture:
+Prebuilt **Release** packages (with debug tools disabled) are available on the [**Releases Page**](https://github.com/PASCAL-Noa/REBREAKER-Reloaded/releases/latest):
+
+| Platform | Package | How to Run |
+| :--- | :--- | :--- |
+| **Windows (x64)** | `REBREAKER-Reloaded-vX.Y.Z-windows-x64.zip` | Extract and launch `RebreakerReload.exe` |
+| **Linux (x64)** | `REBREAKER-Reloaded-vX.Y.Z-linux-x64.tar.gz` | Extract and run `./run.sh` |
+| **macOS (Apple Silicon)** | `REBREAKER-Reloaded-vX.Y.Z-macos-arm64.zip` | Extract and open `REBREAKER-Reloaded.app` |
+| **Engine SDK (Windows)** | `RebreakerEngine-SDK-vX.Y.Z-windows-x64.zip` | Consume via `find_package(RebreakerEngine REQUIRED)` |
+
+> On first launch, the game automatically detects your keyboard layout (**AZERTY / QWERTY**) and sets native **Borderless** resolution for zero-friction play.
+
+---
+
+## Key Features
+
+- **Authentic Retro CRT Television Front-End**
+  - Interactive 1980s woodgrain TV cabinet with rotatable volume & channel dials and live animated channel previews.
+  - Custom GLSL CRT post-processing: barrel curvature, scanlines, chromatic aberration, phosphor bloom, static bursts, and 3-phase power-off collapse.
+- **Story Mode (Zone 1 Campaign & Boss Encounter)**
+  - 9 handcrafted stages (`1-1` to `1-9`) with dynamic parallax worlds, orbital bricks, turrets, patrol/dasher/reflector enemies, dynamic jukebox playlists, and 3-star ratings.
+  - Multi-phase **Plasma Dreadnought (`1-B`)** boss encounter with orbital gravity grabs, meteor showers, shield overdrive, and a cinematic final-stand sequence.
+- **Endless Roguelite Mode**
+  - Infinite procedural waves, mid-run roguelite upgrade drafts, dynamic arena events & hazard zones, permanent meta-perks, and dedicated survival leaderboards.
+- **Level Editor & Strix Vault**
+  - Visual grid editor for bricks, mobs, themes, 2D lighting, event queues, and custom music playlists.
+  - Organize levels into cartridges and custom playlists in the **Strix Vault**; unlocked Story stages become editable and remixable automatically.
+- **Workshop, Profile Garage & Achievements**
+  - 16 upgradable Power-Ups and 3 upgradable Ultimate abilities (**Plasma Orb**, **Disco Ball**, **Power-Up Rain**) with live animated simulations.
+  - Full cosmetic customization (primary/secondary palettes, paddle & ball skins, motion trails, explosion bursts), Achievement Showcase, and Codex lore.
+- **Unified Settings & Accessibility**
+  - Audio bus mixing & device switching, display mode/resolution/VSync controls, full **Keyboard & Gamepad** live rebinding, and customizable Gamerules.
+
+---
+
+## Controls
+
+Full **Keyboard** (auto-configured for AZERTY or QWERTY on first launch) and **Gamepad** support with real-time rebinding in **Options -> Inputs**:
+
+| Action | Default Keyboard (QWERTY / AZERTY) | Default Gamepad (Xbox / PS / Generic) |
+| :--- | :--- | :--- |
+| **Move / Navigate** | `A`/`D` (`Q`/`D`) or Arrow Keys | Left Stick or D-Pad |
+| **Launch Ball / Confirm** | `Space` / `Enter` | `A` (Cross) / `RT` |
+| **Trigger Ultimate** | `Space` (in flight) | `X` / `Y` / `RB` |
+| **Pause / Back** | `Escape` | `Start` (Pause) / `B` (Back) |
+| **Switch Tabs / Channels** | Mouse / `PageUp` / `PageDown` | `LB` / `RB` |
+| **Volume / Scroll Lists** | Mouse Wheel / `+` / `-` | `LT` / `RT` / Right Stick |
+| **Level Editor** | Mouse + Keyboard Shortcuts | Left Stick Cursor, `A` Paint, `X` Erase, `Y` Save, `Start` Playtest |
+
+---
+
+## Architecture & Standalone `RebreakerEngine` SDK
+
+REBREAKER-Reloaded is cleanly separated into a reusable standalone 2D game engine (**RebreakerEngine**) and the game layer (**REBREAKER**), with zero game logic leaking into the engine:
 
 ```mermaid
 graph TD
-    Game["Game Target (RebreakerReload.exe)"]
-    Engine["Engine Framework"]
-    Core["Core Subsystem"]
-    Render["Render Subsystem (SFML 3)"]
-    Audio["Audio Subsystem"]
-
-    Game --> Engine
-    Game --> Core
-    Game --> Render
-    Game --> Audio
-
-    Engine --> Core
-    Engine --> Render
-    Engine --> Audio
-
-    Render --> Core
-    Audio --> Core
-
-    Tests["Unit Tests (RebreakerTests.exe)"] --> Core
-    Tests --> Engine
+    Game["Game (RebreakerReload)"] --> Engine["RebreakerEngine::Engine"]
+    Hello["Samples/HelloEngine"] --> Engine
+    Engine --> Core["RebreakerEngine::Core"]
+    Engine --> Render["RebreakerEngine::Render (SFML 3)"]
+    Engine --> Audio["RebreakerEngine::Audio"]
+    Tests["Unit Tests (RebreakerTests)"] --> Engine
     Tests --> Game
 ```
 
 ### Directory Layout
 
-```
+```text
 REBREAKER-Reloaded/
-├── Core/               # Platform utilities, InputManager, EventDispatcher, PlayerPrefs, Math
-├── Render/             # SFML 3 graphics wrapper, Window, Camera2D, Renderer, Shaders
-├── Audio/              # Multi-channel AudioMixer, SFX voice pooling, streaming BGM
-├── Engine/             # ECS Registry, Component pools, SceneManager, UISystem, Tweens
-├── Game/               # Game scenes (MenuScene, GameScene, EndlessScene), Bricks, Power-ups
-├── Resources/          # Audio tracks, SFX, sprites, fonts, shaders, and level JSONs
-├── SaveData/           # Runtime persistent state (prefs.json, profile.json, leaderboard.json)
-├── Tests/              # 155 doctest unit and integration test suites
-└── Docs/               # Exhaustive technical documentation manuals
-    ├── ARCHITECTURE.md          # Multi-layer architecture & ECS design
-    ├── ENGINE_SUBSYSTEMS.md     # Core, Render, Audio, and Math deep-dive
-    ├── GAMEPLAY_SYSTEMS.md      # Ball physics, bricks, combo, power-ups & ultimates
-    ├── UI_AND_MENUS.md          # Retro CRT TV, SettingsUIController, Workshop
-    └── DATA_AND_SERIALIZATION.md# JSON level schemas & player profile formats
+├── Core/               # ResourceManager (sync/async), ThreadPool, EasingFunctions
+├── Render/             # SFML 3 Window, Renderer, 2D Lighting, Post-Processing, VideoPlayer
+├── Audio/              # Multi-bus AudioMixer, pooled SFX, music crossfades, ducking, filters
+├── Engine/             # Generational ECS Registry, Systems, SceneManager, Input, UI, PlayerPrefs
+├── Game/               # REBREAKER scenes, Story Campaign, Boss FSM, Endless, Level Editor, Garage
+├── Samples/HelloEngine/# Minimal standalone C++20 app consuming RebreakerEngine
+├── Resources/          # Audio, SFX, sprites, fonts, GLSL shaders, campaign/classic levels
+├── Tests/              # 249 doctest unit & integration test cases
+└── Docs/               # Getting Started guide, Architecture & Gameplay manuals, Doxygen styling
 ```
 
----
-
-## 🎮 Controls
-
-The game features full support for both **Keyboard** and **Gamepads / Controllers** with real-time rebinding.
-
-| Action | Default Keyboard | Default Gamepad (Xbox / Generic) |
-|---|---|---|
-| **Move Left** | `A` or `Left Arrow` | Left Stick Left / D-Pad Left |
-| **Move Right**| `D` or `Right Arrow` | Left Stick Right / D-Pad Right |
-| **Launch Ball / Fire Lasers** | `Space` | Button `A` / Right Trigger |
-| **Trigger Ultimate** | `Q` / `E` | Button `Y` / Right Bumper |
-| **Pause Game** | `Escape` | `Start` / Menu Button |
-| **CRT Channel / TV Knob** | Mouse Click & Drag | D-Pad Up / Down |
+### Online Engine Documentation
+- **Doxygen API Reference (GitHub Pages):** [https://pascal-noa.github.io/REBREAKER-Reloaded/](https://pascal-noa.github.io/REBREAKER-Reloaded/)
+- **Engine Overview & SDK Install Guide:** [`Engine/README.md`](Engine/README.md)
+- **Quickstart Tutorial (< 50 lines):** [`Docs/GETTING_STARTED.md`](Docs/GETTING_STARTED.md)
 
 ---
 
-## 🛠️ Building & Running
+## Building from Source
 
 ### Prerequisites
-- **Compiler**: Modern C++20 compliant compiler (MSVC v143+ / Visual Studio 2022/2026, Clang 16+, GCC 13+).
-- **Build System**: CMake 3.25+ and Ninja (recommended).
-- **Dependencies**: SFML 3.0.2 (automatically installed via vcpkg or system package manager).
+- **Compiler:** C++20 compiler — MSVC (Visual Studio 2022+), GCC 13+, or Apple Clang 15+.
+- **Build System:** CMake 3.31+ (Ninja or Visual Studio / Xcode / Make).
+- **Dependencies:** Managed automatically via `vcpkg` manifest (`vcpkg.json`, SFML 3).
 
-### Quick Build (Windows / MSVC + Ninja)
+### Configure & Build (Windows / Linux / macOS)
 
-```powershell
-# 1. Clone repository
-git clone https://github.com/noapa/REBREAKER-Reloaded.git
+```bash
+# 1. Clone the repository
+git clone https://github.com/PASCAL-Noa/REBREAKER-Reloaded.git
 cd REBREAKER-Reloaded
 
-# 2. Configure with CMake
-cmake -B out/build/x64-Debug -G "Ninja" -DCMAKE_BUILD_TYPE=Debug
+# 2. Configure (Release, debug hotkeys disabled by default)
+cmake -B build -S . \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+  -DTREAT_WARNINGS_AS_ERRORS=ON
 
-# 3. Compile game & tests
-ninja -C out/build/x64-Debug RebreakerReload RebreakerTests
+# 3. Build the game and unit tests
+cmake --build build --config Release --parallel 4
 
-# 4. Run automated test suite
-./out/build/x64-Debug/bin/RebreakerTests.exe
+# 4. Run the test suite
+ctest --test-dir build --output-on-failure -C Release
+```
 
-# 5. Launch game
-./out/build/x64-Debug/bin/RebreakerReload.exe
+> **Developer Tip:** To re-enable developer debug hotkeys (`F1`–`F12`, Power-Up Tester, Debug Modal, Boss 1-HP shortcut), configure with `-DREBREAKER_ENABLE_DEBUG_TOOLS=ON`.
+
+### Generate Local Doxygen Documentation
+```bash
+mkdir -p build/docs && doxygen Doxyfile
+# Output: build/docs/html/index.html
 ```
 
 ---
 
-## 🧪 Automated Testing
+## Automated Testing
 
-All gameplay rules, collision models, profile serialization, and UI controllers are verified with an automated `doctest` test suite:
+All engine primitives, ECS systems, collision physics, persistence layers, Story campaign progression, Strix Vault gating, and UI controllers are verified by an automated `doctest` suite:
 
-```
-===============================================================================
-[doctest] test cases:  155 |  155 passed | 0 failed | 0 skipped
-[doctest] assertions: 2122 | 2122 passed | 0 failed |
+```text
+[doctest] test cases:  249 |  249 passed | 0 failed | 0 skipped
+[doctest] assertions: 4298 | 4298 passed | 0 failed |
 [doctest] Status: SUCCESS!
 ```
 
-To run all unit tests:
-```powershell
-./out/build/x64-Debug/bin/RebreakerTests.exe
-```
-
-### End-to-End Scene Transition Smoke Test
-The game engine features an integrated headless-capable smoke test to programmatically verify all channel transitions (`MenuScene` $\rightarrow$ `GameScene` $\rightarrow$ `EndlessScene` $\rightarrow$ `MenuScene`) under live SFML rendering:
-```powershell
-./out/build/x64-Debug/bin/RebreakerReload.exe --smoke-test
+### End-to-End Smoke Test
+Verify live rendering and automated transitions across every channel (`Intro` -> `Menu` -> `Profile` -> `Achievements` -> `StoryMap` -> `Story` -> `Classic` -> `Endless` -> `Editor` -> `Strix Vault` -> `Menu`):
+```bash
+./build/bin/RebreakerReload --smoke-test
 ```
 
 ---
 
-## 📚 Deep-Dive Technical Documentation
+## Documentation Manuals
 
-For complete technical specifications, consult the manuals in the [`Docs/`](Docs/) directory:
-
-- [**System Architecture (`Docs/ARCHITECTURE.md`)**](Docs/ARCHITECTURE.md): Multi-target layout, ECS cache mechanics, and EventDispatcher.
-- [**Engine Subsystems (`Docs/ENGINE_SUBSYSTEMS.md`)**](Docs/ENGINE_SUBSYSTEMS.md): Detailed internals of Core, Render, Audio, and Tween engines.
-- [**Gameplay Systems (`Docs/GAMEPLAY_SYSTEMS.md`)**](Docs/GAMEPLAY_SYSTEMS.md): Ball reflection models, combo math, 16 power-ups, and ultimate abilities.
-- [**UI & Menus (`Docs/UI_AND_MENUS.md`)**](Docs/UI_AND_MENUS.md): CRT television simulation, `SettingsUIController`, and in-game HUD.
-- [**Data & Serialization (`Docs/DATA_AND_SERIALIZATION.md`)**](Docs/DATA_AND_SERIALIZATION.md): Level JSON specification and player progression schemas.
+- [**Getting Started with RebreakerEngine (`Docs/GETTING_STARTED.md`)**](Docs/GETTING_STARTED.md)
+- [**System Architecture (`Docs/ARCHITECTURE.md`)**](Docs/ARCHITECTURE.md)
+- [**Engine Subsystems (`Docs/ENGINE_SUBSYSTEMS.md`)**](Docs/ENGINE_SUBSYSTEMS.md)
+- [**Gameplay Systems (`Docs/GAMEPLAY_SYSTEMS.md`)**](Docs/GAMEPLAY_SYSTEMS.md)
+- [**UI & Menus (`Docs/UI_AND_MENUS.md`)**](Docs/UI_AND_MENUS.md)
+- [**Data & Serialization (`Docs/DATA_AND_SERIALIZATION.md`)**](Docs/DATA_AND_SERIALIZATION.md)
+- [**Changelog (`CHANGELOG.md`)**](CHANGELOG.md)
 
 ---
 
-## 📄 License
+## License
 
-Proprietary project. All rights reserved by the development team.
+Copyright (c) 2025-2026 Noa Pascal (**PASCAL-Noa**). **All Rights Reserved.**
+See [`LICENSE`](LICENSE) for full terms.

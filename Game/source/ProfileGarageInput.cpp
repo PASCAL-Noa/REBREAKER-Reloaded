@@ -36,10 +36,17 @@ void ProfileGarageInput::HandleResetModal(
     const Vector2f& mouse,
     ProfileInputResult& out)
 {
-    if (input.IsKeyPress(KeyCode::Escape))
+    if (input.IsMenuCancelTriggered())
     {
         state.CloseResetModal();
         out.PlaySwitchSfx = true;
+        return;
+    }
+
+    if (input.IsMenuSelectTriggered())
+    {
+        state.ConfirmResetData();
+        out.ResetDataConfirmed = true;
         return;
     }
 
@@ -114,13 +121,13 @@ void ProfileGarageInput::HandleNickname(
     {
         state.BackspaceNickname();
     }
-    if (input.IsKeyPress(KeyCode::Enter))
+    if (input.IsKeyPress(KeyCode::Enter) || input.IsJoystickButtonPress(0, 0) || input.IsJoystickButtonPress(0, 7))
     {
         state.CommitNicknameEdit();
         out.PlayClickSfx = true;
         return;
     }
-    if (input.IsKeyPress(KeyCode::Escape))
+    if (input.IsMenuCancelTriggered())
     {
         state.CancelNicknameEdit();
         out.PlaySwitchSfx = true;
@@ -141,13 +148,13 @@ void ProfileGarageInput::HandleColorModal(
     const Vector2f& mouse,
     ProfileInputResult& out)
 {
-    if (input.IsKeyPress(KeyCode::Escape) || input.IsKeyPress(KeyCode::C))
+    if (input.IsMenuCancelTriggered() || input.IsKeyPress(KeyCode::C))
     {
         state.CloseColorModal();
         out.PlaySwitchSfx = true;
         return;
     }
-    if (input.IsKeyPress(KeyCode::Tab) || input.IsKeyPress(KeyCode::Left) || input.IsKeyPress(KeyCode::Right))
+    if (input.IsKeyPress(KeyCode::Tab) || input.IsGamepadLeftBumperTriggered() || input.IsGamepadRightBumperTriggered())
     {
         if (state.SwitchColorChannel(1 - state.GetColorChannel()))
         {
@@ -156,9 +163,49 @@ void ProfileGarageInput::HandleColorModal(
     }
     if (input.IsKeyPress(KeyCode::Num1) && state.SwitchColorChannel(0)) out.PlayClickSfx = true;
     if (input.IsKeyPress(KeyCode::Num2) && state.SwitchColorChannel(1)) out.PlayClickSfx = true;
+    if (input.IsJoystickButtonPress(0, 3)) // Gamepad Y -> Randomize colors
+    {
+        state.RandomizeEquippedColors();
+        out.PlayClickSfx = true;
+        return;
+    }
+
+    const int count = static_cast<int>(state.GetColorModalItems().size());
+    if (count > 0)
+    {
+        constexpr int cols = ProfileGarageState::kColorSwatchesPerRow;
+        int sel = state.GetColorSelectedIndex();
+        bool moved = false;
+        if (input.IsMenuLeftTriggered()) { sel = (sel - 1 + count) % count; moved = true; }
+        else if (input.IsMenuRightTriggered()) { sel = (sel + 1) % count; moved = true; }
+        else if (input.IsMenuUpTriggered()) { sel = ((sel - cols) % count + count) % count; moved = true; }
+        else if (input.IsMenuDownTriggered()) { sel = (sel + cols) % count; moved = true; }
+
+        if (moved)
+        {
+            state.SetColorSelectedIndex(sel);
+            state.SetColorHoveredIndex(sel);
+            out.PlayClickSfx = true;
+        }
+
+        if (input.IsMenuSelectTriggered())
+        {
+            const CosmeticItem& item = state.GetColorModalItems()[static_cast<size_t>(sel)];
+            const Vector2f showcaseCenter = ProfileGarageLayout::GetShowcaseBounds(viewSize).Center;
+            if (item.Unlocked || item.UnlockType == CosmeticUnlockType::Shop)
+            {
+                ApplyActionFeedback(state.ActivateSelectedColor(), false, showcaseCenter, out);
+            }
+            else
+            {
+                state.NotifySelectedLockedColor();
+                out.PlayErrorSfx = true;
+            }
+            return;
+        }
+    }
 
     int hovered = -1;
-    const int count = static_cast<int>(state.GetColorModalItems().size());
     for (int i = 0; i < count; ++i)
     {
         if (ProfileGarageLayout::GetColorSwatchRect(i, viewSize).Contains(mouse))
@@ -225,7 +272,7 @@ void ProfileGarageInput::HandleGarage(
 {
     const Vector2f showcaseCenter = ProfileGarageLayout::GetShowcaseBounds(viewSize).Center;
 
-    if (input.IsKeyPress(KeyCode::Escape))
+    if (input.IsMenuCancelTriggered())
     {
         out.ReturnToMenu = true;
         return;
@@ -248,16 +295,92 @@ void ProfileGarageInput::HandleGarage(
     if (input.IsKeyPress(KeyCode::Num2)) trySwitchTab(1);
     if (input.IsKeyPress(KeyCode::Num3)) trySwitchTab(2);
     if (input.IsKeyPress(KeyCode::Num4)) trySwitchTab(3);
-    if (input.IsKeyPress(KeyCode::Q)) trySwitchTab((state.GetActiveTab() + ProfileGarageState::kTabCount - 1) % ProfileGarageState::kTabCount);
-    if (input.IsKeyPress(KeyCode::E)) trySwitchTab((state.GetActiveTab() + 1) % ProfileGarageState::kTabCount);
-    if (input.IsKeyPress(KeyCode::C))
+    if (input.IsKeyPress(KeyCode::Q) || input.IsGamepadLeftBumperTriggered())
+    {
+        trySwitchTab((state.GetActiveTab() + ProfileGarageState::kTabCount - 1) % ProfileGarageState::kTabCount);
+    }
+    if (input.IsKeyPress(KeyCode::E) || input.IsGamepadRightBumperTriggered())
+    {
+        trySwitchTab((state.GetActiveTab() + 1) % ProfileGarageState::kTabCount);
+    }
+    if (input.IsKeyPress(KeyCode::C) || input.IsJoystickButtonPress(0, 3)) // C or Gamepad Y -> Color Picker
     {
         state.OpenColorModal(state.GetColorChannel());
         out.PlayClickSfx = true;
         return;
     }
-    if (input.IsKeyPress(KeyCode::Left) && state.PrevPage()) out.PlaySwitchSfx = true;
-    if (input.IsKeyPress(KeyCode::Right) && state.NextPage()) out.PlaySwitchSfx = true;
+    if (input.IsJoystickButtonPress(0, 2)) // Gamepad X -> Achievement Showcase
+    {
+        out.OpenAchievementShowcase = true;
+        out.PlayClickSfx = true;
+        return;
+    }
+    if (input.IsJoystickButtonPress(0, 7)) // Gamepad Start -> Randomize Loadout
+    {
+        state.RandomizeEquippedLoadout();
+        out.PlayClickSfx = true;
+        if (state.GetActiveSlot() == CosmeticSlot::DeathEffect)
+        {
+            out.TriggerDeathBurst = true;
+            out.BurstPos = showcaseCenter;
+        }
+        return;
+    }
+    if (input.IsJoystickButtonPress(0, 6)) // Gamepad Back/Select -> Reset Save Data Modal
+    {
+        state.OpenResetModal();
+        out.PlaySwitchSfx = true;
+        return;
+    }
+
+    // Keyboard & Gamepad 4x2 item grid navigation (with automatic page flipping)
+    const int totalItems = static_cast<int>(state.GetCurrentItems().size());
+    if (totalItems > 0)
+    {
+        int sel = state.GetSelectedIndex();
+        bool moved = false;
+        if (input.IsMenuLeftTriggered()) { sel = (sel - 1 + totalItems) % totalItems; moved = true; }
+        else if (input.IsMenuRightTriggered()) { sel = (sel + 1) % totalItems; moved = true; }
+        else if (input.IsMenuUpTriggered()) { sel = ((sel - ProfileGarageState::kGridCols) % totalItems + totalItems) % totalItems; moved = true; }
+        else if (input.IsMenuDownTriggered()) { sel = (sel + ProfileGarageState::kGridCols) % totalItems; moved = true; }
+
+        if (moved)
+        {
+            state.SetSelectedIndex(sel);
+            state.SetPage(sel / ProfileGarageState::kItemsPerPage);
+            state.SetHoveredIndex(sel);
+            out.PlayClickSfx = true;
+            if (state.GetActiveSlot() == CosmeticSlot::DeathEffect)
+            {
+                out.TriggerDeathBurst = true;
+                out.BurstPos = showcaseCenter;
+            }
+        }
+
+        if (input.IsMenuSelectTriggered())
+        {
+            const CosmeticItem& item = state.GetCurrentItems()[static_cast<size_t>(sel)];
+            const bool isDeath = (state.GetActiveSlot() == CosmeticSlot::DeathEffect);
+            if (item.Unlocked || item.UnlockType == CosmeticUnlockType::Shop)
+            {
+                ApplyActionFeedback(state.ActivateSelectedItem(), isDeath, showcaseCenter, out);
+            }
+            else
+            {
+                state.NotifySelectedLockedItem();
+                out.PlayErrorSfx = true;
+                if (isDeath)
+                {
+                    out.TriggerDeathBurst = true;
+                    out.BurstPos = showcaseCenter;
+                }
+            }
+            return;
+        }
+    }
+
+    if (input.IsGamepadLeftTriggerTriggered() && state.PrevPage()) out.PlaySwitchSfx = true;
+    if (input.IsGamepadRightTriggerTriggered() && state.NextPage()) out.PlaySwitchSfx = true;
 
     const int prevHovered = state.GetHoveredIndex();
     const int slotsOnPage = state.GetPageItemCount();

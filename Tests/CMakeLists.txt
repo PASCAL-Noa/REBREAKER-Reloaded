@@ -11,6 +11,7 @@ add_executable(RebreakerTests
     "${CMAKE_SOURCE_DIR}/Game/source/LeaderboardManager.cpp"
     "${CMAKE_SOURCE_DIR}/Game/source/ProfileGarageState.cpp"
     "${CMAKE_SOURCE_DIR}/Game/source/ProfileGarageLayout.cpp"
+    "${CMAKE_SOURCE_DIR}/Game/source/ProfileGarageInput.cpp"
     "${CMAKE_SOURCE_DIR}/Game/source/IntroSequenceState.cpp"
     "${CMAKE_SOURCE_DIR}/Game/source/SaveIndicatorOverlay.cpp"
     "${CMAKE_SOURCE_DIR}/Game/source/ScoreManager.cpp"

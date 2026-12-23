@@ -187,9 +187,14 @@ void GameUIController::OnUpdate(float dt)
         return;
     }
 
-    // 1. Escape or Gamepad B navigation for submenus / modals
+    // 1. Escape or Gamepad B navigation for submenus / modals (close open dropdown first)
     if (m_context.Input.IsMenuCancelTriggered())
     {
+        if (UISystem::CloseOpenDropdowns(m_registry))
+        {
+            if (m_bounceSfxId != 0) m_context.Audio.PlaySfx(m_bounceSfxId, 80.0f);
+            return;
+        }
         if (m_levelSelectCanvas != NULL_ENTITY && m_registry.HasComponent<CanvasComponent>(m_levelSelectCanvas) &&
             m_registry.GetComponent<CanvasComponent>(m_levelSelectCanvas).IsEnabled)
         {
@@ -219,14 +224,28 @@ void GameUIController::OnUpdate(float dt)
         constexpr float kInGameCardCenterY = 0.0f;
         const int totalPages = std::max(1, (totalLevels + kInGameCardsPerPage - 1) / kInGameCardsPerPage);
 
-        // Page flip
-        if ((m_context.Input.IsKeyPress(KeyCode::Left) || m_context.Input.IsJoystickButtonPress(0, 4) || m_context.Input.IsJoystickButtonPress(0, 100)) && m_levelSelectPage > 0)
+        // Card-by-card Left / Right navigation (Keyboard arrows, Gamepad D-Pad & Left Stick)
+        if (m_context.Input.IsMenuLeftTriggered() && m_selectedLevelCard > 0)
+        {
+            if (m_bounceSfxId != 0) m_context.Audio.PlaySfx(m_bounceSfxId, 80.0f);
+            m_selectedLevelCard--;
+            m_levelSelectPage = m_selectedLevelCard / kInGameCardsPerPage;
+        }
+        else if (m_context.Input.IsMenuRightTriggered() && m_selectedLevelCard + 1 < totalLevels)
+        {
+            if (m_bounceSfxId != 0) m_context.Audio.PlaySfx(m_bounceSfxId, 80.0f);
+            m_selectedLevelCard++;
+            m_levelSelectPage = m_selectedLevelCard / kInGameCardsPerPage;
+        }
+
+        // Fast page flip (Gamepad LB / RB)
+        if (m_context.Input.IsGamepadLeftBumperTriggered() && m_levelSelectPage > 0)
         {
             if (m_bounceSfxId != 0) m_context.Audio.PlaySfx(m_bounceSfxId, 80.0f);
             m_levelSelectPage--;
             m_selectedLevelCard = m_levelSelectPage * kInGameCardsPerPage;
         }
-        else if ((m_context.Input.IsKeyPress(KeyCode::Right) || m_context.Input.IsJoystickButtonPress(0, 5) || m_context.Input.IsJoystickButtonPress(0, 101)) && m_levelSelectPage < totalPages - 1)
+        else if (m_context.Input.IsGamepadRightBumperTriggered() && m_levelSelectPage < totalPages - 1)
         {
             if (m_bounceSfxId != 0) m_context.Audio.PlaySfx(m_bounceSfxId, 80.0f);
             m_levelSelectPage++;
@@ -363,7 +382,7 @@ void GameUIController::OnUpdate(float dt)
         // Allow skipping straight to the dashboard once the voice slam has played
         if (m_gameOverAnimTime >= 0.85f && m_gameOverAnimTime < kGameOverCardRevealTime)
         {
-            if (m_context.Input.IsMouseButtonPress(MouseButton::Left) || m_context.Input.IsKeyPress(KeyCode::Enter))
+            if (m_context.Input.IsMouseButtonPress(MouseButton::Left) || m_context.Input.IsMenuSelectTriggered())
             {
                 m_gameOverAnimTime = kGameOverCardRevealTime;
             }

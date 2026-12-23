@@ -8,7 +8,9 @@
 #include "PowerUps/PowerUpConfig.h"
 #include "Graphics/CosmeticRenderer.h"
 #include "UI/ProfileGarageState.h"
+#include "UI/ProfileGarageInput.h"
 #include "UI/ProfileGarageLayout.h"
+#include "Core/InputManager.h"
 #include <filesystem>
 
 struct ProfileCustomizationFixture
@@ -529,5 +531,69 @@ TEST_SUITE("Profile Customization Garage & Persistence")
         CHECK(PlayerPrefs::GetInt("ResolutionWidth", 0) == 2560);
         CHECK(PlayerPrefs::GetInt("ResolutionHeight", 0) == 1440);
         CHECK(PlayerPrefs::GetFloat("MasterVolume", 0.0f) == doctest::Approx(55.0f));
+    }
+
+    TEST_CASE_FIXTURE(ProfileCustomizationFixture, "Gamepad navigation works end-to-end across Profile Garage and InputManager triggers/sticks")
+    {
+        InputManager input;
+        input.SetJoystickConnected(0, true);
+
+        // 1. Right stick X/Y and LT/RT trigger edge detection
+        input.Update();
+        input.SetJoystickAxis(0, 4, 80.0f);  // Right stick X right
+        input.SetJoystickAxis(0, 5, -80.0f); // Right stick Y up
+        input.SetJoystickAxis(0, 2, 75.0f);  // RT pressed
+        CHECK(input.GetGamepadRightStickX(0) > 0.5f);
+        CHECK(input.GetGamepadRightStickY(0) < -0.5f);
+        CHECK(input.IsGamepadRightStickRightTriggered(0));
+        CHECK(input.IsGamepadRightStickUpTriggered(0));
+        CHECK(input.IsGamepadRightTriggerActive(0));
+        CHECK(input.IsGamepadRightTriggerTriggered(0));
+        CHECK_FALSE(input.IsGamepadLeftTriggerActive(0));
+
+        // Next frame still held -> edge triggers must clear
+        input.Update();
+        CHECK_FALSE(input.IsGamepadRightTriggerTriggered(0));
+        CHECK(input.IsGamepadRightTriggerActive(0));
+
+        // 2. ProfileGarageInput gamepad tab switching (RB), item selection (D-Pad/Stick Right + A), Color Modal (Y + B), Return (B)
+        ProfileGarageState state;
+        state.Initialize();
+        const Vector2f viewSize{1920.0f, 1080.0f};
+        const Vector2f offscreenMouse{-5000.0f, -5000.0f};
+
+        // Reset axes
+        input.SetJoystickAxis(0, 4, 0.0f);
+        input.SetJoystickAxis(0, 5, 0.0f);
+        input.SetJoystickAxis(0, 2, 0.0f);
+        input.Update();
+
+        // Press RB (button 5) -> switch from Paddle tab (0) to Ball tab (1)
+        input.SetJoystickButton(0, 5, true);
+        auto res = ProfileGarageInput::Process(state, input, viewSize, offscreenMouse);
+        CHECK(state.GetActiveTab() == 1);
+        CHECK(res.PlaySwitchSfx);
+
+        // Release RB, press Y (button 3) -> open Color Picker modal
+        input.Update();
+        input.SetJoystickButton(0, 5, false);
+        input.SetJoystickButton(0, 3, true);
+        res = ProfileGarageInput::Process(state, input, viewSize, offscreenMouse);
+        CHECK(state.IsColorModalOpen());
+
+        // Release Y, press B (button 1) -> close Color Picker modal
+        input.Update();
+        input.SetJoystickButton(0, 3, false);
+        input.SetJoystickButton(0, 1, true);
+        res = ProfileGarageInput::Process(state, input, viewSize, offscreenMouse);
+        CHECK_FALSE(state.IsColorModalOpen());
+
+        // Release B, press B again -> return to Main Menu
+        input.Update();
+        input.SetJoystickButton(0, 1, false);
+        input.Update();
+        input.SetJoystickButton(0, 1, true);
+        res = ProfileGarageInput::Process(state, input, viewSize, offscreenMouse);
+        CHECK(res.ReturnToMenu);
     }
 }

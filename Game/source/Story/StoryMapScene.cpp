@@ -405,23 +405,23 @@ void StoryMapScene::OnUpdate(float dt, GameContext& context)
     // Keyboard & Gamepad navigation
     if (m_drawerOpen)
     {
-        if (context.Input.IsKeyPress(KeyCode::Up) || context.Input.IsKeyPress(KeyCode::W) ||
-            context.Input.IsKeyPress(KeyCode::Down) || context.Input.IsKeyPress(KeyCode::S) ||
+        if (context.Input.IsMenuUpTriggered() || context.Input.IsKeyPress(KeyCode::W) ||
+            context.Input.IsMenuDownTriggered() || context.Input.IsKeyPress(KeyCode::S) ||
             context.Input.IsKeyPress(KeyCode::Tab))
         {
             m_drawerFocusedButton = (m_drawerFocusedButton == 0) ? 1 : 0;
             if (m_hoverSfxId != 0) context.Audio.PlaySfx(m_hoverSfxId, 42.0f, 1.08f);
         }
-        else if (context.Input.IsKeyPress(KeyCode::Left) || context.Input.IsKeyPress(KeyCode::A) ||
-                 context.Input.IsJoystickButtonPress(0, 4) || context.Input.IsJoystickButtonPress(0, 100))
+        else if (context.Input.IsMenuLeftTriggered() || context.Input.IsKeyPress(KeyCode::A) ||
+                 context.Input.IsGamepadLeftBumperTriggered())
         {
             if (m_drawerNodeIndex > 0)
             {
                 OpenDrawer(m_drawerNodeIndex - 1, context);
             }
         }
-        else if (context.Input.IsKeyPress(KeyCode::Right) || context.Input.IsKeyPress(KeyCode::D) ||
-                 context.Input.IsJoystickButtonPress(0, 5) || context.Input.IsJoystickButtonPress(0, 101))
+        else if (context.Input.IsMenuRightTriggered() || context.Input.IsKeyPress(KeyCode::D) ||
+                 context.Input.IsGamepadRightBumperTriggered())
         {
             if (m_drawerNodeIndex + 1 < nodeCount)
             {
@@ -429,8 +429,7 @@ void StoryMapScene::OnUpdate(float dt, GameContext& context)
             }
         }
 
-        if (context.Input.IsKeyPress(KeyCode::Enter) || context.Input.IsKeyPress(KeyCode::Space) ||
-            context.Input.IsJoystickButtonPress(0, 0))
+        if (context.Input.IsMenuSelectTriggered())
         {
             if (m_drawerFocusedButton == 0)
             {
@@ -446,21 +445,21 @@ void StoryMapScene::OnUpdate(float dt, GameContext& context)
     else
     {
         const int prevSelection = m_selectedNodeIndex;
-        if (context.Input.IsKeyPress(KeyCode::Left) || context.Input.IsKeyPress(KeyCode::A) ||
-            context.Input.IsJoystickButtonPress(0, 4) || context.Input.IsJoystickButtonPress(0, 100))
+        if (context.Input.IsMenuLeftTriggered() || context.Input.IsKeyPress(KeyCode::A) ||
+            context.Input.IsGamepadLeftBumperTriggered())
         {
             m_selectedNodeIndex = std::max(0, m_selectedNodeIndex - 1);
         }
-        else if (context.Input.IsKeyPress(KeyCode::Right) || context.Input.IsKeyPress(KeyCode::D) ||
-                 context.Input.IsJoystickButtonPress(0, 5) || context.Input.IsJoystickButtonPress(0, 101))
+        else if (context.Input.IsMenuRightTriggered() || context.Input.IsKeyPress(KeyCode::D) ||
+                 context.Input.IsGamepadRightBumperTriggered())
         {
             m_selectedNodeIndex = std::min(nodeCount - 1, m_selectedNodeIndex + 1);
         }
-        else if (context.Input.IsKeyPress(KeyCode::Up) || context.Input.IsKeyPress(KeyCode::W))
+        else if (context.Input.IsMenuUpTriggered() || context.Input.IsKeyPress(KeyCode::W))
         {
             m_selectedNodeIndex = std::max(0, m_selectedNodeIndex - 3);
         }
-        else if (context.Input.IsKeyPress(KeyCode::Down) || context.Input.IsKeyPress(KeyCode::S))
+        else if (context.Input.IsMenuDownTriggered() || context.Input.IsKeyPress(KeyCode::S))
         {
             m_selectedNodeIndex = std::min(nodeCount - 1, m_selectedNodeIndex + 3);
         }
@@ -474,8 +473,7 @@ void StoryMapScene::OnUpdate(float dt, GameContext& context)
             }
         }
 
-        if (context.Input.IsKeyPress(KeyCode::Enter) || context.Input.IsKeyPress(KeyCode::Space) ||
-            context.Input.IsJoystickButtonPress(0, 0))
+        if (context.Input.IsMenuSelectTriggered())
         {
             OpenDrawer(m_selectedNodeIndex, context);
             return;

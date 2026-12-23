@@ -543,8 +543,8 @@ void EditorScene::OnUpdate(float dt, GameContext& context)
             return;
         }
 
-        // [P] shortcut to stop playtesting while actively playing
-        if (context.Input.IsKeyPress(KeyCode::P))
+        // [P] or Gamepad Back/Select shortcut to stop playtesting while actively playing
+        if (context.Input.IsKeyPress(KeyCode::P) || context.Input.IsJoystickButtonPress(0, 6))
         {
             StopPlaytesting(context);
             return;
@@ -673,6 +673,22 @@ void EditorScene::OnUpdate(float dt, GameContext& context)
         camera.Rotation = 0.0f;
         context.Render.SetCamera(camera);
 
+        // Gamepad virtual cursor in Edit Mode (Left Stick moves cursor across grid, toolbar, palette & inspector)
+        if (context.Input.IsJoystickConnected(0) && !m_loadModalOpen && m_textModalMode == EditorTextModalMode::None)
+        {
+            const float gpX = context.Input.GetGamepadMoveX();
+            const float gpY = context.Input.GetGamepadMoveY();
+            if (std::abs(gpX) > 0.05f || std::abs(gpY) > 0.05f)
+            {
+                const Vector2f viewSize = context.Render.GetLogicalViewSize();
+                auto [curX, curY] = context.Input.GetMousePosition();
+                const float speed = context.Input.IsGamepadRightTriggerActive() ? 1150.0f : 720.0f;
+                const float nx = std::clamp(curX + gpX * speed * dt, 0.0f, viewSize.X);
+                const float ny = std::clamp(curY + gpY * speed * dt, 0.0f, viewSize.Y);
+                context.Input.SetMousePosition(nx, ny);
+            }
+        }
+
         if (m_loadModalOpen)
         {
             HandleLoadLevelModalInput(context);
@@ -775,6 +791,17 @@ void EditorScene::OnRender(GameContext& context)
         else if (m_textModalMode != EditorTextModalMode::None)
         {
             RenderTextModal(context);
+        }
+        else if (context.Input.IsJoystickConnected(0))
+        {
+            // Render crisp gamepad virtual cursor reticle in Edit Mode
+            auto [mx, my] = context.Input.GetMousePosition();
+            const Vector2f cursorWorld{mx - viewSize.X * 0.5f, my - viewSize.Y * 0.5f};
+            context.Render.DrawCircleOutline(11.0f, Transform2D{cursorWorld}, Color{85, 240, 255, 235}, 2.2f);
+            context.Render.DrawLine(cursorWorld + Vector2f{-17.0f, 0.0f}, cursorWorld + Vector2f{-6.0f, 0.0f}, Color{85, 240, 255, 235}, 2.0f);
+            context.Render.DrawLine(cursorWorld + Vector2f{6.0f, 0.0f}, cursorWorld + Vector2f{17.0f, 0.0f}, Color{85, 240, 255, 235}, 2.0f);
+            context.Render.DrawLine(cursorWorld + Vector2f{0.0f, -17.0f}, cursorWorld + Vector2f{0.0f, -6.0f}, Color{85, 240, 255, 235}, 2.0f);
+            context.Render.DrawLine(cursorWorld + Vector2f{0.0f, 6.0f}, cursorWorld + Vector2f{0.0f, 17.0f}, Color{85, 240, 255, 235}, 2.0f);
         }
     }
 }
@@ -1165,13 +1192,13 @@ void EditorScene::HandleTextModalInput(GameContext& context)
         m_textModalBuffer.pop_back();
     }
 
-    if (context.Input.IsKeyPress(KeyCode::Enter))
+    if (context.Input.IsKeyPress(KeyCode::Enter) || context.Input.IsJoystickButtonPress(0, 0) || context.Input.IsJoystickButtonPress(0, 7))
     {
         ConfirmTextModal(context);
         return;
     }
 
-    if (context.Input.IsKeyPress(KeyCode::Escape))
+    if (context.Input.IsMenuCancelTriggered())
     {
         m_textModalMode = EditorTextModalMode::None;
         if (m_switchSfxId != 0) context.Audio.PlaySfx(m_switchSfxId, 14.0f);
@@ -1376,7 +1403,7 @@ void EditorScene::HandleLoadLevelModalInput(GameContext& context)
         m_loadModalScroll = std::clamp(m_loadModalScroll - (wheel > 0.0f ? 1 : -1), 0, maxScroll);
     }
 
-    if (context.Input.IsKeyPress(KeyCode::Escape))
+    if (context.Input.IsMenuCancelTriggered())
     {
         m_loadModalOpen = false;
         if (m_switchSfxId != 0) context.Audio.PlaySfx(m_switchSfxId, 14.0f);
@@ -1385,21 +1412,21 @@ void EditorScene::HandleLoadLevelModalInput(GameContext& context)
 
     if (total > 0)
     {
-        if (context.Input.IsKeyPress(KeyCode::Up) || context.Input.IsKeyPress(KeyCode::W))
+        if (context.Input.IsMenuUpTriggered() || context.Input.IsKeyPress(KeyCode::W))
         {
             m_loadModalSelected = (m_loadModalSelected - 1 + total) % total;
             if (m_loadModalSelected < m_loadModalScroll) m_loadModalScroll = m_loadModalSelected;
             if (m_loadModalSelected >= m_loadModalScroll + kMaxVisibleRows) m_loadModalScroll = m_loadModalSelected - kMaxVisibleRows + 1;
             if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 13.0f);
         }
-        else if (context.Input.IsKeyPress(KeyCode::Down) || context.Input.IsKeyPress(KeyCode::S))
+        else if (context.Input.IsMenuDownTriggered() || context.Input.IsKeyPress(KeyCode::S))
         {
             m_loadModalSelected = (m_loadModalSelected + 1) % total;
             if (m_loadModalSelected >= m_loadModalScroll + kMaxVisibleRows) m_loadModalScroll = m_loadModalSelected - kMaxVisibleRows + 1;
             if (m_loadModalSelected < m_loadModalScroll) m_loadModalScroll = m_loadModalSelected;
             if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 13.0f);
         }
-        else if (context.Input.IsKeyPress(KeyCode::Enter))
+        else if (context.Input.IsMenuSelectTriggered())
         {
             ConfirmLoadLevelSelection(context);
             return;
@@ -1925,37 +1952,37 @@ void EditorScene::HandleEditorInput(GameContext& context)
     const float halfH = viewSize.Y * 0.5f;
     const Vector2f worldMouse{mx - halfW, my - halfH};
 
-    const bool leftClick = context.Input.IsMouseButtonPress(MouseButton::Left);
-    const bool leftDown = context.Input.IsMouseButtonDown(MouseButton::Left);
-    const bool rightDown = context.Input.IsMouseButtonDown(MouseButton::Right);
+    const bool leftClick = context.Input.IsMouseButtonPress(MouseButton::Left) || context.Input.IsJoystickButtonPress(0, 0);
+    const bool leftDown = context.Input.IsMouseButtonDown(MouseButton::Left) || context.Input.IsJoystickButtonDown(0, 0);
+    const bool rightDown = context.Input.IsMouseButtonDown(MouseButton::Right) || context.Input.IsJoystickButtonDown(0, 2);
     const bool middleClick = context.Input.IsMouseButtonPress(MouseButton::Middle);
     const bool shiftDown = context.Input.IsKeyDown(KeyCode::LShift) || context.Input.IsKeyDown(KeyCode::RShift);
 
     const bool ctrlDown = context.Input.IsKeyDown(KeyCode::LControl) || context.Input.IsKeyDown(KeyCode::RControl);
 
-    // Ctrl + Z shortcut for Undo
-    if (ctrlDown && context.Input.IsKeyPress(KeyCode::Z))
+    // Ctrl + Z or Gamepad LB shortcut for Undo
+    if ((ctrlDown && context.Input.IsKeyPress(KeyCode::Z)) || context.Input.IsGamepadLeftBumperTriggered())
     {
         Undo();
         return;
     }
 
-    // Ctrl + O shortcut for Load Level Modal
-    if (ctrlDown && context.Input.IsKeyPress(KeyCode::O))
+    // Ctrl + O or Gamepad Back/Select shortcut for Load Level Modal
+    if ((ctrlDown && context.Input.IsKeyPress(KeyCode::O)) || context.Input.IsJoystickButtonPress(0, 6))
     {
         OpenLoadLevelModal(context);
         return;
     }
 
-    // Ctrl + S shortcut for Save Level
-    if (ctrlDown && context.Input.IsKeyPress(KeyCode::S))
+    // Ctrl + S or Gamepad Y shortcut for Save Level
+    if ((ctrlDown && context.Input.IsKeyPress(KeyCode::S)) || context.Input.IsJoystickButtonPress(0, 3))
     {
         SaveLevel(context);
         return;
     }
 
-    // Playtest toggle shortcut [P]
-    if (context.Input.IsKeyPress(KeyCode::P))
+    // Playtest toggle shortcut [P] or Gamepad Start
+    if (context.Input.IsKeyPress(KeyCode::P) || context.Input.IsJoystickButtonPress(0, 7))
     {
         StartPlaytesting(context);
         return;
@@ -1993,8 +2020,8 @@ void EditorScene::HandleEditorInput(GameContext& context)
         return;
     }
 
-    // Escape shortcut in edit mode: Return cleanly to Robostock or TV Menu
-    if (context.Input.IsKeyPress(KeyCode::Escape))
+    // Escape or Gamepad B shortcut in edit mode: Return cleanly to Robostock or TV Menu
+    if (context.Input.IsMenuCancelTriggered())
     {
         ExitEditor(context);
         return;
@@ -3320,13 +3347,13 @@ void EditorScene::HandleDefeatModalInput(GameContext& context)
         }
     }
 
-    if (context.Input.IsKeyPress(KeyCode::Space) || context.Input.IsKeyPress(KeyCode::R))
+    if (context.Input.IsMenuSelectTriggered() || context.Input.IsKeyPress(KeyCode::R))
     {
         if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 16.0f);
         m_showDefeatModal = false;
         StartPlaytesting(context);
     }
-    else if (context.Input.IsKeyPress(KeyCode::Escape))
+    else if (context.Input.IsMenuCancelTriggered())
     {
         if (m_switchSfxId != 0) context.Audio.PlaySfx(m_switchSfxId, 16.0f);
         m_showDefeatModal = false;

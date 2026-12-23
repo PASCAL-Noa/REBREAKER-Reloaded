@@ -53,6 +53,12 @@ public:
     /** @brief Returns whether keyboard/gamepad UI navigation is currently enabled. @return `true` if enabled. */
     static bool IsNavigationEnabled();
 
+    /** @brief Checks whether any @ref DropdownComponent list canvas is currently open. @param registry Scene ECS registry. @return `true` if at least one dropdown is open. */
+    static bool HasOpenDropdown(Registry& registry);
+
+    /** @brief Closes all currently open @ref DropdownComponent list canvases. @param registry Scene ECS registry. @return `true` if any open dropdown was closed. */
+    static bool CloseOpenDropdowns(Registry& registry);
+
     /**
      * @brief Configures global default hover and click SFX handles played by buttons without custom sound IDs.
      * @param hoverSoundId Loaded sound buffer handle for hover cues (`0` = silent).

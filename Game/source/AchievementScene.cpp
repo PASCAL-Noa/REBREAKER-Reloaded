@@ -199,19 +199,19 @@ void AchievementScene::OnUpdate(float dt, GameContext& context)
     auto [mx, my] = context.Input.GetMousePosition();
     const Vector2f mouse{mx - viewSize.X * 0.5f, my - viewSize.Y * 0.5f};
 
-    if (context.Input.IsKeyPress(KeyCode::Escape))
+    if (context.Input.IsMenuCancelTriggered())
     {
         ReturnToProfile(context);
         return;
     }
 
-    if (context.Input.IsKeyPress(KeyCode::Left))
+    if (context.Input.IsMenuLeftTriggered() || context.Input.IsGamepadLeftBumperTriggered())
     {
         m_activeFilter = (m_activeFilter + kFilterCount - 1) % kFilterCount;
         RefreshFilteredList();
         if (m_switchSfxId != 0) context.Audio.PlaySfx(m_switchSfxId, 15.0f);
     }
-    else if (context.Input.IsKeyPress(KeyCode::Right))
+    else if (context.Input.IsMenuRightTriggered() || context.Input.IsGamepadRightBumperTriggered())
     {
         m_activeFilter = (m_activeFilter + 1) % kFilterCount;
         RefreshFilteredList();
@@ -225,6 +225,13 @@ void AchievementScene::OnUpdate(float dt, GameContext& context)
     }
     if (context.Input.IsKeyDown(KeyCode::Down)) m_scrollY += 420.0f * dt;
     if (context.Input.IsKeyDown(KeyCode::Up)) m_scrollY -= 420.0f * dt;
+    const float gpScrollY = context.Input.GetGamepadMoveY();
+    const float gpRightY = context.Input.GetGamepadRightStickY();
+    const float stickScroll = (std::abs(gpRightY) > std::abs(gpScrollY)) ? gpRightY : gpScrollY;
+    if (std::abs(stickScroll) > 0.15f)
+    {
+        m_scrollY += stickScroll * 520.0f * dt;
+    }
     ClampScroll(viewSize);
 
     if (!context.Input.IsMouseButtonPress(MouseButton::Left)) return;

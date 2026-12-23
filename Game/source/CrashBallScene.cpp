@@ -606,11 +606,17 @@ void CrashBallScene::UpdatePlayerControl(float dt, GameContext& context)
     if (context.Input.IsKeyDown(KeyCode::Q) || context.Input.IsKeyDown(KeyCode::A) || context.Input.IsKeyDown(KeyCode::Left))  moveDir -= 1.0f;
     if (context.Input.IsKeyDown(KeyCode::D) || context.Input.IsKeyDown(KeyCode::Right)) moveDir += 1.0f;
 
+    const float gpX = context.Input.GetGamepadMoveX();
+    if (std::abs(gpX) > 0.05f)
+    {
+        moveDir = gpX;
+    }
+
     if (std::abs(moveDir) > 0.01f)
     {
         p1.Offset = std::clamp(p1.Offset + moveDir * 760.0f * dt, -limit, limit);
     }
-    else
+    else if (!context.Input.IsJoystickConnected(0))
     {
         auto [mx, my] = context.Input.GetMousePosition();
         if (mx > m_arenaCenter.X - m_arenaHalf - 160.0f && mx < m_arenaCenter.X + m_arenaHalf + 160.0f)
@@ -620,7 +626,9 @@ void CrashBallScene::UpdatePlayerControl(float dt, GameContext& context)
         }
     }
 
-    if (context.Input.IsKeyPress(KeyCode::Space) || context.Input.IsMouseButtonPress(MouseButton::Left))
+    if (context.Input.IsKeyPress(KeyCode::Space) || context.Input.IsMouseButtonPress(MouseButton::Left) ||
+        context.Input.IsJoystickButtonPress(0, 0) || context.Input.IsJoystickButtonPress(0, 5) ||
+        context.Input.IsGamepadRightTriggerTriggered())
     {
         TriggerPlayerBoostKick(0, context);
     }
@@ -1149,19 +1157,19 @@ void CrashBallScene::UpdateMatch(float dt, GameContext& context)
 
 void CrashBallScene::UpdatePauseInput(GameContext& context)
 {
-    if (context.Input.IsKeyPress(KeyCode::Escape) || context.Input.IsKeyPress(KeyCode::P))
+    if (context.Input.IsMenuCancelTriggered() || context.Input.IsKeyPress(KeyCode::P) || context.Input.IsJoystickButtonPress(0, 7))
     {
         m_phase = Phase::Playing;
         if (m_sfxClick != 0) context.Audio.PlaySfx(m_sfxClick, 60.0f, 1.05f);
         return;
     }
-    if (context.Input.IsKeyPress(KeyCode::Up) || context.Input.IsKeyPress(KeyCode::Z) ||
-        context.Input.IsKeyPress(KeyCode::Down) || context.Input.IsKeyPress(KeyCode::S))
+    if (context.Input.IsMenuUpTriggered() || context.Input.IsKeyPress(KeyCode::Z) ||
+        context.Input.IsMenuDownTriggered() || context.Input.IsKeyPress(KeyCode::S))
     {
         m_uiChoice = (m_uiChoice == 0) ? 1 : 0;
         if (m_sfxClick != 0) context.Audio.PlaySfx(m_sfxClick, 55.0f);
     }
-    if (context.Input.IsKeyPress(KeyCode::Enter) || context.Input.IsKeyPress(KeyCode::Space))
+    if (context.Input.IsMenuSelectTriggered())
     {
         if (m_uiChoice == 0) m_phase = Phase::Playing;
         else ExitToMenu(context);
@@ -1189,15 +1197,15 @@ void CrashBallScene::UpdatePauseInput(GameContext& context)
 
 void CrashBallScene::UpdateMatchOverInput(GameContext& context)
 {
-    if (context.Input.IsKeyPress(KeyCode::Left) || context.Input.IsKeyPress(KeyCode::Q) ||
-        context.Input.IsKeyPress(KeyCode::Right) || context.Input.IsKeyPress(KeyCode::D) ||
-        context.Input.IsKeyPress(KeyCode::Up) || context.Input.IsKeyPress(KeyCode::Z) ||
-        context.Input.IsKeyPress(KeyCode::Down) || context.Input.IsKeyPress(KeyCode::S))
+    if (context.Input.IsMenuLeftTriggered() || context.Input.IsKeyPress(KeyCode::Q) ||
+        context.Input.IsMenuRightTriggered() || context.Input.IsKeyPress(KeyCode::D) ||
+        context.Input.IsMenuUpTriggered() || context.Input.IsKeyPress(KeyCode::Z) ||
+        context.Input.IsMenuDownTriggered() || context.Input.IsKeyPress(KeyCode::S))
     {
         m_uiChoice = (m_uiChoice == 0) ? 1 : 0;
         if (m_sfxClick != 0) context.Audio.PlaySfx(m_sfxClick, 55.0f);
     }
-    if (context.Input.IsKeyPress(KeyCode::Enter) || context.Input.IsKeyPress(KeyCode::Space))
+    if (context.Input.IsMenuSelectTriggered())
     {
         if (m_uiChoice == 0)
         {
@@ -1207,7 +1215,7 @@ void CrashBallScene::UpdateMatchOverInput(GameContext& context)
         else ExitToMenu(context);
         return;
     }
-    if (context.Input.IsKeyPress(KeyCode::Escape)) { ExitToMenu(context); return; }
+    if (context.Input.IsMenuCancelTriggered()) { ExitToMenu(context); return; }
 
     const Vector2f view = context.Render.GetLogicalViewSize();
     auto [mx, my] = context.Input.GetMousePosition();

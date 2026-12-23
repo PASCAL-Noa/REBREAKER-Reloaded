@@ -133,16 +133,30 @@ public:
     /** @brief Returns whether menu cancel/back triggered via keyboard or gamepad. @return `true` if triggered. */
     [[nodiscard]] bool IsMenuCancelTriggered() const;
 
-    /** @brief Returns deadzone-filtered vertical reading from the right analog stick. @param id Joystick index. @return Normalized right stick Y. */
+    /** @brief Returns deadzone-filtered horizontal reading from the right analog stick. @param id Joystick index. @return Normalized right stick X in `[-1.0f, 1.0f]`. */
+    [[nodiscard]] float GetGamepadRightStickX(unsigned int id = 0) const;
+    /** @brief Returns deadzone-filtered vertical reading from the right analog stick. @param id Joystick index. @return Normalized right stick Y in `[-1.0f, 1.0f]`. */
     [[nodiscard]] float GetGamepadRightStickY(unsigned int id = 0) const;
     /** @brief Edge-triggered check for right stick flicked up. @param id Joystick index. @return `true` if triggered. */
     [[nodiscard]] bool IsGamepadRightStickUpTriggered(unsigned int id = 0) const;
     /** @brief Edge-triggered check for right stick flicked down. @param id Joystick index. @return `true` if triggered. */
     [[nodiscard]] bool IsGamepadRightStickDownTriggered(unsigned int id = 0) const;
+    /** @brief Edge-triggered check for right stick flicked left. @param id Joystick index. @return `true` if triggered. */
+    [[nodiscard]] bool IsGamepadRightStickLeftTriggered(unsigned int id = 0) const;
+    /** @brief Edge-triggered check for right stick flicked right. @param id Joystick index. @return `true` if triggered. */
+    [[nodiscard]] bool IsGamepadRightStickRightTriggered(unsigned int id = 0) const;
     /** @brief Edge-triggered check for left bumper (LB). @param id Joystick index. @return `true` if triggered. */
     [[nodiscard]] bool IsGamepadLeftBumperTriggered(unsigned int id = 0) const;
     /** @brief Edge-triggered check for right bumper (RB). @param id Joystick index. @return `true` if triggered. */
     [[nodiscard]] bool IsGamepadRightBumperTriggered(unsigned int id = 0) const;
+    /** @brief Checks whether left trigger (LT) is currently held. @param id Joystick index. @return `true` while held. */
+    [[nodiscard]] bool IsGamepadLeftTriggerActive(unsigned int id = 0) const;
+    /** @brief Checks whether right trigger (RT) is currently held. @param id Joystick index. @return `true` while held. */
+    [[nodiscard]] bool IsGamepadRightTriggerActive(unsigned int id = 0) const;
+    /** @brief Edge-triggered check for left trigger (LT) press. @param id Joystick index. @return `true` on trigger frame. */
+    [[nodiscard]] bool IsGamepadLeftTriggerTriggered(unsigned int id = 0) const;
+    /** @brief Edge-triggered check for right trigger (RT) press. @param id Joystick index. @return `true` on trigger frame. */
+    [[nodiscard]] bool IsGamepadRightTriggerTriggered(unsigned int id = 0) const;
 
     /** @brief Polls whether @p action is currently held across remapped keyboard and gamepad bindings. @param action Logical action. @return `true` while active. */
     [[nodiscard]] bool IsActionActive(InputAction action) const;

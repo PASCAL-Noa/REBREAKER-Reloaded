@@ -320,7 +320,8 @@ void MenuScene::OnUpdate(float dt, GameContext& context)
         return;
     }
 
-    // Preview scene shortcut (accessible anywhere from menu / workshop)
+#ifdef REBREAKER_DEBUG_TOOLS
+    // Preview scene shortcut (developer debug builds only)
     if (!m_settingsController.IsRebinding() && !m_showDescriptionModal && (context.Input.IsKeyPress(KeyCode::P) || context.Input.IsKeyPress(KeyCode::F1) || context.Input.IsKeyPress(KeyCode::F10)))
     {
         if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 16.0f);
@@ -345,6 +346,7 @@ void MenuScene::OnUpdate(float dt, GameContext& context)
         context.Scenes.LoadScene<PreviewScene>();
         return;
     }
+#endif
 
     // Description Modal Exclusive Interaction Mode
     if (m_showDescriptionModal)
@@ -353,8 +355,8 @@ void MenuScene::OnUpdate(float dt, GameContext& context)
         const float screenCenterX = viewSize.X * 0.5f;
         const float screenCenterY = viewSize.Y * 0.5f;
 
-        // Escape or Gamepad B closes description modal
-        if (context.Input.IsMenuCancelTriggered())
+        // Escape or Gamepad B / A closes description modal
+        if (context.Input.IsMenuCancelTriggered() || context.Input.IsMenuSelectTriggered())
         {
             CloseDescriptionModal();
             return;
@@ -395,9 +397,14 @@ void MenuScene::OnUpdate(float dt, GameContext& context)
         return; // Exclusivity: skip all other scene logic and UISystem::OnUpdate
     }
 
-    // Escape or Gamepad B closes any open sub-panel or modal, or returns to main
+    // Escape or Gamepad B closes any open dropdown first, then any open sub-panel or modal
     if (context.Input.IsMenuCancelTriggered())
     {
+        if (UISystem::CloseOpenDropdowns(m_registry))
+        {
+            if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 16.0f);
+            return;
+        }
         if (m_activeModal != NULL_ENTITY)
         {
             CloseModals();
@@ -411,14 +418,17 @@ void MenuScene::OnUpdate(float dt, GameContext& context)
         UpdateCampaignPreviewSimulation(dt);
         UpdateTVControls(dt, context);
         UpdateProfilePreviewSimulation(dt, context);
+#ifdef REBREAKER_DEBUG_TOOLS
         if (context.Input.IsKeyPress(KeyCode::Tab))
         {
             OpenModal(m_debugCanvas);
             return;
         }
+#endif
     }
 
-    // Direct developer jump keys
+#ifdef REBREAKER_DEBUG_TOOLS
+    // Direct developer jump keys (developer debug builds only)
     if (context.Input.IsKeyPress(KeyCode::F1) || (m_activeModal == NULL_ENTITY && context.Input.IsKeyPress(KeyCode::Num1)))
     {
         context.Scenes.LoadScene<SandBox>();
@@ -464,12 +474,26 @@ void MenuScene::OnUpdate(float dt, GameContext& context)
         context.Scenes.LoadScene<LevelSelectScene>();
         return;
     }
+#endif
 
-    // Workshop Upgrades Scrolling (Mouse Wheel & Keyboard)
+    // Workshop Tab Switch (Gamepad LB / RB)
+    if (m_activeModal == m_workshopCanvas && !m_showDescriptionModal)
+    {
+        if (context.Input.IsGamepadLeftBumperTriggered() || context.Input.IsGamepadRightBumperTriggered())
+        {
+            Entity nextTab = (m_workshopActiveTabCanvas == m_workshopUpgradesCanvas)
+                ? m_workshopUltimatesCanvas
+                : m_workshopUpgradesCanvas;
+            OpenWorkshopTab(nextTab);
+            if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 16.0f);
+        }
+    }
+
+    // Workshop Upgrades Scrolling (Mouse Wheel, Keyboard & Gamepad Right Stick / Triggers)
     if (m_activeModal == m_workshopCanvas && m_workshopActiveTabCanvas == m_workshopUpgradesCanvas && !m_showDescriptionModal)
     {
         float wheel = context.Input.GetMouseWheelDelta();
-        if (wheel > 0.05f)
+        if (wheel > 0.05f || context.Input.IsGamepadRightStickUpTriggered() || context.Input.IsGamepadLeftTriggerTriggered())
         {
             if (m_workshopScrollRow > 0)
             {
@@ -477,7 +501,7 @@ void MenuScene::OnUpdate(float dt, GameContext& context)
                 RefreshWorkshopUI();
             }
         }
-        else if (wheel < -0.05f)
+        else if (wheel < -0.05f || context.Input.IsGamepadRightStickDownTriggered() || context.Input.IsGamepadRightTriggerTriggered())
         {
             if (m_workshopScrollRow < 2)
             {
@@ -486,7 +510,7 @@ void MenuScene::OnUpdate(float dt, GameContext& context)
             }
         }
 
-        if (context.Input.IsKeyPress(KeyCode::Up) || context.Input.IsKeyPress(KeyCode::PageUp))
+        if (context.Input.IsKeyPress(KeyCode::PageUp))
         {
             if (m_workshopScrollRow > 0)
             {
@@ -494,7 +518,7 @@ void MenuScene::OnUpdate(float dt, GameContext& context)
                 RefreshWorkshopUI();
             }
         }
-        else if (context.Input.IsKeyPress(KeyCode::Down) || context.Input.IsKeyPress(KeyCode::PageDown))
+        else if (context.Input.IsKeyPress(KeyCode::PageDown))
         {
             if (m_workshopScrollRow < 2)
             {
@@ -506,14 +530,14 @@ void MenuScene::OnUpdate(float dt, GameContext& context)
 
     if (m_activeModal == m_leaderboardCanvas)
     {
-        if (context.Input.IsKeyPress(KeyCode::Left) || context.Input.IsKeyPress(KeyCode::A))
+        if (context.Input.IsMenuLeftTriggered() || context.Input.IsKeyPress(KeyCode::A) || context.Input.IsGamepadLeftBumperTriggered())
         {
             if (m_leaderboardActiveCategory != LeaderboardCategory::Campaign)
             {
                 SetLeaderboardTab(LeaderboardCategory::Campaign);
             }
         }
-        else if (context.Input.IsKeyPress(KeyCode::Right) || context.Input.IsKeyPress(KeyCode::D))
+        else if (context.Input.IsMenuRightTriggered() || context.Input.IsKeyPress(KeyCode::D) || context.Input.IsGamepadRightBumperTriggered())
         {
             if (m_leaderboardActiveCategory != LeaderboardCategory::Endless)
             {
@@ -2278,12 +2302,14 @@ void MenuScene::UpdateTVControls(float dt, GameContext& context)
         adjustVolume(wheelDelta * 5.0f);
     }
 
-    // Volume keys: + / - / = / _
-    if (context.Input.IsKeyPress(KeyCode::Add) || context.Input.IsKeyPress(KeyCode::Equal))
+    // Volume keys: + / - / = / _ and Gamepad LT / RT
+    if (context.Input.IsKeyPress(KeyCode::Add) || context.Input.IsKeyPress(KeyCode::Equal) ||
+        context.Input.IsGamepadRightTriggerTriggered())
     {
         adjustVolume(5.0f);
     }
-    if (context.Input.IsKeyPress(KeyCode::Subtract) || context.Input.IsKeyPress(KeyCode::Hyphen))
+    if (context.Input.IsKeyPress(KeyCode::Subtract) || context.Input.IsKeyPress(KeyCode::Hyphen) ||
+        context.Input.IsGamepadLeftTriggerTriggered())
     {
         adjustVolume(-5.0f);
     }
@@ -2308,12 +2334,14 @@ void MenuScene::UpdateTVControls(float dt, GameContext& context)
         CycleChannel(-1, context);
     }
 
-    // Channel switch keys: PageUp / PageDown / [ / ]
-    if (context.Input.IsKeyPress(KeyCode::PageUp) || context.Input.IsKeyPress(KeyCode::RBracket))
+    // Channel switch keys: PageUp / PageDown / [ / ] and Gamepad LB / RB
+    if (context.Input.IsKeyPress(KeyCode::PageUp) || context.Input.IsKeyPress(KeyCode::RBracket) ||
+        context.Input.IsGamepadRightBumperTriggered())
     {
         CycleChannel(1, context);
     }
-    if (context.Input.IsKeyPress(KeyCode::PageDown) || context.Input.IsKeyPress(KeyCode::LBracket))
+    if (context.Input.IsKeyPress(KeyCode::PageDown) || context.Input.IsKeyPress(KeyCode::LBracket) ||
+        context.Input.IsGamepadLeftBumperTriggered())
     {
         CycleChannel(-1, context);
     }
@@ -2408,8 +2436,8 @@ void MenuScene::UpdateTVControls(float dt, GameContext& context)
         return;
     }
 
-    // 9. Escape / Gamepad B brings up Power Off dialog
-    if (context.Input.IsMenuCancelTriggered())
+    // 9. Escape / Gamepad B / Start brings up Power Off dialog
+    if (context.Input.IsMenuCancelTriggered() || context.Input.IsJoystickButtonPress(0, 7))
     {
         m_showPowerOffDialog = true;
         m_powerDialogChoice = 0;

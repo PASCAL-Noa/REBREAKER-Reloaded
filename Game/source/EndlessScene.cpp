@@ -405,12 +405,12 @@ void EndlessScene::OnUpdate(float dt, GameContext& context)
         m_draftAnimProgress = std::min(1.0f, m_draftAnimProgress + 8.0f * dt);
 
         // Keyboard & Gamepad Selection
-        if (context.Input.IsKeyPress(KeyCode::Left) || context.Input.IsKeyPress(KeyCode::A) || context.Input.IsMenuLeftTriggered())
+        if (context.Input.IsKeyPress(KeyCode::A) || context.Input.IsMenuLeftTriggered() || context.Input.IsGamepadLeftBumperTriggered())
         {
             m_selectedDraftIndex = (m_selectedDraftIndex > 0) ? (m_selectedDraftIndex - 1) : 2;
             if (m_bounceSfxId != 0 && m_audioEnabled) PlaySfx(m_bounceSfxId, 25.0f, 1.4f);
         }
-        else if (context.Input.IsKeyPress(KeyCode::Right) || context.Input.IsKeyPress(KeyCode::D) || context.Input.IsMenuRightTriggered())
+        else if (context.Input.IsKeyPress(KeyCode::D) || context.Input.IsMenuRightTriggered() || context.Input.IsGamepadRightBumperTriggered())
         {
             m_selectedDraftIndex = (m_selectedDraftIndex + 1) % 3;
             if (m_bounceSfxId != 0 && m_audioEnabled) PlaySfx(m_bounceSfxId, 25.0f, 1.4f);
@@ -430,12 +430,12 @@ void EndlessScene::OnUpdate(float dt, GameContext& context)
             SelectDraftCard(2);
             return;
         }
-        else if (context.Input.IsKeyPress(KeyCode::Enter) || context.Input.IsKeyPress(KeyCode::Space) || context.Input.IsMenuSelectTriggered())
+        else if (context.Input.IsMenuSelectTriggered())
         {
             SelectDraftCard(m_selectedDraftIndex);
             return;
         }
-        else if (context.Input.IsKeyPress(KeyCode::R))
+        else if (context.Input.IsKeyPress(KeyCode::R) || context.Input.IsJoystickButtonPress(0, 2) || context.Input.IsJoystickButtonPress(0, 3))
         {
             RerollDraft();
         }

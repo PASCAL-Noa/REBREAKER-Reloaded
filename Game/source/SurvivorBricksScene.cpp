@@ -477,40 +477,70 @@ void SurvivorBricksScene::UpdateGameplay(float dt, GameContext& context)
     if (m_invincibleTimer > 0.0f) m_invincibleTimer = std::max(0.0f, m_invincibleTimer - dt);
     if (m_fireCooldown > 0.0f) m_fireCooldown = std::max(0.0f, m_fireCooldown - dt);
 
-    // 1. Open-World 360-degree Paddle Movement (ZQSD / Arrow keys)
+    // 1. Open-World 360-degree Paddle Movement (ZQSD / Arrow keys / Gamepad Left Stick & D-Pad)
     Vector2f moveDir{0.0f, 0.0f};
     if (context.Input.IsKeyDown(KeyCode::Q) || context.Input.IsKeyDown(KeyCode::Left))  moveDir.X -= 1.0f;
     if (context.Input.IsKeyDown(KeyCode::D) || context.Input.IsKeyDown(KeyCode::Right)) moveDir.X += 1.0f;
     if (context.Input.IsKeyDown(KeyCode::Z) || context.Input.IsKeyDown(KeyCode::Up))    moveDir.Y -= 1.0f;
     if (context.Input.IsKeyDown(KeyCode::S) || context.Input.IsKeyDown(KeyCode::Down))  moveDir.Y += 1.0f;
 
+    const float gpX = context.Input.GetGamepadMoveX();
+    const float gpY = context.Input.GetGamepadMoveY();
+    const bool usingGamepadMove = (std::abs(gpX) > 0.05f || std::abs(gpY) > 0.05f);
+    if (usingGamepadMove)
+    {
+        moveDir = Vector2f{gpX, gpY};
+    }
+
     const float moveLen = moveDir.Length();
     if (moveLen > 0.01f)
     {
-        moveDir = moveDir / moveLen;
-        m_playerPos += moveDir * (m_moveSpeed * dt);
+        const Vector2f normMove = moveDir / moveLen;
+        const float mag = std::min(1.0f, moveLen);
+        m_playerPos += normMove * (m_moveSpeed * mag * dt);
         m_playerPos.X = std::clamp(m_playerPos.X, -kWorldHalfSize + 60.0f, kWorldHalfSize - 60.0f);
         m_playerPos.Y = std::clamp(m_playerPos.Y, -kWorldHalfSize + 60.0f, kWorldHalfSize - 60.0f);
+        moveDir = normMove;
     }
 
     m_cameraPos += (m_playerPos - m_cameraPos) * std::min(1.0f, dt * 8.5f);
 
-    const Vector2f viewSize = context.Render.GetLogicalViewSize();
-    auto [mx, my] = context.Input.GetMousePosition();
-    const Vector2f mouseWorld = m_cameraPos + (Vector2f{mx, my} - viewSize * 0.5f);
-    const Vector2f toMouse = mouseWorld - m_playerPos;
-    if (toMouse.Length() > 14.0f)
+    // Twin-stick aiming with Right Stick, fallback to movement direction on gamepad or mouse cursor
+    const float rsX = context.Input.GetGamepadRightStickX();
+    const float rsY = context.Input.GetGamepadRightStickY();
+    const Vector2f rsVec{rsX, rsY};
+    if (rsVec.Length() > 0.2f)
     {
-        m_playerAimDir = toMouse.Normalized();
+        m_playerAimDir = rsVec.Normalized();
+    }
+    else if (usingGamepadMove && moveLen > 0.01f)
+    {
+        m_playerAimDir = moveDir;
+    }
+    else if (!context.Input.IsJoystickConnected(0))
+    {
+        const Vector2f viewSize = context.Render.GetLogicalViewSize();
+        auto [mx, my] = context.Input.GetMousePosition();
+        const Vector2f mouseWorld = m_cameraPos + (Vector2f{mx, my} - viewSize * 0.5f);
+        const Vector2f toMouse = mouseWorld - m_playerPos;
+        if (toMouse.Length() > 14.0f)
+        {
+            m_playerAimDir = toMouse.Normalized();
+        }
+        else if (moveLen > 0.01f)
+        {
+            m_playerAimDir = moveDir;
+        }
     }
     else if (moveLen > 0.01f)
     {
         m_playerAimDir = moveDir;
     }
 
-    // 2. Fire Energy Balls with SPACE (or Left Mouse Button)
+    // 2. Fire Energy Balls with SPACE, Left Mouse Button, Gamepad A, RB or RT
     if ((context.Input.IsKeyDown(KeyCode::Space) || context.Input.IsMouseButtonDown(MouseButton::Left) ||
-         context.Input.IsJoystickButtonDown(0, 0)) && m_fireCooldown <= 0.0f)
+         context.Input.IsJoystickButtonDown(0, 0) || context.Input.IsJoystickButtonDown(0, 5) ||
+         context.Input.IsGamepadRightTriggerActive()) && m_fireCooldown <= 0.0f)
     {
         FirePlayerBalls(context);
     }
@@ -1278,12 +1308,12 @@ void SurvivorBricksScene::ApplyUpgrade(UpgradeId id, GameContext& context)
 
 void SurvivorBricksScene::UpdateLevelUpInput(GameContext& context)
 {
-    if (context.Input.IsKeyPress(KeyCode::Left) || context.Input.IsKeyPress(KeyCode::Q))
+    if (context.Input.IsMenuLeftTriggered() || context.Input.IsKeyPress(KeyCode::Q) || context.Input.IsGamepadLeftBumperTriggered())
     {
         m_uiChoice = (m_uiChoice + 2) % 3;
         if (m_sfxClick != 0) context.Audio.PlaySfx(m_sfxClick, 55.0f);
     }
-    else if (context.Input.IsKeyPress(KeyCode::Right) || context.Input.IsKeyPress(KeyCode::D))
+    else if (context.Input.IsMenuRightTriggered() || context.Input.IsKeyPress(KeyCode::D) || context.Input.IsGamepadRightBumperTriggered())
     {
         m_uiChoice = (m_uiChoice + 1) % 3;
         if (m_sfxClick != 0) context.Audio.PlaySfx(m_sfxClick, 55.0f);
@@ -1291,7 +1321,7 @@ void SurvivorBricksScene::UpdateLevelUpInput(GameContext& context)
     if (context.Input.IsKeyPress(KeyCode::Num1)) { ApplyUpgrade(m_draftOptions[0].Id, context); return; }
     if (context.Input.IsKeyPress(KeyCode::Num2)) { ApplyUpgrade(m_draftOptions[1].Id, context); return; }
     if (context.Input.IsKeyPress(KeyCode::Num3)) { ApplyUpgrade(m_draftOptions[2].Id, context); return; }
-    if (context.Input.IsKeyPress(KeyCode::Enter) || context.Input.IsKeyPress(KeyCode::Space))
+    if (context.Input.IsMenuSelectTriggered())
     {
         ApplyUpgrade(m_draftOptions[static_cast<size_t>(m_uiChoice)].Id, context);
         return;
@@ -1320,19 +1350,19 @@ void SurvivorBricksScene::UpdateLevelUpInput(GameContext& context)
 
 void SurvivorBricksScene::UpdatePauseInput(GameContext& context)
 {
-    if (context.Input.IsKeyPress(KeyCode::Escape) || context.Input.IsKeyPress(KeyCode::P))
+    if (context.Input.IsMenuCancelTriggered() || context.Input.IsKeyPress(KeyCode::P) || context.Input.IsJoystickButtonPress(0, 7))
     {
         m_phase = Phase::Playing;
         if (m_sfxClick != 0) context.Audio.PlaySfx(m_sfxClick, 60.0f, 1.05f);
         return;
     }
-    if (context.Input.IsKeyPress(KeyCode::Up) || context.Input.IsKeyPress(KeyCode::Z) ||
-        context.Input.IsKeyPress(KeyCode::Down) || context.Input.IsKeyPress(KeyCode::S))
+    if (context.Input.IsMenuUpTriggered() || context.Input.IsKeyPress(KeyCode::Z) ||
+        context.Input.IsMenuDownTriggered() || context.Input.IsKeyPress(KeyCode::S))
     {
         m_uiChoice = (m_uiChoice == 0) ? 1 : 0;
         if (m_sfxClick != 0) context.Audio.PlaySfx(m_sfxClick, 55.0f);
     }
-    if (context.Input.IsKeyPress(KeyCode::Enter) || context.Input.IsKeyPress(KeyCode::Space))
+    if (context.Input.IsMenuSelectTriggered())
     {
         if (m_uiChoice == 0) m_phase = Phase::Playing;
         else ExitToMenu(context);
@@ -1360,15 +1390,15 @@ void SurvivorBricksScene::UpdatePauseInput(GameContext& context)
 
 void SurvivorBricksScene::UpdateGameOverInput(GameContext& context)
 {
-    if (context.Input.IsKeyPress(KeyCode::Up) || context.Input.IsKeyPress(KeyCode::Z) ||
-        context.Input.IsKeyPress(KeyCode::Down) || context.Input.IsKeyPress(KeyCode::S) ||
-        context.Input.IsKeyPress(KeyCode::Left) || context.Input.IsKeyPress(KeyCode::Q) ||
-        context.Input.IsKeyPress(KeyCode::Right) || context.Input.IsKeyPress(KeyCode::D))
+    if (context.Input.IsMenuUpTriggered() || context.Input.IsKeyPress(KeyCode::Z) ||
+        context.Input.IsMenuDownTriggered() || context.Input.IsKeyPress(KeyCode::S) ||
+        context.Input.IsMenuLeftTriggered() || context.Input.IsKeyPress(KeyCode::Q) ||
+        context.Input.IsMenuRightTriggered() || context.Input.IsKeyPress(KeyCode::D))
     {
         m_uiChoice = (m_uiChoice == 0) ? 1 : 0;
         if (m_sfxClick != 0) context.Audio.PlaySfx(m_sfxClick, 55.0f);
     }
-    if (context.Input.IsKeyPress(KeyCode::Enter) || context.Input.IsKeyPress(KeyCode::Space))
+    if (context.Input.IsMenuSelectTriggered())
     {
         if (m_uiChoice == 0)
         {
@@ -1382,7 +1412,7 @@ void SurvivorBricksScene::UpdateGameOverInput(GameContext& context)
         }
         return;
     }
-    if (context.Input.IsKeyPress(KeyCode::Escape))
+    if (context.Input.IsMenuCancelTriggered())
     {
         ExitToMenu(context);
         return;

@@ -456,7 +456,7 @@ bool InputManager::IsGamepadActionTriggered(InputAction action, unsigned int id)
             return GetGamepadMoveX(id) > 0.4f || isMappedBtnPress;
         case InputAction::LaunchBall:
         case InputAction::FireLaser:
-            return isMappedBtnPress || IsJoystickButtonPress(id, 0);
+            return isMappedBtnPress || IsJoystickButtonPress(id, 0) || IsGamepadRightTriggerTriggered(id);
         case InputAction::Pause:
             return isMappedBtnPress || IsJoystickButtonPress(id, 7);
         default:
@@ -511,6 +511,22 @@ int InputManager::GetAnyGamepadInputTriggered(unsigned int id) const
     return -1;
 }
 
+float InputManager::GetGamepadRightStickX(unsigned int id) const
+{
+    if (id >= MAX_JOYSTICKS || !m_joystickConnected[id])
+    {
+        return 0.0f;
+    }
+    constexpr float deadzone = 25.0f;
+    const float stickX = m_joystickAxes[id][4];
+    if (std::abs(stickX) > deadzone)
+    {
+        return std::clamp((stickX > 0.0f) ? (stickX - deadzone) / (100.0f - deadzone)
+                                          : (stickX + deadzone) / (100.0f - deadzone), -1.0f, 1.0f);
+    }
+    return 0.0f;
+}
+
 float InputManager::GetGamepadRightStickY(unsigned int id) const
 {
     if (id >= MAX_JOYSTICKS || !m_joystickConnected[id])
@@ -525,8 +541,8 @@ float InputManager::GetGamepadRightStickY(unsigned int id) const
     }
     if (std::abs(stickY) > deadzone)
     {
-        return (stickY > 0.0f) ? (stickY - deadzone) / (100.0f - deadzone)
-                               : (stickY + deadzone) / (100.0f - deadzone);
+        return std::clamp((stickY > 0.0f) ? (stickY - deadzone) / (100.0f - deadzone)
+                                          : (stickY + deadzone) / (100.0f - deadzone), -1.0f, 1.0f);
     }
     return 0.0f;
 }
@@ -549,6 +565,24 @@ bool InputManager::IsGamepadRightStickDownTriggered(unsigned int id) const
     return curr && !prev;
 }
 
+bool InputManager::IsGamepadRightStickLeftTriggered(unsigned int id) const
+{
+    if (id >= MAX_JOYSTICKS || !m_joystickConnected[id]) return false;
+    constexpr float threshold = 40.0f;
+    const bool curr = m_joystickAxes[id][4] < -threshold;
+    const bool prev = m_previousJoyAxes[id][4] < -threshold;
+    return curr && !prev;
+}
+
+bool InputManager::IsGamepadRightStickRightTriggered(unsigned int id) const
+{
+    if (id >= MAX_JOYSTICKS || !m_joystickConnected[id]) return false;
+    constexpr float threshold = 40.0f;
+    const bool curr = m_joystickAxes[id][4] > threshold;
+    const bool prev = m_previousJoyAxes[id][4] > threshold;
+    return curr && !prev;
+}
+
 bool InputManager::IsGamepadLeftBumperTriggered(unsigned int id) const
 {
     return IsJoystickButtonPress(id, 4);
@@ -557,6 +591,30 @@ bool InputManager::IsGamepadLeftBumperTriggered(unsigned int id) const
 bool InputManager::IsGamepadRightBumperTriggered(unsigned int id) const
 {
     return IsJoystickButtonPress(id, 5);
+}
+
+bool InputManager::IsGamepadLeftTriggerActive(unsigned int id) const
+{
+    if (id >= MAX_JOYSTICKS || !m_joystickConnected[id]) return false;
+    return m_joystickAxes[id][2] < -40.0f;
+}
+
+bool InputManager::IsGamepadRightTriggerActive(unsigned int id) const
+{
+    if (id >= MAX_JOYSTICKS || !m_joystickConnected[id]) return false;
+    return m_joystickAxes[id][2] > 40.0f;
+}
+
+bool InputManager::IsGamepadLeftTriggerTriggered(unsigned int id) const
+{
+    if (id >= MAX_JOYSTICKS || !m_joystickConnected[id]) return false;
+    return (m_joystickAxes[id][2] < -40.0f) && !(m_previousJoyAxes[id][2] < -40.0f);
+}
+
+bool InputManager::IsGamepadRightTriggerTriggered(unsigned int id) const
+{
+    if (id >= MAX_JOYSTICKS || !m_joystickConnected[id]) return false;
+    return (m_joystickAxes[id][2] > 40.0f) && !(m_previousJoyAxes[id][2] > 40.0f);
 }
 
 bool InputManager::IsActionActive(InputAction action) const

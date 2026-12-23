@@ -835,6 +835,7 @@ void GameScene::OnUpdate(const float dt, GameContext& context)
         bool canSpaceTrigger = m_stuckBalls.empty();
         if ((canSpaceTrigger && context.Input.IsKeyPress(KeyCode::Space)) ||
             context.Input.IsJoystickButtonPress(0, 2) ||
+            context.Input.IsJoystickButtonPress(0, 3) ||
             context.Input.IsJoystickButtonPress(0, 5))
         {
             TryTriggerUltimate();
@@ -2685,6 +2686,10 @@ void GameScene::FullReset()
 
 void GameScene::HandleInput(const float /*dt*/, const GameContext& context)
 {
+#ifndef REBREAKER_DEBUG_TOOLS
+    (void)context;
+    return;
+#else
     if (context.Input.IsKeyPress(KeyCode::F))
     {
         bool shader = context.Rules.GetRule(Rule::Graphics::EnableShader);
@@ -2816,6 +2821,7 @@ void GameScene::HandleInput(const float /*dt*/, const GameContext& context)
         const bool curEvents = context.Rules.GetRule(Rule::Gameplay::ArenaEventsEnabled);
         context.Rules.SetRule(Rule::Gameplay::ArenaEventsEnabled, !curEvents);
     }
+#endif
 }
 
 void GameScene::ResetBallAndPaddle(bool smooth)

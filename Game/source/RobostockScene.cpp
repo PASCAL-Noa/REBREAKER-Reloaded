@@ -207,13 +207,13 @@ void RobostockScene::HandleModalInput(GameContext& context)
         m_modalTextBuffer.pop_back();
     }
 
-    if (context.Input.IsKeyPress(KeyCode::Enter))
+    if (context.Input.IsKeyPress(KeyCode::Enter) || context.Input.IsJoystickButtonPress(0, 0) || context.Input.IsJoystickButtonPress(0, 7))
     {
         ConfirmModal(context);
         return;
     }
 
-    if (context.Input.IsKeyPress(KeyCode::Escape))
+    if (context.Input.IsMenuCancelTriggered())
     {
         m_modalMode = ModalMode::None;
         if (m_switchSfxId != 0) context.Audio.PlaySfx(m_switchSfxId, 14.0f);
@@ -253,8 +253,8 @@ void RobostockScene::HandleInput(GameContext& context)
     const bool leftPress = context.Input.IsMouseButtonPress(MouseButton::Left);
     const bool leftDown = context.Input.IsMouseButtonDown(MouseButton::Left);
 
-    // 1. Escape -> Return to TV Channel Grid on CH 06 ROBOSTOCK
-    if (context.Input.IsKeyPress(KeyCode::Escape))
+    // 1. Escape / Gamepad B -> Return to TV Channel Grid on CH 06 ROBOSTOCK
+    if (context.Input.IsMenuCancelTriggered())
     {
         if (m_switchSfxId != 0) context.Audio.PlaySfx(m_switchSfxId, 14.0f);
         MenuScene::SetReturnChannelType(ChannelType::Robostock);
@@ -393,13 +393,97 @@ void RobostockScene::HandleInput(GameContext& context)
         m_vaultPage = std::clamp(m_vaultPage - (wheel > 0.0f ? 1 : -1), 0, totalPages - 1);
     }
 
-    // Keyboard Enter -> Play selected level
-    if (context.Input.IsKeyPress(KeyCode::Enter) && m_selectedLevelIdx >= 0 && m_selectedLevelIdx < static_cast<int>(levels.size()))
+    // Gamepad LB / RB -> Switch between CUSTOM and CAMPAIGN Vault tabs
+    if (context.Input.IsGamepadLeftBumperTriggered() || context.Input.IsGamepadRightBumperTriggered())
+    {
+        m_vaultSection = (m_vaultSection == VaultSection::Custom) ? VaultSection::Campaign : VaultSection::Custom;
+        m_vaultPage = 0;
+        const auto& nextLevels = GetActiveVaultLevels();
+        m_selectedLevelIdx = nextLevels.empty() ? -1 : 0;
+        if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 16.0f);
+        return;
+    }
+
+    // Gamepad & Keyboard 3x3 Cartridge Grid Navigation
+    if (!levels.empty())
+    {
+        const int totalLevels = static_cast<int>(levels.size());
+        if (m_selectedLevelIdx < 0 || m_selectedLevelIdx >= totalLevels)
+        {
+            m_selectedLevelIdx = 0;
+        }
+        int nextSel = m_selectedLevelIdx;
+        if (context.Input.IsMenuLeftTriggered()) nextSel = (m_selectedLevelIdx - 1 + totalLevels) % totalLevels;
+        else if (context.Input.IsMenuRightTriggered()) nextSel = (m_selectedLevelIdx + 1) % totalLevels;
+        else if (context.Input.IsMenuUpTriggered()) nextSel = ((m_selectedLevelIdx - 3) % totalLevels + totalLevels) % totalLevels;
+        else if (context.Input.IsMenuDownTriggered()) nextSel = (m_selectedLevelIdx + 3) % totalLevels;
+
+        if (nextSel != m_selectedLevelIdx)
+        {
+            m_selectedLevelIdx = nextSel;
+            m_vaultPage = m_selectedLevelIdx / kCardsPerPage;
+            if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f);
+        }
+
+        if (context.Input.IsGamepadLeftTriggerTriggered() && totalPages > 1)
+        {
+            m_vaultPage = (m_vaultPage + totalPages - 1) % totalPages;
+            m_selectedLevelIdx = std::min(m_vaultPage * kCardsPerPage, totalLevels - 1);
+            if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f);
+        }
+        else if (context.Input.IsGamepadRightTriggerTriggered() && totalPages > 1)
+        {
+            m_vaultPage = (m_vaultPage + 1) % totalPages;
+            m_selectedLevelIdx = std::min(m_vaultPage * kCardsPerPage, totalLevels - 1);
+            if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f);
+        }
+    }
+
+    // Keyboard Enter / Gamepad A -> Play selected level
+    if (context.Input.IsMenuSelectTriggered() && m_selectedLevelIdx >= 0 && m_selectedLevelIdx < static_cast<int>(levels.size()))
     {
         const std::string id = levels[static_cast<size_t>(m_selectedLevelIdx)].Id;
         if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 18.0f);
         context.Scenes.LoadSceneWithTransition<CustomLevelPlayScene>(SceneTransitionConfig{.Type = SceneTransitionType::StaticSnow, .Duration = 0.55f}, id);
         return;
+    }
+
+    // Gamepad X -> Edit selected level in Level Editor
+    if (context.Input.IsJoystickButtonPress(0, 2) && m_selectedLevelIdx >= 0 && m_selectedLevelIdx < static_cast<int>(levels.size()))
+    {
+        const std::string id = levels[static_cast<size_t>(m_selectedLevelIdx)].Id;
+        if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 18.0f);
+        context.Scenes.LoadSceneWithTransition<EditorScene>(SceneTransitionConfig{.Type = SceneTransitionType::StaticSnow, .Duration = 0.55f}, id, true);
+        return;
+    }
+
+    // Gamepad Y -> Create new level in Level Editor
+    if (context.Input.IsJoystickButtonPress(0, 3))
+    {
+        if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 16.0f);
+        context.Scenes.LoadSceneWithTransition<EditorScene>(SceneTransitionConfig{.Type = SceneTransitionType::StaticSnow, .Duration = 0.55f}, std::string{}, true);
+        return;
+    }
+
+    // Gamepad Start -> Launch active non-empty playlist (or selected level)
+    if (context.Input.IsJoystickButtonPress(0, 7))
+    {
+        const auto& playlists = m_library.GetPlaylists();
+        if (m_activePlaylistIdx >= 0 && m_activePlaylistIdx < static_cast<int>(playlists.size()) &&
+            !playlists[static_cast<size_t>(m_activePlaylistIdx)].LevelIds.empty())
+        {
+            const auto& pl = playlists[static_cast<size_t>(m_activePlaylistIdx)];
+            if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 18.0f);
+            context.Scenes.LoadSceneWithTransition<CustomLevelPlayScene>(SceneTransitionConfig{.Type = SceneTransitionType::StaticSnow, .Duration = 0.55f}, pl.LevelIds, pl.Name);
+            return;
+        }
+        if (m_selectedLevelIdx >= 0 && m_selectedLevelIdx < static_cast<int>(levels.size()))
+        {
+            const std::string id = levels[static_cast<size_t>(m_selectedLevelIdx)].Id;
+            if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 18.0f);
+            context.Scenes.LoadSceneWithTransition<CustomLevelPlayScene>(SceneTransitionConfig{.Type = SceneTransitionType::StaticSnow, .Duration = 0.55f}, id);
+            return;
+        }
     }
 
     if (!leftPress)
