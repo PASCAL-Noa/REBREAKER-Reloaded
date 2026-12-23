@@ -276,4 +276,47 @@ jobs:
           name: "REBREAKER-Reloaded ${{ steps.version.outputs.tag }}"
           draft: true
           generate_release_notes: true
+          body: |
+            <p align="center">
+              <img src="https://raw.githubusercontent.com/PASCAL-Noa/REBREAKER-Reloaded/main/Docs/screenshots/intro.png" alt="REBREAKER-Reloaded" width="90%" />
+            </p>
+
+            > **The classic arcade brick-breaker reinvented.** Built in modern **C++20** atop the custom standalone **RebreakerEngine** 2D ECS engine, featuring an authentic 1980s CRT television front-end, a multi-stage Story Campaign with a multi-phase Boss encounter, an Endless Roguelite mode, a visual Level Editor & Strix Vault, Workshop upgrades, Profile Garage cosmetics, and full **Keyboard + Gamepad** support.
+
+            ---
+
+            ### Downloads
+
+            | Platform | Archive | How to Run |
+            | :--- | :--- | :--- |
+            | **Windows (x64)** | `REBREAKER-Reloaded-${{ steps.version.outputs.tag }}-windows-x64.zip` | Extract and launch `RebreakerReload.exe` |
+            | **Linux (x64)** | `REBREAKER-Reloaded-${{ steps.version.outputs.tag }}-linux-x64.tar.gz` | Extract and run `./run.sh` |
+            | **macOS (Apple Silicon)** | `REBREAKER-Reloaded-${{ steps.version.outputs.tag }}-macos-arm64.zip` | Extract and open `REBREAKER-Reloaded.app` |
+            | **RebreakerEngine SDK (Win x64)** | `RebreakerEngine-SDK-${{ steps.version.outputs.tag }}-windows-x64.zip` | Consume via `find_package(RebreakerEngine REQUIRED)` |
+
+            > **First Launch:** Keyboard layout (**AZERTY / QWERTY**) and native **Borderless** resolution are detected automatically. Full **Xbox / PlayStation / Generic Gamepad** navigation is supported across every menu, game mode, and the Level Editor.
+
+            ---
+
+            ### Screenshots
+
+            | Retro 1980s CRT TV Front-End | Story Mode — Zone 1 City (`1-3`) |
+            | :---: | :---: |
+            | ![CRT Main Menu](https://raw.githubusercontent.com/PASCAL-Noa/REBREAKER-Reloaded/main/Docs/screenshots/main.png) | ![Story Mode City](https://raw.githubusercontent.com/PASCAL-Noa/REBREAKER-Reloaded/main/Docs/screenshots/lvl1.png) |
+            | **Upper Atmosphere (`1-4`)** | **Plasma Dreadnought Boss (`1-B`)** |
+            | ![Story Mode Orbit](https://raw.githubusercontent.com/PASCAL-Noa/REBREAKER-Reloaded/main/Docs/screenshots/lvl2.png) | ![Plasma Dreadnought Boss](https://raw.githubusercontent.com/PASCAL-Noa/REBREAKER-Reloaded/main/Docs/screenshots/lvl3.png) |
+            | **Visual Level Editor** | **Workshop — Power-Ups & Ultimates** |
+            | ![Level Editor](https://raw.githubusercontent.com/PASCAL-Noa/REBREAKER-Reloaded/main/Docs/screenshots/lvl-edit.png) | ![Workshop](https://raw.githubusercontent.com/PASCAL-Noa/REBREAKER-Reloaded/main/Docs/screenshots/workshop.png) |
+            | **Profile Garage & Cosmetics** | **Hidden Secrets...** |
+            | ![Profile Garage](https://raw.githubusercontent.com/PASCAL-Noa/REBREAKER-Reloaded/main/Docs/screenshots/profile.png) | ![Hidden Secret](https://raw.githubusercontent.com/PASCAL-Noa/REBREAKER-Reloaded/main/Docs/screenshots/secret.png) |
+
+            ---
+
+            ### Highlights
+            - **Story Mode (Zone 1):** 9 handcrafted stages (`1-1` to `1-9`) + multi-phase **Plasma Dreadnought (`1-B`)** boss battle.
+            - **Endless Roguelite Mode:** Infinite procedural waves, mid-run upgrade drafts, dynamic arena events, and survival leaderboards.
+            - **Level Editor & Strix Vault:** Full tile/mob/lighting/theme/event/playlist editor + unlock-gated Story stage remixing.
+            - **Workshop & Profile Garage:** 16 upgradable Power-Ups, 3 Ultimates with live previews, 62 cosmetics, Achievements, and Codex lore.
+            - **Standalone `RebreakerEngine` SDK & Online Docs:** [Doxygen API Reference](https://pascal-noa.github.io/REBREAKER-Reloaded/) • 249 unit tests (4,298 assertions) verified across Windows, Linux, and macOS.
+            - **Verification:** SHA-256 checksums for all archives are provided in `SHA256SUMS.txt`.
           files: final-assets/*

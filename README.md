@@ -11,6 +11,24 @@
 
 > **The classic arcade brick-breaker reinvented.** Built in modern **C++20** atop a custom standalone 2D ECS engine (**RebreakerEngine**), featuring an authentic 1980s CRT television aesthetic, a multi-stage Story Campaign with a multi-phase boss battle, an Endless Roguelite mode, a full Level Editor & Strix Vault, and deep persistent progression.
 
+<p align="center">
+  <img src="Docs/screenshots/intro.png" alt="REBREAKER-Reloaded Title Screen" width="90%" />
+</p>
+
+---
+
+## Screenshots
+
+| Retro 1980s CRT TV Front-End | Story Mode — Zone 1 City (`1-3`) |
+| :---: | :---: |
+| ![CRT Main Menu](Docs/screenshots/main.png) | ![Story Mode City](Docs/screenshots/lvl1.png) |
+| **Upper Atmosphere (`1-4`)** | **Plasma Dreadnought Boss (`1-B`)** |
+| ![Story Mode Orbit](Docs/screenshots/lvl2.png) | ![Plasma Dreadnought Boss](Docs/screenshots/lvl3.png) |
+| **Visual Level Editor** | **Workshop — Power-Ups & Ultimates** |
+| ![Level Editor](Docs/screenshots/lvl-edit.png) | ![Workshop](Docs/screenshots/workshop.png) |
+| **Profile Garage & Cosmetics** | **Hidden Secrets...** |
+| ![Profile Garage](Docs/screenshots/profile.png) | ![Hidden Secret](Docs/screenshots/secret.png) |
+
 ---
 
 ## Download & Play
