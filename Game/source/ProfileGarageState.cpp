@@ -1,5 +1,6 @@
 #include "UI/ProfileGarageState.h"
 #include "Core/AchievementManager.h"
+#include "Core/InputRemapManager.h"
 #include "Core/LoreManager.h"
 #include "Core/PlayerPrefs.h"
 #include "LevelManager.h"
@@ -309,8 +310,66 @@ void ProfileGarageState::CloseResetModal()
 
 void ProfileGarageState::ConfirmResetData()
 {
+    // 0. Snapshot hardware/comfort settings (display, audio, keyboard layout & keybinds)
+    // so wiping gameplay progression never breaks the player's local setup.
+    const bool hadFirstLaunch = PlayerPrefs::HasKey("FirstLaunchInitialized");
+    const bool firstLaunchVal = PlayerPrefs::GetBool("FirstLaunchInitialized", true);
+
+    const bool hadKeyboardLayout = PlayerPrefs::HasKey("KeyboardLayout");
+    const std::string keyboardLayoutVal = PlayerPrefs::GetString("KeyboardLayout", "");
+
+    const bool hadDisplayMode = PlayerPrefs::HasKey("DisplayMode");
+    const std::string displayModeVal = PlayerPrefs::GetString("DisplayMode", "");
+    const bool hadResW = PlayerPrefs::HasKey("ResolutionWidth");
+    const int resWVal = PlayerPrefs::GetInt("ResolutionWidth", 1920);
+    const bool hadResH = PlayerPrefs::HasKey("ResolutionHeight");
+    const int resHVal = PlayerPrefs::GetInt("ResolutionHeight", 1080);
+    const bool hadWinW = PlayerPrefs::HasKey("WindowWidth");
+    const int winWVal = PlayerPrefs::GetInt("WindowWidth", 1920);
+    const bool hadWinH = PlayerPrefs::HasKey("WindowHeight");
+    const int winHVal = PlayerPrefs::GetInt("WindowHeight", 1080);
+    const bool hadFullscreen = PlayerPrefs::HasKey("Fullscreen");
+    const bool fullscreenVal = PlayerPrefs::GetBool("Fullscreen", true);
+    const bool hadVSync = PlayerPrefs::HasKey("VSync");
+    const bool vsyncVal = PlayerPrefs::GetBool("VSync", false);
+
+    const bool hadMasterVol = PlayerPrefs::HasKey("MasterVolume");
+    const float masterVolVal = PlayerPrefs::GetFloat("MasterVolume", 80.0f);
+    const bool hadSfxVol = PlayerPrefs::HasKey("SfxVolume");
+    const float sfxVolVal = PlayerPrefs::GetFloat("SfxVolume", 70.0f);
+    const bool hadMusicVol = PlayerPrefs::HasKey("MusicVolume");
+    const float musicVolVal = PlayerPrefs::GetFloat("MusicVolume", 70.0f);
+    const bool hadAudioDevice = PlayerPrefs::HasKey("Audio_Device");
+    const std::string audioDeviceVal = PlayerPrefs::GetString("Audio_Device", "");
+
+    const bool hadShader = PlayerPrefs::HasKey("EnableShader");
+    const bool shaderVal = PlayerPrefs::GetBool("EnableShader", true);
+    const bool hadParticles = PlayerPrefs::HasKey("EnableParticles");
+    const bool particlesVal = PlayerPrefs::GetBool("EnableParticles", true);
+
     // 1. Wipe all persisted PlayerPrefs keys (progression, high scores, story state, etc.)
     PlayerPrefs::DeleteAll();
+
+    // 1b. Restore preserved hardware/comfort settings & active input bindings
+    if (hadFirstLaunch) PlayerPrefs::SetBool("FirstLaunchInitialized", firstLaunchVal);
+    if (hadKeyboardLayout) PlayerPrefs::SetString("KeyboardLayout", keyboardLayoutVal);
+    if (hadDisplayMode) PlayerPrefs::SetString("DisplayMode", displayModeVal);
+    if (hadResW) PlayerPrefs::SetInt("ResolutionWidth", resWVal);
+    if (hadResH) PlayerPrefs::SetInt("ResolutionHeight", resHVal);
+    if (hadWinW) PlayerPrefs::SetInt("WindowWidth", winWVal);
+    if (hadWinH) PlayerPrefs::SetInt("WindowHeight", winHVal);
+    if (hadFullscreen) PlayerPrefs::SetBool("Fullscreen", fullscreenVal);
+    if (hadVSync) PlayerPrefs::SetBool("VSync", vsyncVal);
+    if (hadMasterVol) PlayerPrefs::SetFloat("MasterVolume", masterVolVal);
+    if (hadSfxVol) PlayerPrefs::SetFloat("SfxVolume", sfxVolVal);
+    if (hadMusicVol) PlayerPrefs::SetFloat("MusicVolume", musicVolVal);
+    if (hadAudioDevice) PlayerPrefs::SetString("Audio_Device", audioDeviceVal);
+    if (hadShader) PlayerPrefs::SetBool("EnableShader", shaderVal);
+    if (hadParticles) PlayerPrefs::SetBool("EnableParticles", particlesVal);
+    if (hadKeyboardLayout)
+    {
+        InputRemapManager::Get().SaveToPrefs();
+    }
 
     // 2. Reset economy, credits & power-up upgrades to factory defaults
     PowerUpManager::Get().ResetToDefaults();

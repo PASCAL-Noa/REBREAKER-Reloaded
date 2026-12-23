@@ -57,3 +57,15 @@ install(FILES
         "${CMAKE_CURRENT_BINARY_DIR}/RebreakerEngineConfigVersion.cmake"
         DESTINATION "${REBREAKER_ENGINE_INSTALL_CMAKEDIR}"
 )
+
+# Optional Doxygen API documentation target (`cmake --build <dir> --target RebreakerEngineDocs`)
+find_package(Doxygen QUIET)
+if(DOXYGEN_FOUND AND EXISTS "${CMAKE_SOURCE_DIR}/Doxyfile")
+    add_custom_target(RebreakerEngineDocs
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_SOURCE_DIR}/build/docs"
+            COMMAND "${DOXYGEN_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/Doxyfile"
+            WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+            COMMENT "Generating RebreakerEngine Doxygen HTML documentation..."
+            VERBATIM
+    )
+endif()

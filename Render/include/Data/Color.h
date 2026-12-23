@@ -1,27 +1,54 @@
+/**
+ * @file Color.h
+ * @brief 32-bit RGBA color value type and standard CSS/X11 named color palette.
+ */
 #pragma once
 #include <algorithm>
 #include <cstdint>
 
+/**
+ * @struct Color
+ * @ingroup Render
+ * @brief Lightweight 8-bit-per-channel RGBA color representation with alpha and interpolation helpers.
+ */
 struct Color
 {
-    uint8_t r = 255;
-    uint8_t g = 255;
-    uint8_t b = 255;
-    uint8_t a = 255;
+    uint8_t r = 255; ///< Red channel in `[0, 255]`.
+    uint8_t g = 255; ///< Green channel in `[0, 255]`.
+    uint8_t b = 255; ///< Blue channel in `[0, 255]`.
+    uint8_t a = 255; ///< Alpha (opacity) channel in `[0, 255]`.
 
+    /** @brief Defaulted component-wise equality comparison. @param other Color to compare against. @return `true` if all four channels match. */
     constexpr bool operator==(const Color& other) const = default;
 
+    /**
+     * @brief Returns a copy of this color with its alpha channel replaced.
+     * @param alpha New alpha value in `[0, 255]`.
+     * @return Modified @ref Color.
+     */
     [[nodiscard]] constexpr Color WithAlpha(uint8_t alpha) const noexcept
     {
         return Color{r, g, b, alpha};
     }
 
+    /**
+     * @brief Returns a copy of this color with its alpha channel multiplied by @p factor.
+     * @param factor Opacity multiplier clamped to `[0.0f, 1.0f]`.
+     * @return Modified @ref Color.
+     */
     [[nodiscard]] inline Color ScaleAlpha(float factor) const noexcept
     {
         const float clamped = std::clamp(factor, 0.0f, 1.0f);
         return Color{r, g, b, static_cast<uint8_t>(static_cast<float>(a) * clamped)};
     }
 
+    /**
+     * @brief Linearly interpolates between two colors.
+     * @param from Starting color (`t = 0`).
+     * @param to Destination color (`t = 1`).
+     * @param t Interpolation factor clamped to `[0.0f, 1.0f]`.
+     * @return Interpolated @ref Color.
+     */
     [[nodiscard]] static inline Color Lerp(Color from, Color to, float t) noexcept
     {
         const float k = std::clamp(t, 0.0f, 1.0f);
@@ -34,8 +61,18 @@ struct Color
     }
 };
 
+/**
+ * @namespace Colors
+ * @ingroup Render
+ * @brief Predefined compile-time RGBA color constants following the standard CSS/X11 color table.
+ */
 namespace Colors
 {
+    /**
+     * @name Standard Named Colors
+     * @{
+     */
+    /// @brief Predefined CSS/X11 named RGBA color constant.
     constexpr Color AliceBlue            { 240, 248, 255, 255 };
     constexpr Color AntiqueWhite         { 250, 235, 215, 255 };
     constexpr Color Aqua                 { 0,   255, 255, 255 };
@@ -185,4 +222,5 @@ namespace Colors
     constexpr Color Yellow               { 255, 255, 0,   255 };
     constexpr Color YellowGreen          { 154, 205, 50,  255 };
     constexpr Color Transparent          { 0,   0,   0,   0 };
+    /** @} */
 }

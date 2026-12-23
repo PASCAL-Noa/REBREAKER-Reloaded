@@ -12,10 +12,36 @@ LeaderboardManager::LeaderboardManager()
 
 std::string LeaderboardManager::SanitizeName(const std::string& name)
 {
-    std::string safe = name.empty() ? "PLAYER" : name;
-    if (safe.length() > 12)
+    std::string cleaned;
+    cleaned.reserve(name.size());
+    for (char ch : name)
     {
-        safe = safe.substr(0, 12);
+        if (ch == '|' || ch == '\r' || ch == '\n' || ch == '\t') continue;
+        if (static_cast<unsigned char>(ch) >= 32)
+        {
+            cleaned.push_back(ch);
+        }
+    }
+
+    const size_t first = cleaned.find_first_not_of(' ');
+    if (first == std::string::npos)
+    {
+        cleaned.clear();
+    }
+    else
+    {
+        cleaned.erase(0, first);
+        const size_t last = cleaned.find_last_not_of(' ');
+        if (last != std::string::npos)
+        {
+            cleaned.erase(last + 1);
+        }
+    }
+
+    std::string safe = cleaned.empty() ? "PLAYER" : cleaned;
+    if (safe.length() > 16)
+    {
+        safe = safe.substr(0, 16);
     }
     return safe;
 }

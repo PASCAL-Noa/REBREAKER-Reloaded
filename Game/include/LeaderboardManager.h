@@ -47,6 +47,7 @@ public:
 
     // Personal best helpers
     [[nodiscard]] int FindPlayerRankIndex(const std::string& playerName, LeaderboardCategory category = LeaderboardCategory::Campaign) const;
+    [[nodiscard]] static std::string SanitizeName(const std::string& name);
     [[nodiscard]] static std::string FormatSurvivalTime(float seconds);
 
     void ResetToDefaults();
@@ -55,7 +56,6 @@ public:
 private:
     static bool IsBetterCampaignEntry(const LeaderboardEntry& a, const LeaderboardEntry& b) noexcept;
     static bool IsBetterEndlessEntry(const LeaderboardEntry& a, const LeaderboardEntry& b) noexcept;
-    static std::string SanitizeName(const std::string& name);
     static bool NamesMatchCaseInsensitive(const std::string& a, const std::string& b);
 
     void PopulateDefaultCampaignEntries();

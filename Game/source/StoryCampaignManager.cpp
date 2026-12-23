@@ -98,6 +98,7 @@ void StoryCampaignManager::SaveToPrefs() const
     const auto& nodes = StoryData::GetCampaignNodes();
     const size_t count = std::min(nodes.size(), m_progress.size());
 
+    int highestClearedChapter = 0;
     for (size_t i = 0; i < count; ++i)
     {
         const std::string prefix = "Story_Node_" + nodes[i].NodeId + "_";
@@ -108,7 +109,13 @@ void StoryCampaignManager::SaveToPrefs() const
         const int clampedScore = static_cast<int>(std::min<uint32_t>(
             p.BestScore, static_cast<uint32_t>(std::numeric_limits<int>::max())));
         PlayerPrefs::SetInt(prefix + "BestScore", clampedScore);
+        if (p.Cleared && nodes[i].IsBossNode)
+        {
+            highestClearedChapter = std::max(highestClearedChapter, nodes[i].ChapterIndex + 1);
+        }
     }
+    const int existingChapter = std::max(0, PlayerPrefs::GetInt("Story_CompletedChapter", 0));
+    PlayerPrefs::SetInt("Story_CompletedChapter", std::max(existingChapter, highestClearedChapter));
     PlayerPrefs::SetInt("Story_LastClearedNode", m_lastClearedNodeIndex);
     PlayerPrefs::SetInt("Story_RunLives", m_currentRunLives);
 }
@@ -117,12 +124,14 @@ void StoryCampaignManager::SetCurrentRunLives(int lives)
 {
     m_currentRunLives = std::clamp(lives, 1, 9);
     PlayerPrefs::SetInt("Story_RunLives", m_currentRunLives);
+    PlayerPrefs::Save();
 }
 
 void StoryCampaignManager::ResetRunLives()
 {
     m_currentRunLives = std::max(3, PlayerPrefs::GetInt("Lives", 3));
     PlayerPrefs::SetInt("Story_RunLives", m_currentRunLives);
+    PlayerPrefs::Save();
 }
 
 void StoryCampaignManager::ResetToDefaults()
@@ -138,6 +147,7 @@ void StoryCampaignManager::ResetToDefaults()
     m_recentlyUnlockedNodeIndex = -1;
     m_recentlyClearedNodeIndex = -1;
     m_currentRunLives = std::max(3, PlayerPrefs::GetInt("Lives", 3));
+    PlayerPrefs::SetInt("Story_CompletedChapter", 0);
     SaveToPrefs();
     PlayerPrefs::Save();
 }
