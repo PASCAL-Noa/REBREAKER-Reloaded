@@ -390,6 +390,22 @@ void GameUIController::OnUpdate(float dt)
         UpdatePostMatchSummary(dt);
     }
 
+    // Keep the leaderboard SAVE button label responsive while the player edits their callsign
+    if ((m_currentState == GameUIState::GameOver || m_currentState == GameUIState::Victory) &&
+        !m_disableGameOverUI && !IsGameOverIntroActive() &&
+        m_nameInputEntity != NULL_ENTITY && m_submitNameBtn != NULL_ENTITY &&
+        m_registry.HasComponent<TextInputComponent>(m_nameInputEntity) &&
+        m_registry.HasComponent<TextComponent>(m_submitNameBtn))
+    {
+        const auto& input = m_registry.GetComponent<TextInputComponent>(m_nameInputEntity);
+        const std::string normalized = LeaderboardManager::SanitizeName(input.Text);
+        auto& btnText = m_registry.GetComponent<TextComponent>(m_submitNameBtn);
+        if (!input.Text.empty() && normalized != m_enteredPlayerName)
+        {
+            btnText.Text = "SAVE";
+        }
+    }
+
     if (m_currentState == GameUIState::Playing && m_textFeedback)
     {
         m_textFeedback->OnUpdate(dt, m_scene.GetScoreManager().GetComboMultiplier(), m_scene.GetScoreManager().GetScore());
@@ -845,6 +861,7 @@ void GameUIController::SetupGameOver(
         if (m_tvStaticSfxId != 0) m_context.Audio.PlaySfx(m_tvStaticSfxId, 82.0f);
     }
 
+    m_scene.GetLeaderboard().Load();
     std::string defaultName = ProfileManager::Get().GetUsername();
     m_enteredPlayerName.clear();
 
@@ -968,6 +985,7 @@ void GameUIController::SetupEndlessGameOver(
         if (m_tvStaticSfxId != 0) m_context.Audio.PlaySfx(m_tvStaticSfxId, 82.0f);
     }
 
+    m_scene.GetLeaderboard().Load();
     std::string defaultName = ProfileManager::Get().GetUsername();
     m_enteredPlayerName.clear();
 
@@ -1078,6 +1096,7 @@ void GameUIController::SetupVictory(
     m_gameOverVoicePlayed = true;
     m_gameOverAnimTime = kGameOverCardRevealTime;
 
+    m_scene.GetLeaderboard().Load();
     std::string defaultName = ProfileManager::Get().GetUsername();
     m_enteredPlayerName.clear();
 
@@ -1200,31 +1219,49 @@ void GameUIController::PromptEnterName()
 
 bool GameUIController::TryConfirmNameBeforeProceeding()
 {
-    if (!m_enteredPlayerName.empty())
-    {
-        return true;
-    }
-
     if (m_nameInputEntity != NULL_ENTITY && m_registry.HasComponent<TextInputComponent>(m_nameInputEntity))
     {
         auto& input = m_registry.GetComponent<TextInputComponent>(m_nameInputEntity);
         std::string trimmed = input.Text;
-        trimmed.erase(0, trimmed.find_first_not_of(" \t\n\r"));
-        if (trimmed.find_last_not_of(" \t\n\r") != std::string::npos)
-            trimmed.erase(trimmed.find_last_not_of(" \t\n\r") + 1);
+        const size_t first = trimmed.find_first_not_of(" \t\n\r");
+        if (first == std::string::npos)
+        {
+            trimmed.clear();
+        }
+        else
+        {
+            trimmed.erase(0, first);
+            const size_t last = trimmed.find_last_not_of(" \t\n\r");
+            if (last != std::string::npos)
+            {
+                trimmed.erase(last + 1);
+            }
+        }
 
-        if (!trimmed.empty())
+        if (trimmed.empty())
+        {
+            PromptEnterName();
+            return false;
+        }
+
+        const std::string safeTrimmed = LeaderboardManager::SanitizeName(trimmed);
+        if (m_enteredPlayerName.empty() || safeTrimmed != m_enteredPlayerName)
         {
             if (m_isEndlessGameOver)
             {
-                SubmitEndlessHighScore(trimmed, m_scene.GetScoreManager().GetScore(), m_endlessFinalWave, m_endlessFinalSurvivalTime, m_endlessFinalMaxCombo);
+                SubmitEndlessHighScore(safeTrimmed, m_scene.GetScoreManager().GetScore(), m_endlessFinalWave, m_endlessFinalSurvivalTime, m_endlessFinalMaxCombo);
             }
             else
             {
-                SubmitHighScore(trimmed, m_scene.GetScoreManager().GetScore(), m_scene.GetCurrentLevel());
+                SubmitHighScore(safeTrimmed, m_scene.GetScoreManager().GetScore(), m_scene.GetCurrentLevel());
             }
-            return true;
         }
+        return true;
+    }
+
+    if (!m_enteredPlayerName.empty())
+    {
+        return true;
     }
 
     PromptEnterName();
@@ -1353,8 +1390,11 @@ void GameUIController::RefreshLeaderboardUI()
 
 void GameUIController::SubmitHighScore(const std::string& name, uint32_t score, int levelNumber)
 {
-    std::string safeName = name.empty() ? "PLAYER" : name;
-    ProfileManager::Get().SetUsername(safeName);
+    const std::string safeName = LeaderboardManager::SanitizeName(name);
+    if (safeName != ProfileManager::Get().GetUsername())
+    {
+        ProfileManager::Get().SetUsername(safeName);
+    }
     int rank = m_scene.GetLeaderboard().AddOrUpdateEntry(m_enteredPlayerName, safeName, score, levelNumber);
     m_enteredPlayerName = safeName;
 
@@ -1395,8 +1435,11 @@ void GameUIController::SubmitHighScore(const std::string& name, uint32_t score, 
 
 void GameUIController::SubmitEndlessHighScore(const std::string& name, uint32_t score, int highestWave, float survivalTime, int maxCombo)
 {
-    std::string safeName = name.empty() ? "PLAYER" : name;
-    ProfileManager::Get().SetUsername(safeName);
+    const std::string safeName = LeaderboardManager::SanitizeName(name);
+    if (safeName != ProfileManager::Get().GetUsername())
+    {
+        ProfileManager::Get().SetUsername(safeName);
+    }
     int rank = m_scene.GetLeaderboard().AddOrUpdateEndlessEntry(m_enteredPlayerName, safeName, score, highestWave, survivalTime, maxCombo);
     m_enteredPlayerName = safeName;
 
@@ -2053,7 +2096,7 @@ void GameUIController::CreateGameOverMenu()
         .FontId = m_fontId,
         .FontSize = 28.0f,
         .AnchorPoint = Anchor::Center,
-        .MaxLength = 10,
+        .MaxLength = 16,
         .ZOrder = 3
     });
 

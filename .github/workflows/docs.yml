@@ -22,7 +22,9 @@ jobs:
           sudo apt-get install -y doxygen
 
       - name: Build Doxygen HTML site
-        run: doxygen Doxyfile
+        run: |
+          mkdir -p build/docs
+          doxygen Doxyfile
 
       - name: Verify generated HTML output
         run: |

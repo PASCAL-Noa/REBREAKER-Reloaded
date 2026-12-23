@@ -18,6 +18,9 @@
         #define WIN32_LEAN_AND_MEAN
     #endif
     #include <windows.h>
+#elif defined(__APPLE__)
+    #include <mach-o/dyld.h>
+    #include <vector>
 #endif
 
 using json = nlohmann::json;
@@ -26,6 +29,42 @@ std::string ProfileManager::s_customProfilePath;
 
 namespace
 {
+    std::filesystem::path GetExecutableDir()
+    {
+        std::error_code ec;
+#if defined(_WIN32)
+        wchar_t buffer[MAX_PATH];
+        const DWORD len = GetModuleFileNameW(NULL, buffer, MAX_PATH);
+        if (len > 0)
+        {
+            return std::filesystem::path(buffer).parent_path();
+        }
+#elif defined(__APPLE__)
+        uint32_t size = 0;
+        _NSGetExecutablePath(nullptr, &size);
+        if (size > 0)
+        {
+            std::vector<char> buffer(size);
+            if (_NSGetExecutablePath(buffer.data(), &size) == 0)
+            {
+                std::filesystem::path exePath = std::filesystem::weakly_canonical(buffer.data(), ec);
+                return ec ? std::filesystem::path(buffer.data()).parent_path() : exePath.parent_path();
+            }
+        }
+#elif defined(__linux__)
+        std::filesystem::path exePath = std::filesystem::read_symlink("/proc/self/exe", ec);
+        if (!ec && !exePath.empty())
+        {
+            return exePath.parent_path();
+        }
+#endif
+        return std::filesystem::current_path(ec);
+    }
+
+    bool IsDefaultProfileLocation(const std::string& customPath)
+    {
+        return customPath.empty() && PlayerPrefs::GetFilePath() == "playerprefs.json";
+    }
     bool AtomicWriteJson(const std::filesystem::path& targetPath, const json& payload)
     {
         try
@@ -255,16 +294,74 @@ void ProfileManager::InitCosmetics()
 
 void ProfileManager::LoadProfile()
 {
-    const std::filesystem::path profilePath(GetProfileFilePath());
+    std::filesystem::path profilePath(GetProfileFilePath());
     std::error_code ec;
-    if (!std::filesystem::exists(profilePath, ec))
-    {
-        std::filesystem::path tmpPath = profilePath;
-        tmpPath += ".tmp";
-        if (std::filesystem::exists(tmpPath, ec))
+
+    auto recoverTmpIfMissing = [](const std::filesystem::path& path) {
+        std::error_code recEc;
+        if (!std::filesystem::exists(path, recEc))
         {
-            std::filesystem::copy_file(tmpPath, profilePath, std::filesystem::copy_options::overwrite_existing, ec);
+            std::filesystem::path tmpPath = path;
+            tmpPath += ".tmp";
+            if (std::filesystem::exists(tmpPath, recEc))
+            {
+                std::filesystem::copy_file(tmpPath, path, std::filesystem::copy_options::overwrite_existing, recEc);
+            }
         }
+    };
+
+    bool mirrorAfterLoad = false;
+    if (IsDefaultProfileLocation(s_customProfilePath))
+    {
+        const std::filesystem::path cwdPath = std::filesystem::current_path(ec) / "SaveData" / "profile.json";
+        const std::filesystem::path exeDir = GetExecutableDir();
+        const std::filesystem::path exePath = exeDir / "SaveData" / "profile.json";
+
+        recoverTmpIfMissing(cwdPath);
+        const bool differentDirs = !std::filesystem::equivalent(cwdPath.parent_path().parent_path(), exeDir, ec);
+        if (differentDirs)
+        {
+            recoverTmpIfMissing(exePath);
+        }
+
+        const bool hasCwd = std::filesystem::exists(cwdPath, ec);
+        const bool hasExe = differentDirs && std::filesystem::exists(exePath, ec);
+        if (hasCwd && hasExe)
+        {
+            std::error_code cwdEc, exeEc;
+            const auto cwdTime = std::filesystem::last_write_time(cwdPath, cwdEc);
+            const auto exeTime = std::filesystem::last_write_time(exePath, exeEc);
+            if (!cwdEc && !exeEc && exeTime > cwdTime)
+            {
+                profilePath = exePath;
+                mirrorAfterLoad = true;
+            }
+            else
+            {
+                profilePath = cwdPath;
+                if (!cwdEc && !exeEc && cwdTime > exeTime)
+                {
+                    mirrorAfterLoad = true;
+                }
+            }
+        }
+        else if (hasExe)
+        {
+            profilePath = exePath;
+            mirrorAfterLoad = true;
+        }
+        else
+        {
+            profilePath = cwdPath;
+            if (hasCwd && differentDirs)
+            {
+                mirrorAfterLoad = true;
+            }
+        }
+    }
+    else
+    {
+        recoverTmpIfMissing(profilePath);
     }
 
     std::ifstream in(profilePath);
@@ -293,10 +390,23 @@ void ProfileManager::LoadProfile()
             return;
         }
 
+        bool needsResave = mirrorAfterLoad;
         if (data.contains("username") && data["username"].is_string())
         {
-            std::string u = data["username"].get<std::string>();
-            if (!u.empty()) PlayerPrefs::SetString("PlayerProfile_Username", u);
+            const std::string u = data["username"].get<std::string>();
+            const std::string existingPrefsName = PlayerPrefs::GetString("PlayerProfile_Username", "");
+            if (!u.empty())
+            {
+                // Never overwrite a customized PlayerPrefs username with a stale default "PLAYER"
+                if (u == "PLAYER" && !existingPrefsName.empty() && existingPrefsName != "PLAYER")
+                {
+                    needsResave = true;
+                }
+                else
+                {
+                    PlayerPrefs::SetString("PlayerProfile_Username", u);
+                }
+            }
         }
         if (data.contains("lifetimeScore") && data["lifetimeScore"].is_number_integer())
         {
@@ -420,6 +530,11 @@ void ProfileManager::LoadProfile()
         }
 
         EvaluateAchievementUnlocks();
+
+        if (needsResave)
+        {
+            SaveProfile();
+        }
     }
     catch (const std::exception& e)
     {
@@ -491,7 +606,26 @@ void ProfileManager::SaveProfile() const
         data["achievements"] = json::object();
     }
 
-    if (AtomicWriteJson(std::filesystem::path(GetProfileFilePath()), data))
+    bool saved = false;
+    if (IsDefaultProfileLocation(s_customProfilePath))
+    {
+        std::error_code ec;
+        const std::filesystem::path cwdPath = std::filesystem::current_path(ec) / "SaveData" / "profile.json";
+        saved = AtomicWriteJson(cwdPath, data);
+
+        const std::filesystem::path exeDir = GetExecutableDir();
+        const std::filesystem::path exePath = exeDir / "SaveData" / "profile.json";
+        if (!std::filesystem::equivalent(std::filesystem::current_path(ec), exeDir, ec))
+        {
+            saved = AtomicWriteJson(exePath, data) || saved;
+        }
+    }
+    else
+    {
+        saved = AtomicWriteJson(std::filesystem::path(GetProfileFilePath()), data);
+    }
+
+    if (saved)
     {
         SaveNotifier::Notify(SaveSource::Profile);
     }
@@ -506,8 +640,18 @@ std::string ProfileManager::GetUsername() const
 
 void ProfileManager::SetUsername(const std::string& name)
 {
-    std::string trimmed = name;
-    const size_t first = trimmed.find_first_not_of(" \t\n\r");
+    std::string trimmed;
+    trimmed.reserve(name.size());
+    for (char ch : name)
+    {
+        if (ch == '|' || ch == '\r' || ch == '\n' || ch == '\t') continue;
+        if (static_cast<unsigned char>(ch) >= 32)
+        {
+            trimmed.push_back(ch);
+        }
+    }
+
+    const size_t first = trimmed.find_first_not_of(' ');
     if (first == std::string::npos)
     {
         trimmed.clear();
@@ -515,7 +659,7 @@ void ProfileManager::SetUsername(const std::string& name)
     else
     {
         trimmed.erase(0, first);
-        const size_t last = trimmed.find_last_not_of(" \t\n\r");
+        const size_t last = trimmed.find_last_not_of(' ');
         if (last != std::string::npos)
         {
             trimmed.erase(last + 1);

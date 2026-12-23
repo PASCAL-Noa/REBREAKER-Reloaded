@@ -8,6 +8,7 @@
 #include "Story/StoryData.h"
 #include "Story/StoryCampaignManager.h"
 #include "Story/StoryResultsState.h"
+#include "Editor/CustomLevelLibrary.h"
 #include "Story/Boss/BossStateMachine.h"
 #include "Story/Boss/BossArchetypes.h"
 #include "Story/Boss/PlasmaBossArena.h"
@@ -981,5 +982,59 @@ TEST_SUITE("Story Mode, Paddle Durability & Multi-Phase Boss Encounter")
         CHECK(state.ShouldShowNewStarRecordBadge());
         CHECK(state.IsRevealComplete());
         CHECK_FALSE(state.IsContinueRequested());
+    }
+
+    TEST_CASE_FIXTURE(StoryModeFixture, "Strix Vault campaign levels are gated by Story Mode unlock progression")
+    {
+        const std::filesystem::path tempRoot = std::filesystem::temp_directory_path() / "rebreaker_test_vault_gating";
+        const std::filesystem::path customDir = tempRoot / "custom";
+        const std::filesystem::path campaignDir = tempRoot / "campaign";
+        std::error_code ec;
+        std::filesystem::remove_all(tempRoot, ec);
+
+        auto& campaign = StoryCampaignManager::Get();
+        campaign.ResetToDefaults();
+
+        // Fresh save: only 1-1 is unlocked in Story Mode -> only CMP-1-1 should be exposed
+        CustomLevelLibrary lib(customDir.string(), /*autoImportLegacy=*/false);
+        lib.LoadCampaignVault(campaignDir.string(), /*onlyUnlocked=*/true);
+        REQUIRE(lib.GetCampaignLevels().size() == 1);
+        CHECK(lib.GetCampaignLevels()[0].Id == "CMP-1-1");
+        CHECK(lib.FindLevel("CMP-1-1") != nullptr);
+        CHECK(lib.FindLevel("CMP-1-2") == nullptr);
+        CHECK(CustomLevelLibrary::GetTotalPlayableCampaignLevelCount() >= 9);
+
+        // Completing 1-1 unlocks 1-2 -> reloading vault exposes both 1-1 and 1-2, still hiding 1-3+
+        campaign.CompleteNode(0, 14500, 3);
+        lib.LoadCampaignVault(campaignDir.string(), /*onlyUnlocked=*/true);
+        REQUIRE(lib.GetCampaignLevels().size() == 2);
+        CHECK(lib.FindLevel("CMP-1-1") != nullptr);
+        CHECK(lib.FindLevel("CMP-1-2") != nullptr);
+        CHECK(lib.FindLevel("CMP-1-3") == nullptr);
+
+        // Completing the Zone 1 Boss node updates Story_CompletedChapter to >= 1
+        const auto& nodes = StoryData::GetCampaignNodes();
+        int z1BossIdx = -1;
+        for (size_t i = 0; i < nodes.size(); ++i)
+        {
+            if (nodes[i].ChapterIndex == 0 && nodes[i].IsBossNode)
+            {
+                z1BossIdx = static_cast<int>(i);
+                break;
+            }
+        }
+        REQUIRE(z1BossIdx >= 0);
+        campaign.CompleteNode(z1BossIdx, 35000, 3);
+        CHECK(PlayerPrefs::GetInt("Story_CompletedChapter", 0) >= 1);
+
+        // Resetting Story progression re-locks campaign stages in Strix Vault and resets Story_CompletedChapter
+        campaign.ResetToDefaults();
+        CHECK(PlayerPrefs::GetInt("Story_CompletedChapter", 0) == 0);
+        lib.LoadCampaignVault(campaignDir.string(), /*onlyUnlocked=*/true);
+        REQUIRE(lib.GetCampaignLevels().size() == 1);
+        CHECK(lib.GetCampaignLevels()[0].Id == "CMP-1-1");
+        CHECK(lib.FindLevel("CMP-1-2") == nullptr);
+
+        std::filesystem::remove_all(tempRoot, ec);
     }
 }

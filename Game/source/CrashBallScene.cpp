@@ -2,6 +2,7 @@
 #include "UI/UIHelpers.h"
 #include "Scenes/MenuScene.h"
 #include "Core/GameContext.h"
+#include "Core/ProfileManager.h"
 #include "Core/SceneManager.h"
 #include "Core/InputManager.h"
 #include "Graphics/Renderer.h"
@@ -195,7 +196,12 @@ void CrashBallScene::ResetMatch(const Vector2f& viewSize)
     m_postParams.VignetteColor = Color{0, 0, 0, 255};
     m_postParams.AlarmIntensity = 0.0f;
 
-    m_players[0] = ArenaPlayer{Side::Bottom, "P1 YOU",      true,  true, false, 0.0f, 5, 5, 0.0f, 74.0f, 18.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, Color{80, 235, 255, 255}};
+    const std::string profileName = ProfileManager::Get().GetUsername();
+    const std::string p1Label = (profileName.empty() || profileName == "PLAYER")
+        ? "P1 YOU"
+        : ("P1 " + profileName);
+
+    m_players[0] = ArenaPlayer{Side::Bottom, p1Label,       true,  true, false, 0.0f, 5, 5, 0.0f, 74.0f, 18.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, Color{80, 235, 255, 255}};
     m_players[1] = ArenaPlayer{Side::Top,    "P2 BOT NOVA", false, true, false, 0.0f, 5, 5, 0.0f, 72.0f, 18.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, Color{255, 85, 215, 255}};
     m_players[2] = ArenaPlayer{Side::Left,   "P3 BOT VOLT", false, true, false, 0.0f, 5, 5, 0.0f, 72.0f, 18.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, Color{255, 210, 70, 255}};
     m_players[3] = ArenaPlayer{Side::Right,  "P4 BOT REX",  false, true, false, 0.0f, 5, 5, 0.0f, 72.0f, 18.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, Color{85, 245, 160, 255}};

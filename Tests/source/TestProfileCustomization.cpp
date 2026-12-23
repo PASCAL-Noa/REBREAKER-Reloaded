@@ -487,4 +487,47 @@ TEST_SUITE("Profile Customization Garage & Persistence")
         CHECK(am.GetUnlockedCount() == 0);
         CHECK_FALSE(am.IsUnlocked("secret_konami"));
     }
+
+    TEST_CASE_FIXTURE(ProfileCustomizationFixture, "Customized username survives stale default profile.json and matches 16-char leaderboard limit")
+    {
+        auto& pm = ProfileManager::Get();
+        pm.ResetToDefaults();
+        pm.SaveProfile(); // profile.json now has username = "PLAYER"
+
+        // Simulate PlayerPrefs having a newer customized username while profile.json still holds "PLAYER"
+        PlayerPrefs::SetString("PlayerProfile_Username", "COMMANDER_NOA_16");
+        PlayerPrefs::Save();
+
+        pm.LoadProfile();
+        CHECK(pm.GetUsername() == "COMMANDER_NOA_16");
+        CHECK(LeaderboardManager::SanitizeName(pm.GetUsername()) == "COMMANDER_NOA_16");
+    }
+
+    TEST_CASE_FIXTURE(ProfileCustomizationFixture, "ConfirmResetData preserves hardware and comfort settings while wiping progression")
+    {
+        PlayerPrefs::SetBool("FirstLaunchInitialized", true);
+        PlayerPrefs::SetString("KeyboardLayout", "AZERTY");
+        PlayerPrefs::SetString("DisplayMode", "Borderless");
+        PlayerPrefs::SetInt("ResolutionWidth", 2560);
+        PlayerPrefs::SetInt("ResolutionHeight", 1440);
+        PlayerPrefs::SetFloat("MasterVolume", 55.0f);
+        PlayerPrefs::Save();
+
+        ProfileManager::Get().SetUsername("ACE_PILOT");
+        ProfileGarageState state;
+        state.Initialize();
+        state.OpenResetModal();
+        state.ConfirmResetData();
+
+        // Progression & profile wiped
+        CHECK(ProfileManager::Get().GetUsername() == "PLAYER");
+
+        // Hardware & comfort preferences preserved
+        CHECK(PlayerPrefs::GetBool("FirstLaunchInitialized", false));
+        CHECK(PlayerPrefs::GetString("KeyboardLayout", "") == "AZERTY");
+        CHECK(PlayerPrefs::GetString("DisplayMode", "") == "Borderless");
+        CHECK(PlayerPrefs::GetInt("ResolutionWidth", 0) == 2560);
+        CHECK(PlayerPrefs::GetInt("ResolutionHeight", 0) == 1440);
+        CHECK(PlayerPrefs::GetFloat("MasterVolume", 0.0f) == doctest::Approx(55.0f));
+    }
 }

@@ -10,6 +10,7 @@
 #include <optional>
 #include "Editor/LevelData.h"
 #include "Story/CampaignLevelConverter.h"
+#include "Story/StoryCampaignManager.h"
 
 struct CustomPreviewBrick
 {
@@ -381,15 +382,20 @@ public:
         return std::nullopt;
     }
 
-    void LoadCampaignVault(const std::string& campaignDir = CampaignLevelConverter::kDefaultCampaignDir)
+    void LoadCampaignVault(const std::string& campaignDir = CampaignLevelConverter::kDefaultCampaignDir, bool onlyUnlocked = true)
     {
         m_campaignDir = campaignDir;
         m_campaignLevels.clear();
         CampaignLevelConverter::EnsureCampaignVaultPopulated(campaignDir);
 
-        for (const auto& node : StoryData::GetCampaignNodes())
+        const auto& nodes = StoryData::GetCampaignNodes();
+        auto& campaign = StoryCampaignManager::Get();
+        for (size_t i = 0; i < nodes.size(); ++i)
         {
+            const auto& node = nodes[i];
             if (node.IsBossNode || !StoryData::IsChapterPlayable(node.ChapterIndex)) continue;
+            if (onlyUnlocked && !campaign.IsNodeUnlocked(static_cast<int>(i))) continue;
+
             const std::string id = CampaignLevelConverter::MakeCampaignLevelId(node);
             const std::string path = CampaignLevelConverter::GetCampaignLevelFilePath(id, campaignDir);
             LevelData data;
@@ -403,6 +409,19 @@ public:
             RefreshEntryPreview(entry, data);
             m_campaignLevels.push_back(std::move(entry));
         }
+    }
+
+    [[nodiscard]] static size_t GetTotalPlayableCampaignLevelCount() noexcept
+    {
+        size_t count = 0;
+        for (const auto& node : StoryData::GetCampaignNodes())
+        {
+            if (!node.IsBossNode && StoryData::IsChapterPlayable(node.ChapterIndex))
+            {
+                ++count;
+            }
+        }
+        return count;
     }
 
     bool ResetCampaignLevel(const std::string& id)

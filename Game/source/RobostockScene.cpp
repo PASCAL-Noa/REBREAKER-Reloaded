@@ -453,8 +453,8 @@ void RobostockScene::HandleInput(GameContext& context)
         }
     }
 
-    // Empty vault center CTA
-    if (levels.empty())
+    // Empty vault center CTA (only in Custom section; Campaign section unlocks via Story Mode)
+    if (levels.empty() && m_vaultSection == VaultSection::Custom)
     {
         const CardRect emptyNewBtn{Vector2f{vaultCenterX, 24.0f}, Vector2f{210.0f, 54.0f}};
         if (emptyNewBtn.Contains(mouse))
@@ -746,7 +746,10 @@ void RobostockScene::RenderTopBar(GameContext& context, const Vector2f& viewSize
         context.Render.DrawTextCentered(label, m_fontId, 20.0f, Transform2D{r.Center}, active ? Colors::White : Color{165, 185, 205, 230});
     };
     drawTab(customTab, "CUSTOM (" + std::to_string(m_library.GetLevels().size()) + ")", !isCampaign, Color{65, 235, 195, 255});
-    drawTab(campaignTab, "CAMPAIGN (" + std::to_string(m_library.GetCampaignLevels().size()) + ")", isCampaign, Color{215, 115, 255, 255});
+    drawTab(campaignTab,
+            "CAMPAIGN (" + std::to_string(m_library.GetCampaignLevels().size()) + "/" +
+            std::to_string(CustomLevelLibrary::GetTotalPlayableCampaignLevelCount()) + ")",
+            isCampaign, Color{215, 115, 255, 255});
 
     // Centered Animated Strix Emblem + STRIX VAULT Title + Count Pill
     const float bobY = std::sin(m_animTimer * 2.4f) * 2.0f;
@@ -771,19 +774,31 @@ void RobostockScene::RenderVaultGrid(GameContext& context, const Vector2f& viewS
     const auto& levels = GetActiveVaultLevels();
     if (levels.empty())
     {
+        const bool isCampaign = (m_vaultSection == VaultSection::Campaign);
         const Vector2f emptyBox{vaultCenterX, -20.0f};
-        context.Render.DrawRectangle(360.0f, 190.0f, Transform2D{emptyBox}, Color{18, 24, 34, 230});
-        context.Render.DrawRectangleOutline(360.0f, 190.0f, Transform2D{emptyBox}, Color{65, 235, 195, 120}, 1.8f);
+        context.Render.DrawRectangle(420.0f, 190.0f, Transform2D{emptyBox}, Color{18, 24, 34, 230});
+        context.Render.DrawRectangleOutline(420.0f, 190.0f, Transform2D{emptyBox},
+            isCampaign ? Color{215, 115, 255, 150} : Color{65, 235, 195, 120}, 1.8f);
         DrawBotBadge(context, Vector2f{vaultCenterX, -62.0f}, 48.0f);
 
-        const CardRect emptyNewBtn{Vector2f{vaultCenterX, 24.0f}, Vector2f{210.0f, 54.0f}};
-        const bool hov = emptyNewBtn.Contains(mouse) && (m_modalMode == ModalMode::None);
-        context.Render.DrawRectangle(emptyNewBtn.Size.X, emptyNewBtn.Size.Y, Transform2D{emptyNewBtn.Center},
-                                     hov ? Color{55, 175, 130, 255} : Color{38, 135, 100, 255});
-        context.Render.DrawRectangleOutline(emptyNewBtn.Size.X, emptyNewBtn.Size.Y, Transform2D{emptyNewBtn.Center},
-                                            hov ? Colors::White : Color{95, 240, 190, 230}, 1.8f);
-        DrawIconPlus(context, Vector2f{emptyNewBtn.Center.X - 58.0f, emptyNewBtn.Center.Y}, 16.0f, Colors::White);
-        context.Render.DrawTextCentered("NEW LEVEL", m_fontId, 23.0f, Transform2D{Vector2f{emptyNewBtn.Center.X + 14.0f, emptyNewBtn.Center.Y}}, Colors::White);
+        if (isCampaign)
+        {
+            context.Render.DrawTextCentered("UNLOCK STAGES IN STORY MODE", m_fontId, 22.0f,
+                Transform2D{Vector2f{vaultCenterX, 16.0f}}, Color{225, 175, 255, 240});
+            context.Render.DrawTextCentered("CLEARED STAGES APPEAR HERE", m_fontId, 17.0f,
+                Transform2D{Vector2f{vaultCenterX, 46.0f}}, Color{155, 170, 195, 210});
+        }
+        else
+        {
+            const CardRect emptyNewBtn{Vector2f{vaultCenterX, 24.0f}, Vector2f{210.0f, 54.0f}};
+            const bool hov = emptyNewBtn.Contains(mouse) && (m_modalMode == ModalMode::None);
+            context.Render.DrawRectangle(emptyNewBtn.Size.X, emptyNewBtn.Size.Y, Transform2D{emptyNewBtn.Center},
+                                         hov ? Color{55, 175, 130, 255} : Color{38, 135, 100, 255});
+            context.Render.DrawRectangleOutline(emptyNewBtn.Size.X, emptyNewBtn.Size.Y, Transform2D{emptyNewBtn.Center},
+                                                hov ? Colors::White : Color{95, 240, 190, 230}, 1.8f);
+            DrawIconPlus(context, Vector2f{emptyNewBtn.Center.X - 58.0f, emptyNewBtn.Center.Y}, 16.0f, Colors::White);
+            context.Render.DrawTextCentered("NEW LEVEL", m_fontId, 23.0f, Transform2D{Vector2f{emptyNewBtn.Center.X + 14.0f, emptyNewBtn.Center.Y}}, Colors::White);
+        }
     }
     else
     {

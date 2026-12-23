@@ -309,35 +309,52 @@ void PlayerPrefs::Load()
         exeData = tryLoadJson(exePath);
     }
 
-    auto getScoreOrCoins = [](const json& j) -> int64_t {
-        if (!j.is_object()) return 0;
-        int64_t score = 0;
-        if (j.contains("Economy_Coins") && j["Economy_Coins"].is_number_integer())
-            score += j["Economy_Coins"].get<int64_t>();
-        if (j.contains("HighScore") && j["HighScore"].is_number_integer())
-            score += j["HighScore"].get<int64_t>();
-        if (j.contains("Endless_HighScore") && j["Endless_HighScore"].is_number_integer())
-            score += j["Endless_HighScore"].get<int64_t>();
-        return score;
-    };
+    const bool hasCwd = !cwdData.empty();
+    const bool hasExe = differentDirs && !exeData.empty();
 
-    int64_t cwdScore = getScoreOrCoins(cwdData);
-    int64_t exeScore = getScoreOrCoins(exeData);
-
-    if (exeScore > cwdScore)
+    if (hasCwd && hasExe)
     {
-        s_Data = std::move(exeData);
-        AtomicSaveToFile(cwdPath, s_Data);
+        std::error_code cwdEc, exeEc;
+        const auto cwdTime = std::filesystem::last_write_time(cwdPath, cwdEc);
+        const auto exeTime = std::filesystem::last_write_time(exePath, exeEc);
+
+        if (!cwdEc && !exeEc && exeTime > cwdTime)
+        {
+            s_Data = std::move(exeData);
+            AtomicSaveToFile(cwdPath, s_Data);
+        }
+        else if (!cwdEc && !exeEc && cwdTime > exeTime)
+        {
+            s_Data = std::move(cwdData);
+            AtomicSaveToFile(exePath, s_Data);
+        }
+        else
+        {
+            // Tie-breaker when timestamps match or cannot be queried: prefer richer save object
+            if (exeData.size() > cwdData.size())
+            {
+                s_Data = std::move(exeData);
+                AtomicSaveToFile(cwdPath, s_Data);
+            }
+            else
+            {
+                s_Data = std::move(cwdData);
+                if (s_Data != exeData)
+                {
+                    AtomicSaveToFile(exePath, s_Data);
+                }
+            }
+        }
     }
-    else if (!cwdData.empty())
+    else if (hasCwd)
     {
         s_Data = std::move(cwdData);
-        if (differentDirs && exeScore < cwdScore)
+        if (differentDirs)
         {
             AtomicSaveToFile(exePath, s_Data);
         }
     }
-    else if (!exeData.empty())
+    else if (hasExe)
     {
         s_Data = std::move(exeData);
         AtomicSaveToFile(cwdPath, s_Data);
