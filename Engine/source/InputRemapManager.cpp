@@ -1,6 +1,7 @@
 #include "Core/InputRemapManager.h"
 #include "Core/InputManager.h"
 #include "Core/PlayerPrefs.h"
+#include <SFML/Window/Keyboard.hpp>
 
 InputRemapManager& InputRemapManager::Get()
 {
@@ -14,11 +15,28 @@ InputRemapManager::InputRemapManager()
     LoadFromPrefs();
 }
 
+InputRemapManager::KeyboardLayout InputRemapManager::DetectSystemKeyboardLayout()
+{
+    // Physical ANSI 'A' key (right of Caps Lock) maps to 'Q' on AZERTY layouts across Windows, macOS, and Linux
+    if (sf::Keyboard::localize(sf::Keyboard::Scancode::A) == sf::Keyboard::Key::Q)
+    {
+        return KeyboardLayout::AZERTY;
+    }
+    return KeyboardLayout::QWERTY;
+}
+
+const char* InputRemapManager::KeyboardLayoutToString(KeyboardLayout layout)
+{
+    return (layout == KeyboardLayout::AZERTY) ? "AZERTY" : "QWERTY";
+}
+
 void InputRemapManager::LoadDefaults()
 {
-    // Default QWERTY / AZERTY friendly:
-    // Default QWERTY / AZERTY friendly keyboard & standard Gamepad bindings:
-    m_bindings[static_cast<size_t>(InputAction::MoveLeft)]   = { KeyCode::Q, KeyCode::Left, 4 };   // LB
+    const KeyboardLayout layout = DetectSystemKeyboardLayout();
+    const KeyCode leftKey = (layout == KeyboardLayout::AZERTY) ? KeyCode::Q : KeyCode::A;
+
+    // Auto-detected AZERTY / QWERTY keyboard & standard Gamepad bindings:
+    m_bindings[static_cast<size_t>(InputAction::MoveLeft)]   = { leftKey, KeyCode::Left, 4 };   // LB
     m_bindings[static_cast<size_t>(InputAction::MoveRight)]  = { KeyCode::D, KeyCode::Right, 5 };  // RB
     m_bindings[static_cast<size_t>(InputAction::LaunchBall)] = { KeyCode::Space, KeyCode::Enter, 0 }; // A
     m_bindings[static_cast<size_t>(InputAction::FireLaser)]  = { KeyCode::Space, KeyCode::Up, 0 };  // A

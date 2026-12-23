@@ -22,6 +22,10 @@ jobs:
             os: ubuntu-24.04
             triplet: x64-linux
             cmake_args: -DTREAT_WARNINGS_AS_ERRORS=ON
+          - name: macOS (Clang)
+            os: macos-15
+            triplet: arm64-osx
+            cmake_args: -DTREAT_WARNINGS_AS_ERRORS=ON
 
     steps:
       - name: Checkout repository
@@ -78,7 +82,7 @@ jobs:
           ALSOFT_DRIVERS: "null"
         run: xvfb-run -a ctest --test-dir build --output-on-failure -C Release
 
-      - name: Run Tests (Windows)
+      - name: Run Tests (Windows / macOS)
         if: runner.os != 'Linux'
         run: ctest --test-dir build --output-on-failure -C Release
 

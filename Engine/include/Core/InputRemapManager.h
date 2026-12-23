@@ -6,6 +6,12 @@
 class InputRemapManager
 {
 public:
+    enum class KeyboardLayout
+    {
+        QWERTY,
+        AZERTY
+    };
+
     struct ActionBinding
     {
         KeyCode PrimaryKey = KeyCode::Count;
@@ -14,6 +20,8 @@ public:
     };
 
     static InputRemapManager& Get();
+    [[nodiscard]] static KeyboardLayout DetectSystemKeyboardLayout();
+    [[nodiscard]] static const char* KeyboardLayoutToString(KeyboardLayout layout);
 
     void LoadDefaults();
     void LoadFromPrefs();

@@ -1774,7 +1774,7 @@ void GameUIController::CreatePowerUpTesterUI()
     // Level +1 / Cycle button
     Entity btnCycle = UIFactory::CreateButton(m_registry, m_powerUpTesterCanvas, ButtonDescriptor{
         .Text = "Level +1 / Cycle [U]",
-        .OnClick = [this]() {
+        .OnClick = []() {
             int curLvl = PowerUpManager::Get().GetLevel(PowerUpType::MultiBall);
             int nextLvl = (curLvl % 5) + 1;
             PowerUpManager::Get().SetLevel(PowerUpType::MultiBall, nextLvl);

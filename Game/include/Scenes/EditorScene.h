@@ -253,7 +253,6 @@ private:
     bool                m_showDefeatModal = false;
     bool                m_leftPanelOpen = true;
     bool                m_rightPanelOpen = true;
-    int                 m_hoveredToolbarBtn = -1;
 
     // Load Level Modal state
     bool                m_loadModalOpen = false;
@@ -272,8 +271,6 @@ private:
     bool            m_hasSelectedCell = false;
     int             m_selectedCol = 0;
     int             m_selectedRow = 0;
-    int             m_lastPaintedCol = -1;
-    int             m_lastPaintedRow = -1;
     float           m_paintSfxCooldown = 0.0f;
 
     // Multi-page & EventQueue Playtest tracking
@@ -322,7 +319,6 @@ private:
     float       m_toastTimer = 0.0f;
     Color       m_toastColor{110, 235, 165, 255};
     std::string m_currentSavePath = "Resources/levels/custom_level.txt";
-    int         m_saveAsIndex = 1;
 
     // Audio & Visual Assets
     uint32_t m_fontId = 0;

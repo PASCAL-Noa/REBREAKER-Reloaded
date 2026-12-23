@@ -7,7 +7,7 @@ if(MSVC)
 endif()
 
 add_library(pl_mpeg STATIC pl_mpeg_impl.c pl_mpeg.h)
-target_include_directories(pl_mpeg PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_include_directories(pl_mpeg PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
 
 if(MSVC)
     target_compile_options(pl_mpeg PRIVATE /W0)

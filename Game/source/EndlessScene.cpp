@@ -34,8 +34,6 @@ EndlessScene::EndlessScene()
       m_magneticTetherActive(false),
       m_paddleWidthMultiplier(1.0f),
       m_paddleSpeedMultiplier(1.0f),
-      m_basePaddleWidth(160.0f),
-      m_basePaddleSpeed(900.0f),
       m_draftActive(false),
       m_activeDraftType(DraftType::PeriodicSupply),
       m_remainingRerolls(0),

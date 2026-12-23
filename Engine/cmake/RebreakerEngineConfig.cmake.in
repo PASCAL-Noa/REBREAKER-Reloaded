@@ -1,0 +1,9 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+
+find_dependency(SFML COMPONENTS Graphics Window System Audio Network CONFIG REQUIRED)
+
+include("${CMAKE_CURRENT_LIST_DIR}/RebreakerEngineTargets.cmake")
+
+check_required_components(RebreakerEngine)

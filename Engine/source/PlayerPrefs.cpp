@@ -21,6 +21,9 @@ static std::recursive_mutex& GetPrefsMutex()
     #endif
     #define WIN32_LEAN_AND_MEAN
     #include <windows.h>
+#elif defined(__APPLE__)
+    #include <mach-o/dyld.h>
+    #include <vector>
 #endif
 
 static json s_Data = json::object();
@@ -45,6 +48,7 @@ std::string PlayerPrefs::GetFilePath()
 
 static std::filesystem::path GetExecutableDir()
 {
+    std::error_code ec;
 #if defined(_WIN32)
     wchar_t buffer[MAX_PATH];
     DWORD len = GetModuleFileNameW(NULL, buffer, MAX_PATH);
@@ -52,8 +56,26 @@ static std::filesystem::path GetExecutableDir()
     {
         return std::filesystem::path(buffer).parent_path();
     }
+#elif defined(__APPLE__)
+    uint32_t size = 0;
+    _NSGetExecutablePath(nullptr, &size);
+    if (size > 0)
+    {
+        std::vector<char> buffer(size);
+        if (_NSGetExecutablePath(buffer.data(), &size) == 0)
+        {
+            std::filesystem::path exePath = std::filesystem::weakly_canonical(buffer.data(), ec);
+            return ec ? std::filesystem::path(buffer.data()).parent_path() : exePath.parent_path();
+        }
+    }
+#elif defined(__linux__)
+    std::filesystem::path exePath = std::filesystem::read_symlink("/proc/self/exe", ec);
+    if (!ec && !exePath.empty())
+    {
+        return exePath.parent_path();
+    }
 #endif
-    return std::filesystem::current_path();
+    return std::filesystem::current_path(ec);
 }
 
 static bool AtomicSaveToFile(const std::filesystem::path& targetPath, const json& data)

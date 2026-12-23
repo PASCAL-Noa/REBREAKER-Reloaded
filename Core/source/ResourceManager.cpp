@@ -13,6 +13,9 @@
     #endif
     #define WIN32_LEAN_AND_MEAN
     #include <windows.h>
+#elif defined(__APPLE__)
+    #include <mach-o/dyld.h>
+    #include <vector>
 #endif
 
 ResourceManager::ResourceManager()
@@ -116,10 +119,29 @@ std::string ResourceManager::ResolveFilePath(const std::string& filepath)
     }
     else
     {
-        exeDir = std::filesystem::current_path();
+        exeDir = std::filesystem::current_path(ec);
     }
+#elif defined(__APPLE__)
+    uint32_t size = 0;
+    _NSGetExecutablePath(nullptr, &size);
+    if (size > 0)
+    {
+        std::vector<char> buffer(size);
+        if (_NSGetExecutablePath(buffer.data(), &size) == 0)
+        {
+            std::filesystem::path exePath = std::filesystem::weakly_canonical(buffer.data(), ec);
+            exeDir = ec ? std::filesystem::path(buffer.data()).parent_path() : exePath.parent_path();
+        }
+    }
+    if (exeDir.empty())
+    {
+        exeDir = std::filesystem::current_path(ec);
+    }
+#elif defined(__linux__)
+    std::filesystem::path exePath = std::filesystem::read_symlink("/proc/self/exe", ec);
+    exeDir = (!ec && !exePath.empty()) ? exePath.parent_path() : std::filesystem::current_path(ec);
 #else
-    exeDir = std::filesystem::current_path();
+    exeDir = std::filesystem::current_path(ec);
 #endif
 
     std::filesystem::path candidate = exeDir / filepath;
@@ -128,12 +150,19 @@ std::string ResourceManager::ResolveFilePath(const std::string& filepath)
         return candidate.generic_string();
     }
 
-    // 3. Check exeDir / Resources / ... (if filepath is missing "Resources/")
+    // 3. Check exeDir / Resources / ... (and macOS .app/Contents/Resources/ bundle layout)
     candidate = exeDir / "Resources" / filepath;
     if (std::filesystem::exists(candidate, ec))
     {
         return candidate.generic_string();
     }
+#if defined(__APPLE__)
+    candidate = exeDir.parent_path() / "Resources" / filepath;
+    if (std::filesystem::exists(candidate, ec))
+    {
+        return candidate.generic_string();
+    }
+#endif
 
     // 4. Walk up parent directories (handles running from bin/, out/build/..., cmake-build-..., etc.)
     std::filesystem::path cur = exeDir;

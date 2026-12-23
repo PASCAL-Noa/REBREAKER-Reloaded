@@ -273,7 +273,6 @@ private:
     Entity  m_workshopUltimatesCanvas = NULL_ENTITY;
     Entity  m_workshopEndlessPerksCanvas = NULL_ENTITY;
     Entity  m_workshopActiveTabCanvas = NULL_ENTITY;
-    Entity  m_workshopPageText = NULL_ENTITY;
     Entity  m_workshopEndlessPerkBtns[4]{NULL_ENTITY, NULL_ENTITY, NULL_ENTITY, NULL_ENTITY};
     Entity  m_workshopEndlessPerkTexts[4]{NULL_ENTITY, NULL_ENTITY, NULL_ENTITY, NULL_ENTITY};
     Entity  m_workshopEndlessPerkDescTexts[4]{NULL_ENTITY, NULL_ENTITY, NULL_ENTITY, NULL_ENTITY};
@@ -284,7 +283,6 @@ private:
     Entity  m_inspectorCategoryText = NULL_ENTITY;
     Entity  m_inspectorDescText = NULL_ENTITY;
     Entity  m_inspectorCurTierText = NULL_ENTITY;
-    Entity  m_inspectorArrowText = NULL_ENTITY;
     Entity  m_inspectorNextTierText = NULL_ENTITY;
     Entity  m_inspectorUpgradeBtn = NULL_ENTITY;
     Entity  m_inspectorDescBtn = NULL_ENTITY;
@@ -305,7 +303,6 @@ private:
     std::vector<UpgradeCardWidgets> m_upgradeCards;
     std::vector<UltimateCardWidgets> m_ultimateCards;
     PowerUpType m_selectedPowerUp = PowerUpType::Storm;
-    int     m_workshopCurrentPage = 0;
     int     m_workshopScrollRow = 0;
     int     m_inspectedLevel = 1;
     int     m_workshopPreviewLevel = 1;
@@ -435,16 +432,8 @@ private:
 
     // Campaign Gameplay Preview (live loop with current level layout, debris, trail & turret fire)
     float               m_campaignPreviewTimer = 0.0f;
-    int                 m_campaignLoadedLevel = -1;
     std::vector<CampaignPreviewBrick> m_campaignBricks;
     std::vector<CampaignPreviewSpark> m_campaignSparks;
     std::vector<CampaignPreviewShot>  m_campaignShots;
-    std::array<Vector2f, 10>          m_campaignBallTrail{};
     size_t              m_campaignTrailCount = 0;
-    float               m_campaignTrailAccum = 0.0f;
-    float               m_campaignTurretCooldown = 1.6f;
-    float               m_campaignPaddleFlash = 0.0f;
-    Vector2f            m_campaignBallPos{0.0f, 0.35f};
-    Vector2f            m_campaignBallVel{0.48f, -0.62f};
-    float               m_campaignPaddleX = 0.0f;
 };

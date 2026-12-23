@@ -406,7 +406,7 @@ void SandboxScene::LoadPlaygroundLayout(PlaygroundLayout layout)
     constexpr float stepY = 38.0f;
     constexpr int cols = 12;
 
-    auto spawnAt = [this, startX, startY, stepX, stepY](int col, int row, BrickType type, bool isSpecial) {
+    auto spawnAt = [this](int col, int row, BrickType type, bool isSpecial) {
         float x = startX + col * stepX;
         float y = startY + row * stepY;
         BrickFactory::Create(m_registry, x, y, type, isSpecial, m_brickTexId);

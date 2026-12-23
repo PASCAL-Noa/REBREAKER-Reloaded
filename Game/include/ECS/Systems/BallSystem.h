@@ -63,7 +63,7 @@ private:
     void   UpdateFireBalls(float dt);
     void   UpdateTrails(float dt);
 
-    GameContext&        m_context;
+    [[maybe_unused]] GameContext& m_context;
     std::vector<Entity> m_balls;
     std::vector<Entity> m_lasers;
 

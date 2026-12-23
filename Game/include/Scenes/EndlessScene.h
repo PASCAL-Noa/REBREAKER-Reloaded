@@ -101,8 +101,6 @@ private:
     bool  m_midWaveHazardSpawned = false;
     float m_paddleWidthMultiplier = 1.0f;
     float m_paddleSpeedMultiplier = 1.0f;
-    float m_basePaddleWidth = 160.0f;
-    float m_basePaddleSpeed = 900.0f;
 
     // Draft modal state
     bool      m_draftActive = false;
@@ -125,7 +123,4 @@ private:
 
     // Re-entrancy guard for brick collisions
     bool  m_isHandlingCollision = false;
-
-    // Bottom barrier entity
-    Entity m_bottomBarrierEntity = NULL_ENTITY;
 };

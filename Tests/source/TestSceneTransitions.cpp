@@ -641,8 +641,8 @@ TEST_SUITE("Scene Transition Overlay & Lifecycle Tests")
 
     TEST_CASE("Channel cycling navigation wraps properly forward and backward (#90)")
     {
-        const int channelCount = 8;
-        auto cycle = [channelCount](int current, int step) -> int {
+        constexpr int channelCount = 8;
+        auto cycle = [](int current, int step) -> int {
             return (current + step + channelCount) % channelCount;
         };
 
