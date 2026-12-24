@@ -258,12 +258,6 @@ jobs:
           merge-multiple: true
           path: final-assets
 
-      - name: Generate SHA-256 checksums
-        run: |
-          cd final-assets
-          sha256sum * > SHA256SUMS.txt
-          cat SHA256SUMS.txt
-
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -312,5 +306,4 @@ jobs:
             - **Level Editor & Strix Vault:** Full tile/mob/lighting/theme/event/playlist editor + unlock-gated Story stage remixing.
             - **Workshop & Profile Garage:** 16 upgradable Power-Ups, 3 Ultimates with live previews, 62 cosmetics, Achievements, and Codex lore.
             - **Standalone `RebreakerEngine` SDK & Online Docs:** [Doxygen API Reference](https://pascal-noa.github.io/REBREAKER-Reloaded/) • 249 unit tests (4,298 assertions) verified across Windows, Linux, and macOS.
-            - **Verification:** SHA-256 checksums for all archives are provided in `SHA256SUMS.txt`.
           files: final-assets/*
