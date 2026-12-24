@@ -24,7 +24,7 @@ jobs:
         include:
           - name: Windows x64
             os: windows-latest
-            triplet: x64-windows
+            triplet: x64-windows-static-md
             platform_id: windows-x64
           - name: Linux x64
             os: ubuntu-24.04
@@ -106,7 +106,7 @@ jobs:
         if: runner.os != 'Linux'
         run: ctest --test-dir build --output-on-failure -C Release
 
-      - name: Package Windows Release Archive & Engine SDK
+      - name: Package Windows Release Archive
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -119,17 +119,9 @@ jobs:
           Copy-Item "$binDir/RebreakerReload.exe" "$stageDir/"
           Get-ChildItem "$binDir/*.dll" -ErrorAction SilentlyContinue | Copy-Item -Destination "$stageDir/"
           Copy-Item -Recurse "build/bin/Resources" "$stageDir/Resources"
-          Copy-Item "README.md", "LICENSE", "CHANGELOG.md" "$stageDir/"
 
           New-Item -ItemType Directory -Force -Path "release-assets" | Out-Null
           Compress-Archive -Path "$stageDir" -DestinationPath "release-assets/$stageName.zip" -Force
-
-          # Package standalone RebreakerEngine SDK
-          $sdkName = "RebreakerEngine-SDK-$tag-windows-x64"
-          cmake --install build --config Release --prefix "dist/$sdkName"
-          Copy-Item "Engine/README.md" "dist/$sdkName/README.md"
-          Copy-Item "LICENSE" "dist/$sdkName/LICENSE"
-          Compress-Archive -Path "dist/$sdkName" -DestinationPath "release-assets/$sdkName.zip" -Force
 
       - name: Package Linux Release Archive
         if: runner.os == 'Linux'
@@ -144,7 +136,6 @@ jobs:
           cp build/bin/RebreakerReload "${STAGE_DIR}/"
           chmod +x "${STAGE_DIR}/RebreakerReload"
           cp -r build/bin/Resources "${STAGE_DIR}/Resources"
-          cp README.md LICENSE CHANGELOG.md "${STAGE_DIR}/"
 
           # Bundle non-core shared libraries if any were linked dynamically
           ldd "${STAGE_DIR}/RebreakerReload" | awk '/=> \// { print $3 }' | while read -r lib; do
@@ -158,7 +149,10 @@ jobs:
             esac
           done
 
-          cat << 'EOF' > "${STAGE_DIR}/run.sh"
+          if [ -z "$(ls -A "${STAGE_DIR}/lib")" ]; then
+            rmdir "${STAGE_DIR}/lib"
+          else
+            cat << 'EOF' > "${STAGE_DIR}/run.sh"
           #!/usr/bin/env bash
           set -euo pipefail
           DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -166,7 +160,8 @@ jobs:
           export LD_LIBRARY_PATH="${DIR}/lib:${LD_LIBRARY_PATH:-}"
           exec "${DIR}/RebreakerReload" "$@"
           EOF
-          chmod +x "${STAGE_DIR}/run.sh"
+            chmod +x "${STAGE_DIR}/run.sh"
+          fi
 
           tar -czf "release-assets/${STAGE_NAME}.tar.gz" -C dist "${STAGE_NAME}"
 
@@ -238,8 +233,8 @@ jobs:
           path: release-assets/*
           retention-days: 7
 
-  publish-draft-release:
-    name: Create Draft GitHub Release
+  publish-release:
+    name: Publish GitHub Release
     needs: build-release
     runs-on: ubuntu-24.04
     steps:
@@ -269,12 +264,12 @@ jobs:
           sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
-      - name: Create Draft GitHub Release
+      - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           name: "REBREAKER-Reloaded ${{ steps.version.outputs.tag }}"
-          draft: true
+          draft: false
           generate_release_notes: true
           body: |
             <p align="center">
@@ -290,9 +285,8 @@ jobs:
             | Platform | Archive | How to Run |
             | :--- | :--- | :--- |
             | **Windows (x64)** | `REBREAKER-Reloaded-${{ steps.version.outputs.tag }}-windows-x64.zip` | Extract and launch `RebreakerReload.exe` |
-            | **Linux (x64)** | `REBREAKER-Reloaded-${{ steps.version.outputs.tag }}-linux-x64.tar.gz` | Extract and run `./run.sh` |
+            | **Linux (x64)** | `REBREAKER-Reloaded-${{ steps.version.outputs.tag }}-linux-x64.tar.gz` | Extract and launch `./RebreakerReload` |
             | **macOS (Apple Silicon)** | `REBREAKER-Reloaded-${{ steps.version.outputs.tag }}-macos-arm64.zip` | Extract and open `REBREAKER-Reloaded.app` |
-            | **RebreakerEngine SDK (Win x64)** | `RebreakerEngine-SDK-${{ steps.version.outputs.tag }}-windows-x64.zip` | Consume via `find_package(RebreakerEngine REQUIRED)` |
 
             > **First Launch:** Keyboard layout (**AZERTY / QWERTY**) and native **Borderless** resolution are detected automatically. Full **Xbox / PlayStation / Generic Gamepad** navigation is supported across every menu, game mode, and the Level Editor.
 

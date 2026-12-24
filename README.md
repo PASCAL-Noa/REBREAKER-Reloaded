@@ -38,9 +38,8 @@ Prebuilt **Release** packages (with debug tools disabled) are available on the [
 | Platform | Package | How to Run |
 | :--- | :--- | :--- |
 | **Windows (x64)** | `REBREAKER-Reloaded-vX.Y.Z-windows-x64.zip` | Extract and launch `RebreakerReload.exe` |
-| **Linux (x64)** | `REBREAKER-Reloaded-vX.Y.Z-linux-x64.tar.gz` | Extract and run `./run.sh` |
+| **Linux (x64)** | `REBREAKER-Reloaded-vX.Y.Z-linux-x64.tar.gz` | Extract and launch `./RebreakerReload` |
 | **macOS (Apple Silicon)** | `REBREAKER-Reloaded-vX.Y.Z-macos-arm64.zip` | Extract and open `REBREAKER-Reloaded.app` |
-| **Engine SDK (Windows)** | `RebreakerEngine-SDK-vX.Y.Z-windows-x64.zip` | Consume via `find_package(RebreakerEngine REQUIRED)` |
 
 > On first launch, the game automatically detects your keyboard layout (**AZERTY / QWERTY**) and sets native **Borderless** resolution for zero-friction play.
 
