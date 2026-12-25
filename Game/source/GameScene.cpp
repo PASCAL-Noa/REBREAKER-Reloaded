@@ -953,7 +953,29 @@ void GameScene::OnUpdate(const float dt, GameContext& context)
         m_scoreManager.Update(dt);
         m_levelManager.SetHighScoreForLevel(m_levelManager.GetCurrentLevelNumber(), m_scoreManager.GetScore());
 
-        context.Events.Publish(ScoreChangedEvent(m_scoreManager.GetScore(), m_scoreManager.GetComboMultiplier()));
+        // Award +1 bonus life when player reaches a combo strictly above x20 (once per combo streak)
+        const uint32_t comboMult = m_scoreManager.GetComboMultiplier();
+        if (comboMult <= 1)
+        {
+            m_comboLifeAwarded = false;
+        }
+        else if (comboMult > 20 && !m_comboLifeAwarded)
+        {
+            m_comboLifeAwarded = true;
+            if (m_lives < 9)
+            {
+                ++m_lives;
+                context.Events.Publish(LivesChangedEvent(m_lives));
+                if (m_uiController && m_registry.IsAlive(m_paddle) && m_registry.HasComponent<Transform2D>(m_paddle))
+                {
+                    m_uiController->SpawnPowerUpText(PowerUpType::ExtraLife,
+                                                     m_registry.GetComponent<Transform2D>(m_paddle).Position,
+                                                     m_registry.GetComponent<Camera2D>(m_camera));
+                }
+            }
+        }
+
+        context.Events.Publish(ScoreChangedEvent(m_scoreManager.GetScore(), comboMult));
     }
 
     if (currentState != static_cast<int>(SceneState::Paused))
@@ -4060,18 +4082,18 @@ void GameScene::SpawnPowerUp(const Vector2f& position)
         int Weight;
     };
     static const LootEntry kLootTable[] = {
-        { PowerUpType::MultiBall,    12 },
-        { PowerUpType::ExpandPaddle, 12 },
-        { PowerUpType::ShrinkPaddle,  5 },
-        { PowerUpType::Storm,        10 },
-        { PowerUpType::TempoBall,     8 },
-        { PowerUpType::ExtraLife,     4 },
-        { PowerUpType::BigBall,       9 },
-        { PowerUpType::FireBall,      8 },
-        { PowerUpType::StickyPaddle, 10 },
-        { PowerUpType::BottomBarrier, 8 },
-        { PowerUpType::MagnetPaddle,  9 },
-        { PowerUpType::GhostBall,     7 }
+        { PowerUpType::MultiBall,     12 },
+        { PowerUpType::ExpandPaddle,  14 },
+        { PowerUpType::ShrinkPaddle,   3 },
+        { PowerUpType::Storm,         10 },
+        { PowerUpType::TempoBall,      8 },
+        { PowerUpType::ExtraLife,      7 },
+        { PowerUpType::BigBall,        9 },
+        { PowerUpType::FireBall,       8 },
+        { PowerUpType::StickyPaddle,  10 },
+        { PowerUpType::BottomBarrier, 12 },
+        { PowerUpType::MagnetPaddle,  11 },
+        { PowerUpType::GhostBall,      7 }
     };
 
     static int totalWeight = 0;

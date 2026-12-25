@@ -864,6 +864,15 @@ void StoryScene::UpdateZone1Mechanics(float dt, GameContext& context)
         {
             m_stageCurrentWave++;
             m_waveTransitionTimer = 1.6f;
+
+            // Award +1 life on wave advance (capped at 9)
+            if (m_lives < 9)
+            {
+                ++m_lives;
+                StoryCampaignManager::Get().SetCurrentRunLives(m_lives);
+                context.Events.Publish(LivesChangedEvent(m_lives));
+            }
+
             const auto& node = m_nodes[static_cast<size_t>(m_currentNodeIndex)];
             const auto& theme = StoryData::GetThemeForChapter(node.ChapterIndex);
 

@@ -248,7 +248,7 @@ public:
 
     void OnUpdate(BossRuntime& rt, BossCombatContext& ctx, BossStateMachine& fsm) override
     {
-        const float duration = (rt.Phase == BossPhase::Phase3) ? 0.72f : ((rt.Phase == BossPhase::Phase2) ? 0.92f : 1.12f);
+        const float duration = (rt.Phase == BossPhase::Phase3) ? 0.90f : ((rt.Phase == BossPhase::Phase2) ? 1.15f : 1.38f);
         const float t = SmoothStep(rt.StateTimer / duration);
         const float prevX = rt.CurrentPosition.X;
 
@@ -563,7 +563,7 @@ public:
 
             // True Workshop Level 4 Plasma Ball Ultimate:
             // 3 large Plasma Orbs (Scale 1.5, Radius 27, Gen 2 -> splits into 2 -> splits into 2 = 4 per orb!)
-            const float speed = (rt.Phase == BossPhase::Phase3) ? 415.0f : ((rt.Phase == BossPhase::Phase2) ? 390.0f : 365.0f);
+            const float speed = (rt.Phase == BossPhase::Phase3) ? 375.0f : ((rt.Phase == BossPhase::Phase2) ? 350.0f : 325.0f);
             const float dmg = (rt.Phase == BossPhase::Phase3) ? 24.0f : 20.0f;
             for (int i = -1; i <= 1; ++i)
             {
@@ -752,7 +752,7 @@ public:
                 rt.WingSpread = -0.80f;
             }
             ctx.CheckShipChargePaddleHit = true;
-            ctx.ShipChargeDamage = (rt.Phase == BossPhase::Phase3) ? 34.0f : 30.0f;
+            ctx.ShipChargeDamage = (rt.Phase == BossPhase::Phase3) ? 26.0f : 22.0f;
         }
         else if (rt.StateTimer < diveDur + pauseDur)
         {
@@ -773,7 +773,7 @@ public:
             rt.ThrusterFlare = 1.5f;
             if (rt.ArmSwipeActive) rt.ArmSwipeDeploy = 1.0f;
             ctx.CheckShipChargePaddleHit = true;
-            ctx.ShipChargeDamage = (rt.Phase == BossPhase::Phase3) ? 34.0f : 30.0f;
+            ctx.ShipChargeDamage = (rt.Phase == BossPhase::Phase3) ? 26.0f : 22.0f;
         }
         else
         {
@@ -850,7 +850,7 @@ public:
                 const int laneSeed = (rt.PatternStep * 3 + m_waveIndex * 5 + i * 7) % 9;
                 const float spawnX = -460.0f + static_cast<float>(laneSeed) * 115.0f;
                 const float driftX = (laneSeed % 2 == 0 ? 1.0f : -1.0f) * (35.0f + static_cast<float>((laneSeed * 19) % 75));
-                const float speedY = (rt.Phase == BossPhase::Phase3 ? 285.0f : 245.0f) + static_cast<float>(i) * 24.0f;
+                const float speedY = (rt.Phase == BossPhase::Phase3 ? 250.0f : 215.0f) + static_cast<float>(i) * 20.0f;
                 ctx.MeteorsToSpawn.push_back(BossMeteorSpawn{
                     Vector2f{spawnX, -400.0f},
                     Vector2f{driftX, speedY},

@@ -929,6 +929,21 @@ void StoryScene::SetupNodePlayfield(int nodeIndex)
     const auto& node = m_nodes[static_cast<size_t>(nodeIndex)];
     const auto& theme = StoryData::GetThemeForChapter(node.ChapterIndex);
 
+    // Progressive launch speed curve so early stages (1-1 to 1-4) are approachable and ramp smoothly
+    if (mp_paddleSystem)
+    {
+        float stageLaunchSpeed = 620.0f;
+        if (!node.IsBossNode)
+        {
+            static constexpr float kStageSpeeds[] = {
+                520.0f, 540.0f, 560.0f, 580.0f, 595.0f, 610.0f, 620.0f, 630.0f, 640.0f
+            };
+            const int idx = std::clamp(node.StageInChapter - 1, 0, 8);
+            stageLaunchSpeed = kStageSpeeds[idx];
+        }
+        mp_paddleSystem->SetLaunchSpeed(stageLaunchSpeed);
+    }
+
     if (node.IsBossNode)
     {
         SpawnBoss(Vector2f{0.0f, -230.0f}, node.BossType, node.BossMaxHealth);

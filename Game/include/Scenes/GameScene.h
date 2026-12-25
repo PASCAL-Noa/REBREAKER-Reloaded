@@ -300,6 +300,7 @@ protected:
     BallState   m_ballState = BallState::Spawning;
 
     int     m_lives = 3;
+    bool    m_comboLifeAwarded = false;
     int     m_brickCount = 0;
 
     std::unique_ptr<ILevelGenerator> mp_levelGenerator;
