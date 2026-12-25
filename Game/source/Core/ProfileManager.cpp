@@ -524,6 +524,22 @@ void ProfileManager::LoadProfile()
             }
         }
 
+        if (data.contains("unlockedMiniGames") && data["unlockedMiniGames"].is_array())
+        {
+            for (const auto& entry : data["unlockedMiniGames"])
+            {
+                if (!entry.is_string()) continue;
+                const std::string key = entry.get<std::string>();
+                for (int i = 0; i < static_cast<int>(MiniGameId::Count); ++i)
+                {
+                    if (GetMiniGameKey(static_cast<MiniGameId>(i)) == key)
+                    {
+                        PlayerPrefs::SetBool("Profile_MiniGameUnlocked_" + key, true);
+                    }
+                }
+            }
+        }
+
         if (data.contains("achievements") && data["achievements"].is_object())
         {
             AchievementManager::Get().DeserializeFromJson(data["achievements"].dump());
@@ -596,6 +612,17 @@ void ProfileManager::SaveProfile() const
         {"soundPack",      GetEquippedCosmetic(CosmeticSlot::SoundPack)},
         {"unlockedIds",    unlockedIds}
     };
+
+    json unlockedMiniGames = json::array();
+    for (int i = 0; i < static_cast<int>(MiniGameId::Count); ++i)
+    {
+        const MiniGameId mg = static_cast<MiniGameId>(i);
+        if (IsMiniGameUnlocked(mg))
+        {
+            unlockedMiniGames.push_back(GetMiniGameKey(mg));
+        }
+    }
+    data["unlockedMiniGames"] = unlockedMiniGames;
 
     try
     {
@@ -1402,6 +1429,11 @@ void ProfileManager::ResetToDefaults()
         PlayerPrefs::SetInt("Endless_PerkLevel_" + std::to_string(i), 0);
     }
 
+    for (int i = 0; i < static_cast<int>(MiniGameId::Count); ++i)
+    {
+        PlayerPrefs::SetBool("Profile_MiniGameUnlocked_" + GetMiniGameKey(static_cast<MiniGameId>(i)), false);
+    }
+
     for (auto& item : m_cosmetics)
     {
         item.Unlocked = (item.UnlockType == CosmeticUnlockType::Default);
@@ -1412,4 +1444,53 @@ void ProfileManager::ResetToDefaults()
 
     PlayerPrefs::Save();
     SaveProfile();
+}
+
+std::string ProfileManager::GetMiniGameKey(MiniGameId id)
+{
+    switch (id)
+    {
+        case MiniGameId::SurvivorBricks: return "survivor_bricks";
+        case MiniGameId::CrashBall:      return "crash_ball";
+        default:                         return "unknown";
+    }
+}
+
+bool ProfileManager::IsMiniGameUnlocked(MiniGameId id) const
+{
+    if (static_cast<int>(id) < 0 || static_cast<int>(id) >= static_cast<int>(MiniGameId::Count))
+    {
+        return false;
+    }
+    return PlayerPrefs::GetBool("Profile_MiniGameUnlocked_" + GetMiniGameKey(id), false);
+}
+
+bool ProfileManager::UnlockMiniGame(MiniGameId id)
+{
+    if (static_cast<int>(id) < 0 || static_cast<int>(id) >= static_cast<int>(MiniGameId::Count))
+    {
+        return false;
+    }
+    const std::string prefKey = "Profile_MiniGameUnlocked_" + GetMiniGameKey(id);
+    const bool wasUnlocked = PlayerPrefs::GetBool(prefKey, false);
+    if (!wasUnlocked)
+    {
+        PlayerPrefs::SetBool(prefKey, true);
+        PlayerPrefs::Save();
+        SaveProfile();
+    }
+    return !wasUnlocked;
+}
+
+int ProfileManager::GetUnlockedMiniGameCount() const
+{
+    int count = 0;
+    for (int i = 0; i < static_cast<int>(MiniGameId::Count); ++i)
+    {
+        if (IsMiniGameUnlocked(static_cast<MiniGameId>(i)))
+        {
+            ++count;
+        }
+    }
+    return count;
 }

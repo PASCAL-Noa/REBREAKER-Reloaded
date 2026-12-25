@@ -92,6 +92,13 @@ enum class EndlessPerkType : int
     Count = 4
 };
 
+enum class MiniGameId : int
+{
+    SurvivorBricks = 0, // NOEL26-ETHAN ("SURVIVOR BRICKS.io")
+    CrashBall      = 1, // NOEL26-TRISTAN ("MULTI PLAYER ?")
+    Count          = 2
+};
+
 struct CosmeticItem
 {
     std::string        Id;
@@ -217,6 +224,12 @@ public:
     static std::string        GetEndlessPerkName(EndlessPerkType type);
     static std::string        GetEndlessPerkDescription(EndlessPerkType type);
     static std::string        GetEndlessPerkTierInfo(EndlessPerkType type, int level);
+
+    // Unlockable Secret Mini-Games Persistence
+    [[nodiscard]] bool        IsMiniGameUnlocked(MiniGameId id) const;
+    bool                      UnlockMiniGame(MiniGameId id);
+    [[nodiscard]] int         GetUnlockedMiniGameCount() const;
+    static std::string        GetMiniGameKey(MiniGameId id);
 
     void ResetToDefaults();
 

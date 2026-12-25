@@ -1,6 +1,7 @@
 #include "Scenes/CrashBallScene.h"
 #include "UI/UIHelpers.h"
 #include "Scenes/MenuScene.h"
+#include "Scenes/MiniGamesScene.h"
 #include "Core/GameContext.h"
 #include "Core/ProfileManager.h"
 #include "Core/SceneManager.h"
@@ -79,7 +80,7 @@ void CrashBallScene::OnInit(GameContext& context)
     m_sfxLightning = context.Resources.LoadResource("Resources/audio/sfx/lightning.wav");
     m_sfxClick = context.Resources.LoadResource("Resources/audio/sfx/ui_click.wav");
 
-    m_phase = Phase::GlitchNoise;
+    m_phase = m_skipGlitchIntro ? Phase::TitleReveal : Phase::GlitchNoise;
     m_phaseTimer = 0.0f;
     m_totalTime = 0.0f;
     m_glitchSfxCooldown = 0.05f;
@@ -88,8 +89,15 @@ void CrashBallScene::OnInit(GameContext& context)
     context.Audio.StopMusic();
     context.Audio.ResetMusicPitch();
 
-    if (m_sfxStatic != 0) context.Audio.PlaySfx(m_sfxStatic, 85.0f, 0.90f);
-    if (m_sfxSwitch != 0) context.Audio.PlaySfx(m_sfxSwitch, 80.0f, 0.55f);
+    if (!m_skipGlitchIntro)
+    {
+        if (m_sfxStatic != 0) context.Audio.PlaySfx(m_sfxStatic, 85.0f, 0.90f);
+        if (m_sfxSwitch != 0) context.Audio.PlaySfx(m_sfxSwitch, 80.0f, 0.55f);
+    }
+    else
+    {
+        InitPlaylist(context);
+    }
 
     ResetMatch(context.Render.GetLogicalViewSize());
 }
@@ -244,6 +252,10 @@ void CrashBallScene::ResetMatch(const Vector2f& viewSize)
     m_bannerText = "LAST PADDLE STANDING!";
     m_bannerColor = Color{95, 238, 255, 255};
     m_humanWon = false;
+    m_matchScore = 0;
+    m_aiEliminatedCount = 0;
+    m_lastSubmittedRank = -1;
+    m_isNewBest = false;
     m_uiChoice = 0;
 
     SpawnBallFromCenter(630.0f, false);
@@ -729,9 +741,7 @@ void CrashBallScene::HandleGoalConceded(int playerIndex, GameContext& context)
 
         if (p.IsHuman)
         {
-            m_humanWon = false;
-            m_phase = Phase::MatchOver;
-            m_uiChoice = 0;
+            FinishMatch(false, context);
             return;
         }
         else
@@ -744,13 +754,47 @@ void CrashBallScene::HandleGoalConceded(int playerIndex, GameContext& context)
             for (const auto& pl : m_players) if (pl.Alive) ++aliveCount;
             if (aliveCount <= 1 && m_players[0].Alive)
             {
-                m_humanWon = true;
-                m_phase = Phase::MatchOver;
-                m_uiChoice = 0;
-                if (m_sfxPowerUp != 0) context.Audio.PlaySfx(m_sfxPowerUp, 95.0f, 1.0f);
+                FinishMatch(true, context);
                 return;
             }
         }
+    }
+}
+
+void CrashBallScene::FinishMatch(bool humanWon, GameContext& context)
+{
+    m_humanWon = humanWon;
+    m_phase = Phase::MatchOver;
+    m_uiChoice = 0;
+
+    int eliminatedAis = 0;
+    for (int i = 1; i < 4; ++i)
+    {
+        if (!m_players[static_cast<size_t>(i)].Alive) ++eliminatedAis;
+    }
+    m_aiEliminatedCount = eliminatedAis;
+    const int remHp = m_players[0].Alive ? std::max(0, m_players[0].HP) : 0;
+    m_matchScore = LeaderboardManager::CalculateCrashBallScore(humanWon, m_aiEliminatedCount, m_matchTime, remHp);
+
+    m_leaderboard.Load();
+    const std::string playerName = ProfileManager::Get().GetUsername();
+    uint32_t prevBest = 0;
+    const int prevIdx = m_leaderboard.FindPlayerRankIndex(playerName, LeaderboardCategory::CrashBall);
+    if (prevIdx >= 0)
+    {
+        const auto& entries = m_leaderboard.GetCrashBallEntries();
+        if (static_cast<size_t>(prevIdx) < entries.size())
+        {
+            prevBest = entries[static_cast<size_t>(prevIdx)].Score;
+        }
+    }
+
+    m_lastSubmittedRank = m_leaderboard.AddCrashBallEntry(playerName, m_matchScore, humanWon, m_aiEliminatedCount, m_matchTime, remHp);
+    m_isNewBest = (m_matchScore > 0u) && (prevIdx < 0 || m_matchScore > prevBest);
+
+    if (humanWon && m_sfxPowerUp != 0)
+    {
+        context.Audio.PlaySfx(m_sfxPowerUp, 95.0f, 1.0f);
     }
 }
 
@@ -1222,7 +1266,7 @@ void CrashBallScene::UpdateMatchOverInput(GameContext& context)
     for (int i = 0; i < 2; ++i)
     {
         const float cx = view.X * 0.5f + (i == 0 ? -190.0f : 190.0f);
-        const float cy = view.Y * 0.72f;
+        const float cy = view.Y * 0.81f;
         if (std::abs(mx - cx) <= 155.0f && std::abs(my - cy) <= 34.0f)
         {
             m_uiChoice = i;
@@ -1268,7 +1312,14 @@ void CrashBallScene::ExitToMenu(GameContext& context)
     m_playlist.Clear();
     if (m_sfxClick != 0) context.Audio.PlaySfx(m_sfxClick, 70.0f);
     context.Audio.FadeToMusic("Resources/audio/music/Game-menu.ogg", 0.7f, AudioMixer::kNominalMusicLevel, true);
-    context.Scenes.LoadSceneWithTransition<MenuScene>(SceneTransitionType::StaticSnow, 0.6f);
+    if (m_skipGlitchIntro)
+    {
+        context.Scenes.LoadSceneWithTransition<MiniGamesScene>(SceneTransitionType::StaticSnow, 0.55f);
+    }
+    else
+    {
+        context.Scenes.LoadSceneWithTransition<MenuScene>(SceneTransitionType::StaticSnow, 0.6f);
+    }
 }
 
 void CrashBallScene::OnRender(GameContext& context)
@@ -1741,21 +1792,70 @@ void CrashBallScene::RenderPauseOverlay(GameContext& context) const
 void CrashBallScene::RenderMatchOverOverlay(GameContext& context) const
 {
     const Vector2f view = context.Render.GetLogicalViewSize();
-    context.Render.DrawRectangle(view.X, view.Y, Transform2D{view * 0.5f}, Color{8, 4, 14, 220});
+    const float cx = view.X * 0.5f;
+    context.Render.DrawRectangle(view.X, view.Y, Transform2D{view * 0.5f}, Color{8, 4, 14, 224});
 
     const Color titleCol = m_humanWon ? Color{95, 255, 175, 255} : Color{255, 65, 95, 255};
-    context.Render.DrawTextCentered(m_humanWon ? "VICTORY!" : "GAME OVER", m_fontId, 108.0f,
-                                    Transform2D{Vector2f{view.X * 0.5f, view.Y * 0.26f}}, titleCol);
-    context.Render.DrawTextCentered(m_humanWon ? "LAST PADDLE STANDING" : "ELIMINATED FROM THE ARENA", m_fontId, 44.0f,
-                                    Transform2D{Vector2f{view.X * 0.5f, view.Y * 0.37f}}, Color{255, 225, 110, 245});
-    context.Render.DrawTextCentered("MATCH TIME: " + FormatMatchTime(m_matchTime), m_fontId, 40.0f,
-                                    Transform2D{Vector2f{view.X * 0.5f, view.Y * 0.50f}}, Colors::White);
+    context.Render.DrawTextCentered(m_humanWon ? "VICTORY!" : "GAME OVER", m_fontId, 98.0f,
+                                    Transform2D{Vector2f{cx, view.Y * 0.15f}}, titleCol);
+    context.Render.DrawTextCentered(m_humanWon ? "LAST PADDLE STANDING" : "ELIMINATED FROM THE ARENA", m_fontId, 38.0f,
+                                    Transform2D{Vector2f{cx, view.Y * 0.24f}}, Color{255, 225, 110, 245});
+
+    const std::string stats = "TIME " + FormatMatchTime(m_matchTime) +
+                              "   |   KO " + std::to_string(m_aiEliminatedCount) + "/3" +
+                              "   |   SCORE " + std::to_string(m_matchScore);
+    context.Render.DrawTextCentered(stats, m_fontId, 38.0f,
+                                    Transform2D{Vector2f{cx, view.Y * 0.33f}}, Colors::White);
+
+    if (m_lastSubmittedRank > 0)
+    {
+        const float pulse = 0.5f + 0.5f * std::sin(m_totalTime * 6.0f);
+        const std::string badge = m_isNewBest
+            ? ("NEW PERSONAL BEST!   RANK #" + std::to_string(m_lastSubmittedRank))
+            : ("LEADERBOARD RANK #" + std::to_string(m_lastSubmittedRank) + "  (" + ProfileManager::Get().GetUsername() + ")");
+        const Color badgeCol = m_isNewBest
+            ? Color{255, 225, 85, static_cast<uint8_t>(210 + 45 * pulse)}
+            : Color{110, 245, 210, 240};
+        context.Render.DrawTextCentered(badge, m_fontId, 30.0f,
+                                        Transform2D{Vector2f{cx, view.Y * 0.41f}}, badgeCol);
+    }
+
+    // Compact Top-3 Arena Champions Panel
+    const float boardW = 740.0f;
+    const float boardH = 210.0f;
+    const Vector2f boardCenter{cx, view.Y * 0.58f};
+    context.Render.DrawRectangle(boardW, boardH, Transform2D{boardCenter}, Color{12, 18, 34, 238});
+    context.Render.DrawRectangleOutline(boardW, boardH, Transform2D{boardCenter}, Color{255, 195, 70, 200}, 2.0f);
+    context.Render.DrawTextCentered("ARENA CHAMPIONS", m_fontId, 26.0f,
+                                    Transform2D{boardCenter + Vector2f{0.0f, -78.0f}}, Color{255, 210, 85, 255});
+
+    const auto& entries = m_leaderboard.GetCrashBallEntries();
+    const int playerRankIdx = m_leaderboard.FindPlayerRankIndex(ProfileManager::Get().GetUsername(), LeaderboardCategory::CrashBall);
+    for (int i = 0; i < 3 && static_cast<size_t>(i) < entries.size(); ++i)
+    {
+        const auto& e = entries[static_cast<size_t>(i)];
+        const bool has = (e.Name != "---");
+        const bool isMe = has && (i == playerRankIdx);
+        const float ry = boardCenter.Y - 32.0f + static_cast<float>(i) * 48.0f;
+        context.Render.DrawRectangle(boardW - 28.0f, 38.0f, Transform2D{Vector2f{cx, ry}},
+                                     isMe ? Color{92, 68, 20, 230} : Color{18, 26, 46, 195});
+        const Color col = isMe ? Color{105, 255, 205, 255}
+                        : (i == 0 ? Colors::Gold : (i == 1 ? Color{225, 232, 248, 255} : Color{220, 148, 84, 255}));
+        context.Render.DrawText("#" + std::to_string(i + 1), m_fontId, 24.0f, Transform2D{Vector2f{cx - 332.0f, ry - 14.0f}}, col);
+        context.Render.DrawText(has ? e.Name : "---", m_fontId, 24.0f, Transform2D{Vector2f{cx - 260.0f, ry - 14.0f}}, has ? col : Color{110, 122, 145, 180});
+        const std::string resStr = has
+            ? ((e.Won ? "WIN (" : "KO (") + std::to_string(e.Eliminations) + "/3)   " + LeaderboardManager::FormatSurvivalTime(e.SurvivalTime))
+            : "---";
+        context.Render.DrawText(resStr, m_fontId, 21.0f, Transform2D{Vector2f{cx - 10.0f, ry - 12.0f}},
+                                has ? (e.Won ? Color{95, 255, 175, 245} : Color{255, 185, 110, 235}) : Color{110, 122, 145, 180});
+        context.Render.DrawText(has ? std::to_string(e.Score) : "0", m_fontId, 24.0f, Transform2D{Vector2f{cx + 245.0f, ry - 14.0f}}, has ? col : Color{110, 122, 145, 180});
+    }
 
     const char* labels[2] = {"RETRY", "QUIT"};
     for (int i = 0; i < 2; ++i)
     {
         const bool sel = (i == m_uiChoice);
-        const Vector2f bp{view.X * 0.5f + (i == 0 ? -190.0f : 190.0f), view.Y * 0.72f};
+        const Vector2f bp{cx + (i == 0 ? -190.0f : 190.0f), view.Y * 0.81f};
         context.Render.DrawRectangle(310.0f, 68.0f, Transform2D{bp}, sel ? Color{36, 54, 86, 250} : Color{18, 24, 42, 240});
         context.Render.DrawRectangleOutline(310.0f, 68.0f, Transform2D{bp},
                                             sel ? Colors::White : (i == 0 ? Color{85, 235, 175, 220} : Color{255, 85, 105, 220}),

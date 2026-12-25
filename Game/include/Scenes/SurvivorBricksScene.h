@@ -1,6 +1,7 @@
 #pragma once
 #include "Scenes/DefaultScene.h"
 #include "PlaylistManager.h"
+#include "LeaderboardManager.h"
 #include "Math/Vector2.h"
 #include "Data/Color.h"
 #include "Data/PostProcessParams.h"
@@ -13,6 +14,9 @@
 class SurvivorBricksScene final : public DefaultScene
 {
 public:
+    explicit SurvivorBricksScene(bool skipGlitchIntro = false) noexcept
+        : m_skipGlitchIntro(skipGlitchIntro) {}
+
     void OnInit(GameContext& context) override;
     void OnUpdate(float dt, GameContext& context) override;
     void OnRender(GameContext& context) override;
@@ -209,6 +213,7 @@ private:
     void ApplyUpgrade(UpgradeId id, GameContext& context);
     void SpawnSparks(const Vector2f& pos, const Color& tint, int count, float minSpd = 80.0f, float maxSpd = 320.0f);
     void SpawnShockwave(const Vector2f& pos, float startR, float endR, float dur, const Color& tint, float thick = 3.5f);
+    void SubmitRunToLeaderboard();
     void ExitToMenu(GameContext& context);
 
     // Rendering helpers
@@ -222,6 +227,7 @@ private:
     void RenderGameOverOverlay(GameContext& context) const;
 
     // Scene phase & timers
+    bool   m_skipGlitchIntro = false;
     Phase  m_phase = Phase::GlitchNoise;
     float  m_phaseTimer = 0.0f;
     float  m_totalTime = 0.0f;
@@ -329,5 +335,8 @@ private:
     // UI selection state (LevelUp / Pause / GameOver)
     std::array<UpgradeOption, 3> m_draftOptions{};
     int                          m_uiChoice = 0;
+    LeaderboardManager           m_leaderboard;
+    int                          m_lastSubmittedRank = -1;
+    bool                         m_isNewBest = false;
     std::mt19937                 m_rng{20261225u};
 };

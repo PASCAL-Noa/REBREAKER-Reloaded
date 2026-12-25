@@ -272,4 +272,81 @@ TEST_SUITE("Endless Mode Leaderboard")
         CHECK(sm.GetScore() == 0u);
         CHECK(sm.GetMaxCombo() == 0u);
     }
+
+    TEST_CASE("Mini-Games leaderboards persist SurvivorBricks and CrashBall separately with tie-breakers and v3->v4 migration")
+    {
+        ScopedLeaderboardPrefsGuard guard("rebreaker_test_minigames_lb.cfg");
+
+        // 1. Verify schema v3 -> v4 migration preserves Campaign + Endless while initializing mini-game boards
+        PlayerPrefs::SetInt("Leaderboard_Schema_Version", 3);
+        PlayerPrefs::SetString("Leaderboard_0_Name", "STORY_PRO");
+        PlayerPrefs::SetInt("Leaderboard_0_Score", 77000);
+        PlayerPrefs::SetInt("Leaderboard_0_Level", 9);
+        PlayerPrefs::SetString("Leaderboard_Endless_0_Name", "ENDLESS_PRO");
+        PlayerPrefs::SetInt("Leaderboard_Endless_0_Score", 55000);
+        PlayerPrefs::SetInt("Leaderboard_Endless_0_Wave", 14);
+        PlayerPrefs::Save();
+
+        {
+            LeaderboardManager lb;
+            lb.Load();
+
+            CHECK(PlayerPrefs::GetInt("Leaderboard_Schema_Version", 0) == LeaderboardManager::SCHEMA_VERSION);
+            CHECK(lb.GetEntries(LeaderboardCategory::Campaign)[0].Name == "STORY_PRO");
+            CHECK(lb.GetEntries(LeaderboardCategory::Endless)[0].Name == "ENDLESS_PRO");
+            REQUIRE(lb.GetSurvivorEntries().size() == LeaderboardManager::MAX_ENTRIES);
+            REQUIRE(lb.GetCrashBallEntries().size() == LeaderboardManager::MAX_ENTRIES);
+            CHECK(lb.GetSurvivorEntries()[0].Name == "---");
+            CHECK(lb.GetCrashBallEntries()[0].Name == "---");
+
+            // 2. Submit Survivor Bricks runs (score desc, then kills desc, then survival time desc)
+            CHECK(lb.AddSurvivorEntry("ETHAN", 18500, 9, 210, 312.0f) == 1);
+            CHECK(lb.AddSurvivorEntry("ACE", 18500, 8, 245, 290.0f) == 1); // Same score, more kills -> #1!
+            CHECK(lb.AddSurvivorEntry("ETHAN", 9000, 4, 80, 120.0f) == 2); // Lower run preserves personal best
+
+            CHECK(lb.GetSurvivorEntries()[0].Name == "ACE");
+            CHECK(lb.GetSurvivorEntries()[0].Kills == 245);
+            CHECK(lb.GetSurvivorEntries()[1].Name == "ETHAN");
+            CHECK(lb.GetSurvivorEntries()[1].Score == 18500u);
+
+            // 3. Verify Crash Ball score formula & ranking (faster win > slower win > high-KO loss > low-KO loss)
+            const uint32_t fastWin = LeaderboardManager::CalculateCrashBallScore(true, 3, 45.0f, 3);
+            const uint32_t slowWin = LeaderboardManager::CalculateCrashBallScore(true, 3, 140.0f, 3);
+            const uint32_t lowHpWin = LeaderboardManager::CalculateCrashBallScore(true, 3, 140.0f, 1);
+            const uint32_t loss2Ko = LeaderboardManager::CalculateCrashBallScore(false, 2, 110.0f, 0);
+            const uint32_t loss0Ko = LeaderboardManager::CalculateCrashBallScore(false, 0, 30.0f, 0);
+            CHECK(fastWin > slowWin);
+            CHECK(slowWin > lowHpWin);
+            CHECK(lowHpWin > loss2Ko);
+            CHECK(loss2Ko > loss0Ko);
+
+            CHECK(lb.AddCrashBallEntry("TRISTAN", fastWin, true, 3, 45.0f, 3) == 1);
+            CHECK(lb.AddCrashBallEntry("RIVAL", loss2Ko, false, 2, 110.0f, 0) == 2);
+            CHECK(lb.FindPlayerRankIndex("tristan", LeaderboardCategory::CrashBall) == 0);
+            CHECK(lb.FindPlayerRankIndex("TRISTAN", LeaderboardCategory::SurvivorBricks) == -1);
+        }
+
+        // 4. Cold reload from disk verifies complete persistence across all 4 categories
+        PlayerPrefs::SetString("Leaderboard_Survivor_0_Name", "STALE");
+        PlayerPrefs::SetString("Leaderboard_CrashBall_0_Name", "STALE");
+        PlayerPrefs::Load();
+
+        LeaderboardManager reloaded;
+        reloaded.Load();
+        CHECK(reloaded.GetSurvivorEntries()[0].Name == "ACE");
+        CHECK(reloaded.GetSurvivorEntries()[0].Kills == 245);
+        CHECK(reloaded.GetSurvivorEntries()[1].Name == "ETHAN");
+        CHECK(reloaded.GetSurvivorEntries()[1].Level == 9);
+        CHECK(reloaded.GetCrashBallEntries()[0].Name == "TRISTAN");
+        CHECK(reloaded.GetCrashBallEntries()[0].Won == true);
+        CHECK(reloaded.GetCrashBallEntries()[0].Eliminations == 3);
+        CHECK(reloaded.GetCrashBallEntries()[0].RemainingHP == 3);
+        CHECK(reloaded.GetCrashBallEntries()[1].Name == "RIVAL");
+        CHECK(reloaded.GetCrashBallEntries()[1].Won == false);
+
+        // Category-specific reset clears only CrashBall while preserving SurvivorBricks
+        reloaded.ResetCategoryToDefaults(LeaderboardCategory::CrashBall);
+        CHECK(reloaded.GetCrashBallEntries()[0].Name == "---");
+        CHECK(reloaded.GetSurvivorEntries()[0].Name == "ACE");
+    }
 }

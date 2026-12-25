@@ -10,6 +10,7 @@
 #include "Scenes/PreviewScene.h"
 #include <SFML/Graphics/RenderTexture.hpp>
 #include "Scenes/LevelSelectScene.h"
+#include "Scenes/MiniGamesScene.h"
 #include "Scenes/Sandbox.h"
 #include "Scenes/SandboxScene.h"
 #include "Scenes/EditorScene.h"
@@ -418,6 +419,7 @@ void MenuScene::OnUpdate(float dt, GameContext& context)
     if (m_activeModal == NULL_ENTITY)
     {
         UpdateCampaignPreviewSimulation(dt);
+        UpdateMiniGamesPreviewSimulation(dt);
         UpdateTVControls(dt, context);
         UpdateProfilePreviewSimulation(dt, context);
 #ifdef REBREAKER_DEBUG_TOOLS
@@ -532,25 +534,15 @@ void MenuScene::OnUpdate(float dt, GameContext& context)
 
     if (m_activeModal == m_leaderboardCanvas)
     {
+        const int curIdx = static_cast<int>(m_leaderboardActiveCategory);
         if (context.Input.IsMenuLeftTriggered() || context.Input.IsKeyPress(KeyCode::A) || context.Input.IsGamepadLeftBumperTriggered())
         {
-            if (m_leaderboardActiveCategory != LeaderboardCategory::Campaign)
-            {
-                SetLeaderboardTab(LeaderboardCategory::Campaign);
-            }
+            SetLeaderboardTab(static_cast<LeaderboardCategory>((curIdx + 3) % 4));
         }
-        else if (context.Input.IsMenuRightTriggered() || context.Input.IsKeyPress(KeyCode::D) || context.Input.IsGamepadRightBumperTriggered())
+        else if (context.Input.IsMenuRightTriggered() || context.Input.IsKeyPress(KeyCode::D) || context.Input.IsGamepadRightBumperTriggered() ||
+                 context.Input.IsKeyPress(KeyCode::Tab))
         {
-            if (m_leaderboardActiveCategory != LeaderboardCategory::Endless)
-            {
-                SetLeaderboardTab(LeaderboardCategory::Endless);
-            }
-        }
-        else if (context.Input.IsKeyPress(KeyCode::Tab))
-        {
-            SetLeaderboardTab(m_leaderboardActiveCategory == LeaderboardCategory::Campaign
-                                  ? LeaderboardCategory::Endless
-                                  : LeaderboardCategory::Campaign);
+            SetLeaderboardTab(static_cast<LeaderboardCategory>((curIdx + 1) % 4));
         }
     }
 
@@ -1126,15 +1118,15 @@ void MenuScene::InitTVChannels()
         .BaseSize = cardSize
     });
 
-    // 1: Level Select
+    // 1: Mini-Games Vault (replaces Stage Select)
     m_tvChannels.push_back(TVChannel{
-        .Type = ChannelType::LevelSelect,
+        .Type = ChannelType::MiniGames,
         .ChannelNumber = "CH 02",
-        .Title = "STAGE SELECT",
-        .Subtitle = "SECTOR DIRECTORY",
-        .Description = "Choose your arena, browse community maps, and pick custom sector missions.",
+        .Title = "MINI-GAMES",
+        .Subtitle = "SECRET ARCADE VAULT",
+        .Description = "Launch discovered secret easter-egg mini-games and unlock hidden arcade cartridges.",
         .ThemeColor = Color{255, 175, 55, 255},
-        .CardBgColor = Color{28, 24, 18, 245},
+        .CardBgColor = Color{28, 22, 16, 245},
         .Position = Vector2f{colX[1], rowY[0]},
         .Size = cardSize,
         .BasePosition = Vector2f{colX[1], rowY[0]},
@@ -1432,6 +1424,32 @@ void MenuScene::UpdateCampaignPreviewSimulation(float dt)
         it->Timer += dt;
         if (it->Timer >= it->Duration) it = m_storyShockwaves.erase(it);
         else ++it;
+    }
+}
+
+void MenuScene::UpdateMiniGamesPreviewSimulation(float dt)
+{
+    const bool isMiniGamesZoomed =
+        (m_zoomState == ChannelZoomState::ZoomingIn ||
+         m_zoomState == ChannelZoomState::ZoomedView ||
+         m_zoomState == ChannelZoomState::LaunchingFullScreen) &&
+        m_selectedChannel >= 0 && m_selectedChannel < static_cast<int>(m_tvChannels.size()) &&
+        m_tvChannels[static_cast<size_t>(m_selectedChannel)].Type == ChannelType::MiniGames;
+
+    if (isMiniGamesZoomed && !m_miniGamesCutsceneActive)
+    {
+        m_miniGamesCutsceneActive = true;
+        m_miniGamesCutsceneTime = 0.0f;
+    }
+    else if (!isMiniGamesZoomed && m_miniGamesCutsceneActive)
+    {
+        m_miniGamesCutsceneActive = false;
+        m_miniGamesCutsceneTime = 0.0f;
+    }
+
+    if (m_miniGamesCutsceneActive)
+    {
+        m_miniGamesCutsceneTime += dt;
     }
 }
 
@@ -2467,8 +2485,8 @@ void MenuScene::LaunchChannel(int channelIndex, GameContext& context)
     case ChannelType::Campaign:
         context.Scenes.LoadSceneWithTransition<StoryMapScene>(SceneTransitionType::StaticSnow, 0.65f);
         break;
-    case ChannelType::LevelSelect:
-        context.Scenes.LoadSceneWithTransition<LevelSelectScene>(SceneTransitionType::StaticSnow, 0.65f);
+    case ChannelType::MiniGames:
+        context.Scenes.LoadSceneWithTransition<MiniGamesScene>(SceneTransitionType::StaticSnow, 0.65f);
         break;
     case ChannelType::EndlessMode:
         context.Scenes.LoadSceneWithTransition<EndlessScene>(SceneTransitionType::StaticSnow, 0.65f);
@@ -2788,162 +2806,425 @@ void MenuScene::RenderChannelGrid(GameContext& context)
     }
 }
 
-void MenuScene::RenderStageSelectPreview(GameContext& context, const Vector2f& pos, float w, float h, bool isZoomed) const
+void MenuScene::RenderMiniGamesPreview(GameContext& context, const Vector2f& pos, float w, float h, bool isZoomed) const
 {
+    if (w <= 4.0f || h <= 4.0f) return;
+
     const float halfW = w * 0.5f;
     const float halfH = h * 0.5f;
+    const float left = pos.X - halfW;
+    const float right = pos.X + halfW;
+    const float top = pos.Y - halfH;
+    const float bottom = pos.Y + halfH;
     const float s = isZoomed ? (w / 1220.0f) : (w / 326.0f);
 
-    // 1. Deep orbital star-chart backdrop with subtle radial rings & polar grid
-    context.Render.DrawRectangle(w, h, Transform2D{pos}, Color{10, 12, 22, 245});
-    context.Render.DrawRectangle(w, h * 0.45f, Transform2D{pos + Vector2f{0.0f, -h * 0.275f}}, Color{28, 22, 16, 85});
-
-    // Subtle concentric orbital radar arcs centered slightly left
-    const Vector2f radarOrigin = pos + Vector2f{-w * 0.08f, h * 0.06f};
-    const float ringRadii[3] = {h * 0.28f, h * 0.48f, h * 0.68f};
-    for (int r = 0; r < 3; ++r)
-    {
-        context.Render.DrawCircleOutline(ringRadii[r], Transform2D{radarOrigin}, Color{255, 185, 70, static_cast<uint8_t>(26 - r * 6)}, (isZoomed ? 1.5f : 0.9f) * s);
-    }
-
-    // Subtle twinkling star-map dust inside viewport
-    for (int i = 0; i < (isZoomed ? 24 : 10); ++i)
-    {
-        const float sx = pos.X + std::sin(static_cast<float>(i) * 2.71f + 0.4f) * (halfW * 0.90f);
-        const float sy = pos.Y + std::cos(static_cast<float>(i) * 1.93f + 1.1f) * (halfH * 0.84f);
-        const float tw = 0.45f + 0.55f * std::sin(m_animTime * (2.2f + static_cast<float>(i % 4)) + static_cast<float>(i));
-        context.Render.DrawCircle((isZoomed ? 2.2f : 1.1f) * s, Transform2D{Vector2f{sx, sy}},
-            Color{255, 225, 165, static_cast<uint8_t>(45 + 115 * tw)});
-    }
-
-    // 2. Curved Orbital Sector Star-Map Route (6 Progression Nodes: 3 cleared, 1 active gold, 1 locked, 1 crimson Boss Nexus)
-    const Vector2f relNodes[6] = {
-        Vector2f{-0.39f,  0.24f},
-        Vector2f{-0.23f, -0.18f},
-        Vector2f{-0.06f,  0.16f},
-        Vector2f{ 0.11f, -0.22f},
-        Vector2f{ 0.27f,  0.10f},
-        Vector2f{ 0.40f, -0.14f}
+    // Deterministic lightweight hash for pixel noise, explosion velocities, and sparks
+    auto hashU = [](uint32_t x) -> uint32_t {
+        x ^= x >> 16;
+        x *= 0x7feb352du;
+        x ^= x >> 15;
+        x *= 0x846ca68bu;
+        x ^= x >> 16;
+        return x;
     };
-    Vector2f nodes[6];
-    for (int i = 0; i < 6; ++i)
-    {
-        nodes[i] = pos + Vector2f{relNodes[i].X * w, relNodes[i].Y * h};
-    }
+    auto hashFloat = [&](uint32_t seed) -> float {
+        return static_cast<float>(hashU(seed) & 0x00FFFFFFu) / static_cast<float>(0x01000000u);
+    };
 
-    // Flowing glowing constellation highways with traveling telemetry pulses
-    for (int i = 0; i < 5; ++i)
-    {
-        const bool clearedLeg = (i < 3);
-        const Color legCol = clearedLeg ? Color{255, 195, 70, 210} : Color{110, 130, 175, 110};
-        const float thick = (isZoomed ? (clearedLeg ? 4.2f : 2.5f) : (clearedLeg ? 1.8f : 1.1f)) * s;
-        context.Render.DrawLine(nodes[i], nodes[i + 1], legCol, thick);
+    // Faithful scaled recreation of the Easter-Egg Mini-Game intro sequence:
+    //   1. Glitch & Pixel-Noise burst
+    //   2. Brick wall marching in from left & right edges
+    //   3. Full-wall detonation with shockwaves & sparks
+    //   4. Dramatic "MINI-GAMES" title slam-in & hold
+    const float kGlitchDur = isZoomed ? 1.65f : 1.45f;
+    const float kWallDur = isZoomed ? 2.20f : 2.10f;
+    const float kExplodeDur = isZoomed ? 0.90f : 0.85f;
+    const float tWallStart = kGlitchDur;
+    const float tExplodeStart = tWallStart + kWallDur;
+    const float tTitleStart = tExplodeStart + kExplodeDur;
 
-        // Animated energy pulse gliding along each cleared or active leg
-        const float pulseT = std::fmod(m_animTime * 0.85f + static_cast<float>(i) * 0.21f, 1.0f);
-        const Vector2f pPos = nodes[i] + (nodes[i + 1] - nodes[i]) * pulseT;
-        const Color pCol = (i == 4) ? Color{255, 80, 95, 235} : Color{255, 240, 155, 245};
-        context.Render.DrawCircle((isZoomed ? 5.5f : 2.1f) * s, Transform2D{pPos}, pCol);
-    }
+    // On zoom click, replay cleanly from frame 0 and hold on MINI-GAMES;
+    // on the 3x3 TV grid, start on MINI-GAMES and loop smoothly through the full intro.
+    const float t = (isZoomed && m_miniGamesCutsceneActive)
+        ? m_miniGamesCutsceneTime
+        : std::fmod(m_animTime + tTitleStart + 0.65f, tTitleStart + 4.40f);
 
-    // Active gliding scanner selects one of the 6 sectors smoothly
-    const float scanCycle = std::fmod(m_animTime * 0.55f, 6.0f);
-    const int scanIdx = static_cast<int>(scanCycle) % 6;
-    const int nextIdx = (scanIdx + 1) % 6;
-    const float frac = scanCycle - std::floor(scanCycle);
-    const float easeFrac = (frac < 0.72f) ? 0.0f : ((frac - 0.72f) / 0.28f);
-    const float smoothStep = easeFrac * easeFrac * (3.0f - 2.0f * easeFrac);
-    const Vector2f reticlePos = nodes[scanIdx] + (nodes[nextIdx] - nodes[scanIdx]) * smoothStep;
+    const Color brickPalette[5] = {
+        Color{85, 225, 255, 255},
+        Color{165, 115, 255, 255},
+        Color{235, 85, 220, 255},
+        Color{80, 235, 165, 255},
+        Color{255, 165, 65, 255}
+    };
 
-    // 3. Draw 6 Sector Nodes (Hexagonal / Orbital Beacons)
-    for (int i = 0; i < 6; ++i)
-    {
-        const bool isBoss = (i == 5);
-        const bool isCleared = (i < 3);
-        const bool isActive = (i == 3);
-        const float nodeR = (isZoomed ? (isBoss ? 30.0f : (isActive ? 24.0f : 19.0f))
-                                      : (isBoss ? 10.0f : (isActive ? 8.5f : 6.5f))) * s;
-        const float pulse = 0.5f + 0.5f * std::sin(m_animTime * 4.5f + static_cast<float>(i));
+    const int kCols = isZoomed ? 14 : 10;
+    const int kRows = isZoomed ? 14 : 6;
+    const float cellW = w / static_cast<float>(kCols);
+    const float cellH = h / static_cast<float>(kRows);
 
-        Color coreCol = isBoss ? Color{255, 65, 85, 255}
-                      : (isActive ? Color{255, 220, 80, 255}
-                      : (isCleared ? Color{70, 230, 165, 255} : Color{110, 135, 175, 220}));
+    auto drawIntroBrick = [&](int r, int c, const Vector2f& p, float rotDeg, float scaleX, float scaleY, uint8_t alpha) {
+        if (alpha < 4) return;
+        const uint32_t texId = ((r + c) % 6 == 0 && m_storyPlasmaCellTexId != 0)
+            ? m_storyPlasmaCellTexId
+            : ((m_storyOrbitalBrickTexId != 0 && (r % 2 == 0)) ? m_storyOrbitalBrickTexId : m_brickTexId);
+        Color tint = (texId == m_brickTexId || texId == 0) ? brickPalette[(r + c) % 5] : Colors::White;
+        tint.a = alpha;
 
-        if (isZoomed && (isActive || isBoss || i == scanIdx))
+        const float drawW = cellW * 0.96f * scaleX;
+        const float drawH = cellH * 0.92f * scaleY;
+        if (texId != 0)
         {
-            context.Render.DrawPointLight(nodes[i], nodeR * 3.6f, coreCol, 0.55f + 0.25f * pulse, BlendMode::Add);
+            const Vector2f sz = context.Render.GetTextureSize(texId);
+            if (sz.X > 0.0f && sz.Y > 0.0f)
+            {
+                context.Render.DrawSprite(
+                    SpriteComponent{texId, tint},
+                    Transform2D{p, rotDeg, Vector2f{drawW / sz.X, drawH / sz.Y}},
+                    BlendMode::Alpha);
+                return;
+            }
+        }
+        context.Render.DrawRectangle(drawW, drawH, Transform2D{p, rotDeg}, tint);
+    };
+
+    if (t < tWallStart)
+    {
+        // =========================================================================
+        // PHASE 1: SIGNAL CORRUPTION & PIXEL-NOISE STATIC
+        // =========================================================================
+        const float p = std::clamp(t / kGlitchDur, 0.0f, 1.0f);
+        context.Render.DrawRectangle(w, h, Transform2D{pos}, Color{10, 12, 22, 255});
+
+        // Procedural pixel-noise mosaic strictly contained within (w, h)
+        const int nCols = isZoomed ? 24 : 12;
+        const int nRows = isZoomed ? 14 : 6;
+        const float nCellW = w / static_cast<float>(nCols);
+        const float nCellH = h / static_cast<float>(nRows);
+        const uint32_t tick = static_cast<uint32_t>(m_animTime * 22.0f);
+
+        for (int nr = 0; nr < nRows; ++nr)
+        {
+            for (int nc = 0; nc < nCols; ++nc)
+            {
+                const uint32_t hv = hashU(static_cast<uint32_t>(nr * 131 + nc * 37) ^ (tick * 2654435761u));
+                const uint32_t threshold = static_cast<uint32_t>(95 + static_cast<int>(p * 95.0f));
+                if ((hv & 0xFFu) > threshold) continue;
+
+                Color ncCol{30, 36, 54, 155};
+                const uint32_t pick = (hv >> 8) % 10u;
+                if (pick == 0u)      ncCol = Color{255, 45, 85, 175};
+                else if (pick == 1u) ncCol = Color{60, 235, 255, 170};
+                else if (pick == 2u) ncCol = Color{215, 75, 255, 165};
+                else if (pick == 3u) ncCol = Color{255, 200, 70, 155};
+                else if (pick == 4u) ncCol = Color{230, 240, 255, 145};
+                else
+                {
+                    const uint8_t v = static_cast<uint8_t>(22u + ((hv >> 12) % 70u));
+                    ncCol = Color{v, static_cast<uint8_t>(v + 6u), static_cast<uint8_t>(v + 18u), 165};
+                }
+
+                const Vector2f np{
+                    left + (static_cast<float>(nc) + 0.5f) * nCellW,
+                    top + (static_cast<float>(nr) + 0.5f) * nCellH
+                };
+                context.Render.DrawRectangle(nCellW * 0.98f, nCellH * 0.98f, Transform2D{np}, ncCol);
+            }
         }
 
-        // Outer orbital ring
-        context.Render.DrawCircleOutline(nodeR * (1.35f + 0.12f * pulse), Transform2D{nodes[i]},
-            Color{coreCol.r, coreCol.g, coreCol.b, static_cast<uint8_t>(110 + 90 * pulse)}, (isZoomed ? 2.2f : 1.0f) * s);
-
-        // Dark node housing + diamond bevel
-        context.Render.DrawCircle(nodeR, Transform2D{nodes[i]}, Color{16, 20, 32, 255});
-        context.Render.DrawCircleOutline(nodeR, Transform2D{nodes[i]}, coreCol, (isZoomed ? 3.2f : 1.3f) * s);
-        context.Render.DrawRectangle(nodeR * 0.85f, nodeR * 0.85f, Transform2D{nodes[i], 0.7854f}, coreCol);
-
-        // Inner boss crimson core or cleared bright dot
-        if (isBoss)
+        // Horizontal neon RGB glitch scan bars (clamped inside viewport)
+        const int barCount = isZoomed ? 12 : 5;
+        for (int i = 0; i < barCount; ++i)
         {
-            context.Render.DrawCircle(nodeR * 0.35f, Transform2D{nodes[i]}, Color{255, 235, 190, 255});
+            const float bh = std::clamp(h * (0.018f + 0.032f * hashFloat(static_cast<uint32_t>(i * 53 + tick))), 2.0f, h * 0.08f);
+            const float byFrac = std::fmod(static_cast<float>((static_cast<uint32_t>(i) * 173u + tick * 61u) % 1000u) * 0.001f, 1.0f);
+            const float by = std::clamp(top + byFrac * h, top + bh * 0.5f, bottom - bh * 0.5f);
+            const Color c = (i % 3 == 0) ? Color{255, 40, 85, 160}
+                          : ((i % 3 == 1) ? Color{60, 235, 255, 150} : Color{210, 75, 255, 145});
+            context.Render.DrawRectangle(w, bh, Transform2D{Vector2f{pos.X, by}}, c);
         }
-        else if (isCleared)
+
+        // Jittering corruption telemetry matching SurvivorBricksScene / CrashBallScene
+        const float jx = std::sin(m_animTime * 67.0f) * (w * 0.009f);
+        const float jy = std::cos(m_animTime * 53.0f) * (h * 0.012f);
+        const char* errLines[4] = {
+            "FATAL SIGNAL CORRUPTION",
+            "SIGNAL DESYNC 0xNOEL26",
+            "OVERRIDING GAMEPLAY KERNEL",
+            "VAULT CONTAINMENT BREACH"
+        };
+        const int idx = static_cast<int>(t * 2.4f) % 4;
+        const float errSz = isZoomed ? (h * 0.072f) : (h * 0.145f);
+        const float pctSz = isZoomed ? (h * 0.052f) : (h * 0.125f);
+        context.Render.DrawTextCentered(
+            errLines[idx], m_fontId, errSz,
+            Transform2D{pos + Vector2f{jx, jy - h * 0.06f}},
+            Color{255, 70, 95, 245});
+        context.Render.DrawTextCentered(
+            "SIGNAL NOISE: " + std::to_string(static_cast<int>(p * 100.0f)) + "%",
+            m_fontId, pctSz,
+            Transform2D{pos + Vector2f{-jx * 0.5f, h * 0.09f}},
+            Color{110, 245, 255, 230});
+    }
+    else if (t < tExplodeStart)
+    {
+        // =========================================================================
+        // PHASE 2: SYMMETRIC LEFT & RIGHT BRICK WALL FILL
+        // =========================================================================
+        const float localT = t - tWallStart;
+        context.Render.DrawRectangle(w, h, Transform2D{pos}, Color{6, 8, 18, 255});
+
+        const int halfCols = kCols / 2;
+        const float fillSpan = kWallDur * 0.72f;
+        const float waveStep = fillSpan / static_cast<float>(halfCols);
+        const float slideDur = std::max(0.22f, waveStep * 1.15f);
+
+        // Micro rumble right before full-wall detonation
+        const float preBlast = std::clamp((localT - fillSpan) / std::max(0.05f, kWallDur - fillSpan), 0.0f, 1.0f);
+        const float shakeAmp = preBlast * (isZoomed ? 3.5f : 1.0f) * s;
+
+        for (int r = 0; r < kRows; ++r)
         {
-            context.Render.DrawCircle(nodeR * 0.28f, Transform2D{nodes[i]}, Colors::White);
+            const float targetY = top + (static_cast<float>(r) + 0.5f) * cellH;
+            for (int c = 0; c < kCols; ++c)
+            {
+                const int waveCol = std::min(c, (kCols - 1) - c);
+                const float brickT = localT - static_cast<float>(waveCol) * waveStep;
+                if (brickT < 0.0f) continue;
+
+                const float u = std::clamp(brickT / slideDur, 0.0f, 1.0f);
+                const float inv = 1.0f - u;
+                const float eased = 1.0f - inv * inv * inv;
+
+                const bool fromLeft = (c < halfCols);
+                const float targetX = left + (static_cast<float>(c) + 0.5f) * cellW;
+
+                float curX = targetX;
+                float scaleX = 1.0f;
+                uint8_t alpha = 255;
+
+                if (waveCol == 0)
+                {
+                    // Edge column unfolds cleanly inward from the border with zero overflow
+                    scaleX = std::max(0.05f, eased);
+                    curX = fromLeft ? (left + cellW * 0.5f * scaleX) : (right - cellW * 0.5f * scaleX);
+                    alpha = static_cast<uint8_t>(std::clamp(u * 2.5f, 0.0f, 1.0f) * 255.0f);
+                }
+                else
+                {
+                    const float startX = fromLeft ? (left + cellW * 0.5f) : (right - cellW * 0.5f);
+                    curX = startX + (targetX - startX) * eased;
+                    alpha = static_cast<uint8_t>(std::clamp(u * 4.5f, 0.0f, 1.0f) * 255.0f);
+                }
+
+                // Clamp micro-shake strictly inside the viewport
+                const float jx = (shakeAmp > 0.01f) ? std::sin(m_animTime * 95.0f + static_cast<float>(r + c)) * shakeAmp : 0.0f;
+                const float jy = (shakeAmp > 0.01f) ? std::cos(m_animTime * 83.0f + static_cast<float>(r * 3 + c)) * shakeAmp : 0.0f;
+                const float clampedX = std::clamp(curX + jx, left + cellW * 0.5f * scaleX, right - cellW * 0.5f * scaleX);
+                const float clampedY = std::clamp(targetY + jy, top + cellH * 0.5f, bottom - cellH * 0.5f);
+
+                drawIntroBrick(r, c, Vector2f{clampedX, clampedY}, 0.0f, scaleX, 1.0f, alpha);
+            }
+        }
+
+        // Building detonation tension glow along the center seam right before boom
+        if (preBlast > 0.05f)
+        {
+            const uint8_t seamA = static_cast<uint8_t>(preBlast * preBlast * 165.0f);
+            context.Render.DrawRectangle(w * 0.03f * (0.4f + preBlast), h, Transform2D{pos}, Color{150, 245, 255, seamA});
+            context.Render.DrawRectangle(w, h, Transform2D{pos}, Color{255, 230, 185, static_cast<uint8_t>(preBlast * preBlast * 55.0f)});
+        }
+    }
+    else if (t < tTitleStart)
+    {
+        // =========================================================================
+        // PHASE 3: FULL-WALL EXPLOSION + SHOCKWAVES + SPARKS
+        // =========================================================================
+        const float localT = t - tExplodeStart;
+        const float ep = std::clamp(localT / kExplodeDur, 0.0f, 1.0f);
+        context.Render.DrawRectangle(w, h, Transform2D{pos}, Color{6, 8, 18, 255});
+
+        const float diag = std::sqrt(w * w + h * h);
+        const float gravity = h * 0.78f;
+        const float marginX = cellW * 0.52f;
+        const float marginY = cellH * 0.52f;
+        const uint8_t brickAlpha = static_cast<uint8_t>(std::clamp(1.0f - ep * ep, 0.0f, 1.0f) * 255.0f);
+
+        for (int r = 0; r < kRows; ++r)
+        {
+            const float targetY = top + (static_cast<float>(r) + 0.5f) * cellH;
+            for (int c = 0; c < kCols; ++c)
+            {
+                const float targetX = left + (static_cast<float>(c) + 0.5f) * cellW;
+                Vector2f out{targetX - pos.X, targetY - pos.Y};
+                const float dist = std::max(1.0f, out.Length());
+                const Vector2f norm = out / dist;
+
+                const uint32_t seed = static_cast<uint32_t>(r * 73 + c * 19 + 911);
+                const float spd = diag * (0.58f + 0.85f * hashFloat(seed));
+                const float jitterX = (hashFloat(seed + 1u) - 0.5f) * w * 0.36f;
+                const float jitterY = (hashFloat(seed + 2u) - 0.5f) * h * 0.36f;
+                const float spinDeg = (hashFloat(seed + 3u) - 0.5f) * 760.0f;
+
+                const Vector2f vel = norm * spd + Vector2f{jitterX, jitterY};
+                const Vector2f p{
+                    targetX + vel.X * localT,
+                    targetY + vel.Y * localT + 0.5f * gravity * localT * localT
+                };
+
+                // Strictly cull flying bricks once they reach the viewport edge
+                if (p.X < left + marginX || p.X > right - marginX ||
+                    p.Y < top + marginY || p.Y > bottom - marginY)
+                {
+                    continue;
+                }
+
+                drawIntroBrick(r, c, p, spinDeg * localT, 1.0f, 1.0f, brickAlpha);
+            }
+        }
+
+        // Dual concentric shockwave rings (clamped inside viewport height/width)
+        const float maxRingR = std::min(halfW, halfH) * 0.90f;
+        const float r1 = maxRingR * (1.0f - (1.0f - ep) * (1.0f - ep));
+        const float ep2 = std::clamp(ep * 1.18f, 0.0f, 1.0f);
+        const float r2 = maxRingR * 0.84f * (1.0f - (1.0f - ep2) * (1.0f - ep2));
+        context.Render.DrawCircleOutline(
+            r1, Transform2D{pos},
+            Color{95, 235, 255, static_cast<uint8_t>((1.0f - ep) * 240.0f)},
+            std::max(1.5f, (isZoomed ? 7.0f : 2.5f) * s));
+        context.Render.DrawCircleOutline(
+            r2, Transform2D{pos},
+            Color{255, 95, 225, static_cast<uint8_t>((1.0f - ep2) * 225.0f)},
+            std::max(1.2f, (isZoomed ? 5.5f : 2.0f) * s));
+
+        // Radial explosion sparks (strictly clamped to viewport)
+        const int sparkCount = isZoomed ? 44 : 16;
+        for (int i = 0; i < sparkCount; ++i)
+        {
+            const uint32_t sd = static_cast<uint32_t>(i * 97 + 42);
+            const float ang = hashFloat(sd) * 6.2831853f;
+            const float spd = diag * (0.28f + 0.62f * hashFloat(sd + 1u));
+            const float lifeDur = 0.45f + 0.40f * hashFloat(sd + 2u);
+            if (localT >= lifeDur) continue;
+
+            const float ratio = 1.0f - (localT / lifeDur);
+            const Vector2f sp{
+                pos.X + std::cos(ang) * spd * localT,
+                pos.Y + std::sin(ang) * spd * localT
+            };
+            const float rad = std::max(1.2f, (isZoomed ? 5.5f : 2.2f) * s * ratio);
+            if (sp.X < left + rad || sp.X > right - rad || sp.Y < top + rad || sp.Y > bottom - rad) continue;
+
+            const Color scCol = (i % 2 == 0)
+                ? Color{255, 215, 95, static_cast<uint8_t>(255.0f * ratio)}
+                : Color{95, 235, 255, static_cast<uint8_t>(255.0f * ratio)};
+            context.Render.DrawCircle(rad, Transform2D{sp}, scCol, BlendMode::Add);
+        }
+
+        // Initial golden-white explosion flash decaying cleanly
+        if (ep < 0.45f)
+        {
+            const float fl = 1.0f - (ep / 0.45f);
+            context.Render.DrawRectangle(w, h, Transform2D{pos},
+                Color{255, 225, 180, static_cast<uint8_t>(fl * fl * 215.0f)});
+        }
+    }
+    else
+    {
+        // =========================================================================
+        // PHASE 4: "MINI-GAMES" TITLE SLAM-IN & HOLD (EXACT INTRO SIGNATURE)
+        // =========================================================================
+        const float localT = t - tTitleStart;
+        context.Render.DrawRectangle(w, h, Transform2D{pos}, Color{6, 8, 20, 255});
+
+        // Subtle lingering ambient sparks drifting inside the viewport
+        const int emberCount = isZoomed ? 22 : 8;
+        for (int i = 0; i < emberCount; ++i)
+        {
+            const uint32_t sd = static_cast<uint32_t>(i * 61 + 701);
+            const float driftT = std::fmod(localT * (0.28f + 0.22f * hashFloat(sd)) + hashFloat(sd + 1u), 1.0f);
+            const float ex = left + (0.08f + 0.84f * hashFloat(sd + 2u)) * w + std::sin(m_animTime * 2.2f + static_cast<float>(i)) * (w * 0.015f);
+            const float ey = bottom - driftT * (h * 0.88f) - h * 0.06f;
+            const float fade = std::sin(driftT * 3.14159265f);
+            const float rad = std::max(1.0f, (isZoomed ? 3.8f : 1.5f) * s * (0.6f + 0.4f * fade));
+            if (ex < left + rad || ex > right - rad || ey < top + rad || ey > bottom - rad) continue;
+
+            const Color ec = (i % 3 == 0) ? Color{255, 205, 85, static_cast<uint8_t>(160.0f * fade)}
+                           : ((i % 3 == 1) ? Color{95, 235, 255, static_cast<uint8_t>(175.0f * fade)}
+                                           : Color{225, 95, 255, static_cast<uint8_t>(155.0f * fade)});
+            context.Render.DrawCircle(rad, Transform2D{Vector2f{ex, ey}}, ec, BlendMode::Add);
+        }
+
+        // Smooth cubic slam-in easing identical to SurvivorBricksScene::RenderTitleReveal
+        const float rev = std::clamp(localT / 0.48f, 0.0f, 1.0f);
+        const float inv = 1.0f - rev;
+        const float eased = 1.0f - inv * inv * inv;
+        const float titleScale = 1.52f - 0.52f * eased;
+        const uint8_t alpha = static_cast<uint8_t>(255.0f * eased);
+        const float pulse = 0.5f + 0.5f * std::sin(m_animTime * 4.0f);
+
+        // Soft radial cyan/gold spotlight strictly sized for the viewport
+        const float lightR = std::min(halfW, halfH) * (isZoomed ? 0.92f : 0.85f);
+        context.Render.DrawPointLight(pos, lightR, Color{95, 225, 255, alpha}, 0.75f * eased, BlendMode::Add);
+
+        // Twin horizontal neon magenta accent bars expanding outward symmetrically
+        const float barHalfW = w * 0.36f * eased;
+        const float barOffY = h * (isZoomed ? 0.135f : 0.255f);
+        const float barThick = std::max(1.5f, (isZoomed ? 4.5f : 1.8f) * s);
+        const Color barCol{225, 95, 255, alpha};
+        context.Render.DrawLine(pos + Vector2f{-barHalfW, -barOffY}, pos + Vector2f{barHalfW, -barOffY}, barCol, barThick);
+        context.Render.DrawLine(pos + Vector2f{-barHalfW,  barOffY}, pos + Vector2f{barHalfW,  barOffY}, barCol, barThick);
+
+        // Bold "MINI-GAMES" title with shadow + subtle chromatic impact echo on slam
+        const float baseFontSz = isZoomed ? (h * 0.172f) : (h * 0.315f);
+        const float fontSz = baseFontSz * titleScale;
+        const float shadowOff = isZoomed ? (5.0f * s) : (1.8f * s);
+        context.Render.DrawTextCentered(
+            "MINI-GAMES", m_fontId, fontSz,
+            Transform2D{pos + Vector2f{shadowOff, shadowOff * 1.2f}},
+            Color{12, 8, 28, alpha});
+
+        if (rev < 0.98f)
+        {
+            const float chromaOff = (1.0f - eased) * (isZoomed ? 14.0f : 4.5f) * s;
+            const uint8_t ghostA = static_cast<uint8_t>((1.0f - eased) * 185.0f);
+            context.Render.DrawTextCentered(
+                "MINI-GAMES", m_fontId, fontSz,
+                Transform2D{pos + Vector2f{-chromaOff, 0.0f}},
+                Color{255, 70, 195, ghostA});
+            context.Render.DrawTextCentered(
+                "MINI-GAMES", m_fontId, fontSz,
+                Transform2D{pos + Vector2f{chromaOff, 0.0f}},
+                Color{255, 215, 85, ghostA});
+        }
+
+        const Color mainTitleCol = (pulse > 0.86f)
+            ? Color{230, 250, 255, alpha}
+            : Color{95, 238, 255, alpha};
+        context.Render.DrawTextCentered(
+            "MINI-GAMES", m_fontId, fontSz,
+            Transform2D{pos},
+            mainTitleCol);
+
+        // Brief flash decay right after explosion transitions into TitleReveal
+        if (localT < 0.25f)
+        {
+            const float fl = 1.0f - (localT / 0.25f);
+            context.Render.DrawRectangle(w, h, Transform2D{pos},
+                Color{110, 235, 255, static_cast<uint8_t>(fl * fl * 115.0f)});
         }
 
         if (isZoomed)
         {
-            const std::string tag = isBoss ? "BOSS" : ("S-0" + std::to_string(i + 1));
-            context.Render.DrawTextCentered(tag, m_fontId, 18.0f * s,
-                Transform2D{nodes[i] + Vector2f{0.0f, nodeR * 1.95f}},
-                isBoss ? Color{255, 130, 145, 240} : Color{225, 235, 250, 220});
+            const int count = ProfileManager::Get().GetUnlockedMiniGameCount();
+            const std::string sub = "SECRET ARCADE VAULT   |   " + std::to_string(count) + " / 2 DISCOVERED";
+            context.Render.DrawTextCentered(
+                sub, m_fontId, h * 0.036f,
+                Transform2D{pos + Vector2f{0.0f, h * 0.24f}},
+                Color{220, 232, 250, static_cast<uint8_t>(220.0f * eased)});
         }
     }
 
-    // 4. Rotating Holographic Reticle + Projected Mini-Stage Wireframe Hologram
-    const float retR = (isZoomed ? 46.0f : 14.5f) * s;
-    context.Render.DrawRectangleOutline(retR * 1.6f, retR * 1.6f, Transform2D{reticlePos, m_animTime * 0.8f}, Color{255, 230, 100, 235}, (isZoomed ? 2.6f : 1.2f) * s);
-    context.Render.DrawCircleOutline(retR * 1.15f, Transform2D{reticlePos}, Color{110, 230, 255, 190}, (isZoomed ? 2.0f : 0.9f) * s);
-
-    // Holographic projection panel showing a live mini-stage wireframe for the scanned node
-    if (isZoomed)
-    {
-        const Vector2f holoPos = pos + Vector2f{-w * 0.24f, -h * 0.30f};
-        const float holoW = 290.0f * s;
-        const float holoH = 152.0f * s;
-
-        // Hologram projection beams from active reticle to floating wireframe card
-        context.Render.DrawLine(reticlePos, holoPos + Vector2f{-holoW * 0.45f, holoH * 0.48f}, Color{255, 205, 85, 70}, 1.8f * s);
-        context.Render.DrawLine(reticlePos, holoPos + Vector2f{ holoW * 0.45f, holoH * 0.48f}, Color{255, 205, 85, 70}, 1.8f * s);
-
-        context.Render.DrawRectangle(holoW, holoH, Transform2D{holoPos}, Color{14, 22, 34, 225});
-        context.Render.DrawRectangleOutline(holoW, holoH, Transform2D{holoPos}, Color{255, 205, 75, 220}, 2.2f * s);
-
-        // Mini brick constellation pattern unique per scanned sector
-        const Color holoCols[4] = {
-            Color{80, 225, 255, 230},
-            Color{70, 235, 150, 230},
-            Color{255, 185, 55, 230},
-            Color{255, 75, 95, 235}
-        };
-        for (int r = 0; r < 4; ++r)
-        {
-            for (int c = 0; c < 7; ++c)
-            {
-                const int pat = (r * 7 + c + scanIdx * 3) % 5;
-                if (pat == 0 && scanIdx != 5) continue;
-                const float bx = holoPos.X + (static_cast<float>(c) - 3.0f) * 34.0f * s;
-                const float by = holoPos.Y - 38.0f * s + static_cast<float>(r) * 18.0f * s;
-                context.Render.DrawRectangle(28.0f * s, 12.0f * s, Transform2D{Vector2f{bx, by}}, holoCols[(r + scanIdx) % 4]);
-            }
-        }
-        // Mini paddle silhouette at bottom of hologram
-        context.Render.DrawRectangle(56.0f * s, 8.0f * s, Transform2D{holoPos + Vector2f{std::sin(m_animTime * 2.2f) * 45.0f * s, 48.0f * s}}, Color{255, 220, 95, 235});
-    }
-
-    context.Render.DrawRectangleOutline(w, h, Transform2D{pos}, Color{255, 185, 65, 180}, (isZoomed ? 2.5f : 1.1f) * s);
+    context.Render.DrawRectangleOutline(w, h, Transform2D{pos}, Color{95, 225, 255, 195}, (isZoomed ? 2.5f : 1.1f) * s);
 }
 
 void MenuScene::RenderLevelEditorPreview(GameContext& context, const Vector2f& pos, float w, float h, bool isZoomed) const
@@ -3592,9 +3873,9 @@ void MenuScene::RenderChannelVignette(GameContext& context, const TVChannel& ch,
         RenderCampaignPreview(context, pos, sc, isZoomed);
         break;
     }
-    case ChannelType::LevelSelect:
+    case ChannelType::MiniGames:
     {
-        RenderStageSelectPreview(context, pos, vpW, vpH, isZoomed);
+        RenderMiniGamesPreview(context, pos, vpW, vpH, isZoomed);
         break;
     }
     case ChannelType::EndlessMode:
@@ -4074,20 +4355,20 @@ void MenuScene::CreateLeaderboardModal(const GameContext& /*context*/)
         .ZOrder = 2
     });
 
-    // Mode Toggle Tabs
+    // Mode Toggle Tabs (4 categories: Campaign, Endless, Survivor Bricks, Crash Ball)
     m_leaderboardCampaignTabBtn = UIFactory::CreateButton(m_registry, m_leaderboardCanvas, ButtonDescriptor{
         .Text = "CAMPAIGN",
         .OnClick = [this]() {
             SetLeaderboardTab(LeaderboardCategory::Campaign);
         },
-        .Position = {-180.0f, -166.0f},
-        .Size = {320.0f, 44.0f},
+        .Position = {-393.0f, -166.0f},
+        .Size = {244.0f, 44.0f},
         .DefaultColor = Color{160, 120, 30, 255},
         .HoverColor = Color{205, 155, 42, 255},
         .PressedColor = Color{115, 85, 20, 255},
         .TextColor = Colors::White,
         .FontId = m_fontId,
-        .FontSize = 24.0f,
+        .FontSize = 22.0f,
         .IgnoreMenuNavigation = true,
         .ZOrder = 3
     });
@@ -4097,17 +4378,64 @@ void MenuScene::CreateLeaderboardModal(const GameContext& /*context*/)
         .OnClick = [this]() {
             SetLeaderboardTab(LeaderboardCategory::Endless);
         },
-        .Position = {180.0f, -166.0f},
-        .Size = {320.0f, 44.0f},
+        .Position = {-131.0f, -166.0f},
+        .Size = {244.0f, 44.0f},
         .DefaultColor = Color{28, 38, 60, 235},
         .HoverColor = Color{46, 62, 96, 255},
         .PressedColor = Color{20, 26, 42, 255},
         .TextColor = Color{170, 190, 220, 220},
         .FontId = m_fontId,
-        .FontSize = 24.0f,
+        .FontSize = 22.0f,
         .IgnoreMenuNavigation = true,
         .ZOrder = 3
     });
+
+    m_leaderboardSurvivorTabBtn = UIFactory::CreateButton(m_registry, m_leaderboardCanvas, ButtonDescriptor{
+        .Text = "???",
+        .OnClick = [this]() {
+            SetLeaderboardTab(LeaderboardCategory::SurvivorBricks);
+        },
+        .Position = {131.0f, -166.0f},
+        .Size = {244.0f, 44.0f},
+        .DefaultColor = Color{28, 38, 60, 235},
+        .HoverColor = Color{46, 62, 96, 255},
+        .PressedColor = Color{20, 26, 42, 255},
+        .TextColor = Color{170, 190, 220, 220},
+        .FontId = m_fontId,
+        .FontSize = 22.0f,
+        .IgnoreMenuNavigation = true,
+        .ZOrder = 3
+    });
+
+    m_leaderboardCrashBallTabBtn = UIFactory::CreateButton(m_registry, m_leaderboardCanvas, ButtonDescriptor{
+        .Text = "???",
+        .OnClick = [this]() {
+            SetLeaderboardTab(LeaderboardCategory::CrashBall);
+        },
+        .Position = {393.0f, -166.0f},
+        .Size = {244.0f, 44.0f},
+        .DefaultColor = Color{28, 38, 60, 235},
+        .HoverColor = Color{46, 62, 96, 255},
+        .PressedColor = Color{20, 26, 42, 255},
+        .TextColor = Color{170, 190, 220, 220},
+        .FontId = m_fontId,
+        .FontSize = 21.0f,
+        .IgnoreMenuNavigation = true,
+        .ZOrder = 3
+    });
+
+    m_leaderboardLockedMsgText = UIFactory::CreateText(m_registry, m_leaderboardCanvas, TextDescriptor{
+        .Text = "ENCRYPTED MINI-GAME  -  DISCOVER THIS SECRET MODE TO UNLOCK",
+        .Position = {0.0f, 35.0f},
+        .FontId = m_fontId,
+        .FontSize = 26.0f,
+        .Tint = Color{255, 195, 110, 235},
+        .ZOrder = 3
+    });
+    if (m_registry.HasComponent<RectTransform>(m_leaderboardLockedMsgText))
+    {
+        m_registry.GetComponent<RectTransform>(m_leaderboardLockedMsgText).IsActive = false;
+    }
 
     // Dynamic accent divider
     m_leaderboardAccentLine = UIFactory::CreatePanel(m_registry, m_leaderboardCanvas, PanelDescriptor{
@@ -4229,64 +4557,105 @@ void MenuScene::RefreshLeaderboardModal()
         return;
     }
 
+    const bool survivorUnlocked = ProfileManager::Get().IsMiniGameUnlocked(MiniGameId::SurvivorBricks);
+    const bool crashBallUnlocked = ProfileManager::Get().IsMiniGameUnlocked(MiniGameId::CrashBall);
+
+    const bool isCampaign = (m_leaderboardActiveCategory == LeaderboardCategory::Campaign);
     const bool isEndless = (m_leaderboardActiveCategory == LeaderboardCategory::Endless);
+    const bool isSurvivor = (m_leaderboardActiveCategory == LeaderboardCategory::SurvivorBricks);
+    const bool isCrashBall = (m_leaderboardActiveCategory == LeaderboardCategory::CrashBall);
+    const bool isLockedTab = (isSurvivor && !survivorUnlocked) || (isCrashBall && !crashBallUnlocked);
+    const bool useFiveCols = isEndless || isSurvivor || isCrashBall;
+
     const auto& entries = m_leaderboard.GetEntries(m_leaderboardActiveCategory);
     const std::string activePlayer = ProfileManager::Get().GetUsername();
     const int playerBestIdx = m_leaderboard.FindPlayerRankIndex(activePlayer, m_leaderboardActiveCategory);
 
     // 1. Update Header Color & Accent Bar
+    Color themeTitleCol = Colors::Gold;
+    Color themeAccentCol{255, 200, 50, 200};
+    Color themeHeaderCol{255, 225, 135, 255};
+    if (isEndless)
+    {
+        themeTitleCol = Color{80, 230, 255, 255};
+        themeAccentCol = Color{70, 220, 255, 210};
+        themeHeaderCol = Color{135, 230, 255, 255};
+    }
+    else if (isSurvivor)
+    {
+        themeTitleCol = survivorUnlocked ? Color{95, 255, 195, 255} : Color{255, 185, 105, 255};
+        themeAccentCol = survivorUnlocked ? Color{85, 240, 185, 215} : Color{195, 135, 75, 205};
+        themeHeaderCol = Color{135, 250, 215, 255};
+    }
+    else if (isCrashBall)
+    {
+        themeTitleCol = crashBallUnlocked ? Color{255, 175, 65, 255} : Color{255, 185, 105, 255};
+        themeAccentCol = crashBallUnlocked ? Color{255, 165, 55, 215} : Color{195, 135, 75, 205};
+        themeHeaderCol = Color{255, 210, 125, 255};
+    }
+
     if (m_leaderboardTitleText != NULL_ENTITY && m_registry.HasComponent<TextComponent>(m_leaderboardTitleText))
     {
         auto& title = m_registry.GetComponent<TextComponent>(m_leaderboardTitleText);
         title.Text = "LEADERBOARD";
-        title.Tint = isEndless ? Color{80, 230, 255, 255} : Colors::Gold;
+        title.Tint = themeTitleCol;
     }
 
     if (m_leaderboardAccentLine != NULL_ENTITY && m_registry.HasComponent<PanelComponent>(m_leaderboardAccentLine))
     {
-        m_registry.GetComponent<PanelComponent>(m_leaderboardAccentLine).Tint =
-            isEndless ? Color{70, 220, 255, 210} : Color{255, 200, 50, 200};
+        m_registry.GetComponent<PanelComponent>(m_leaderboardAccentLine).Tint = themeAccentCol;
     }
 
-    // 2. Style Tab Buttons
-    auto styleTab = [this](Entity btn, bool active, Color activeCol, Color activeHover, Color activePress) {
+    // 2. Style Tab Buttons & Spoiler-Free Labels for Secret Mini-Games
+    auto styleTab = [this](Entity btn, const std::string& label, bool active, Color activeCol, Color activeHover, Color activePress, bool locked = false) {
         if (btn == NULL_ENTITY) return;
         if (m_registry.HasComponent<ButtonComponent>(btn))
         {
             auto& b = m_registry.GetComponent<ButtonComponent>(btn);
-            b.DefaultColor = active ? activeCol : Color{28, 38, 60, 235};
-            b.HoverColor = active ? activeHover : Color{46, 62, 96, 255};
+            b.DefaultColor = active ? activeCol : (locked ? Color{34, 28, 36, 225} : Color{28, 38, 60, 235});
+            b.HoverColor = active ? activeHover : (locked ? Color{54, 44, 52, 240} : Color{46, 62, 96, 255});
             b.PressedColor = active ? activePress : Color{20, 26, 42, 255};
         }
         if (m_registry.HasComponent<TextComponent>(btn))
         {
-            m_registry.GetComponent<TextComponent>(btn).Tint = active ? Colors::White : Color{165, 185, 215, 215};
+            auto& t = m_registry.GetComponent<TextComponent>(btn);
+            t.Text = label;
+            t.Tint = active ? Colors::White : (locked ? Color{220, 175, 115, 215} : Color{165, 185, 215, 215});
         }
     };
-    styleTab(m_leaderboardCampaignTabBtn, !isEndless, Color{160, 120, 30, 255}, Color{205, 155, 42, 255}, Color{115, 85, 20, 255});
-    styleTab(m_leaderboardEndlessTabBtn, isEndless, Color{25, 125, 175, 255}, Color{40, 165, 220, 255}, Color{18, 90, 130, 255});
+    styleTab(m_leaderboardCampaignTabBtn, "CAMPAIGN", isCampaign, Color{160, 120, 30, 255}, Color{205, 155, 42, 255}, Color{115, 85, 20, 255});
+    styleTab(m_leaderboardEndlessTabBtn, "ENDLESS", isEndless, Color{25, 125, 175, 255}, Color{40, 165, 220, 255}, Color{18, 90, 130, 255});
+    styleTab(m_leaderboardSurvivorTabBtn, survivorUnlocked ? "SURVIVOR.io" : "???", isSurvivor,
+             survivorUnlocked ? Color{24, 135, 115, 255} : Color{115, 78, 42, 255},
+             survivorUnlocked ? Color{36, 175, 148, 255} : Color{148, 102, 54, 255},
+             Color{18, 92, 78, 255}, !survivorUnlocked);
+    styleTab(m_leaderboardCrashBallTabBtn, crashBallUnlocked ? "MULTI PLAYER ?" : "???", isCrashBall,
+             crashBallUnlocked ? Color{175, 95, 25, 255} : Color{115, 78, 42, 255},
+             crashBallUnlocked ? Color{215, 125, 38, 255} : Color{148, 102, 54, 255},
+             Color{122, 65, 18, 255}, !crashBallUnlocked);
+
+    if (m_leaderboardLockedMsgText != NULL_ENTITY && m_registry.HasComponent<RectTransform>(m_leaderboardLockedMsgText))
+    {
+        m_registry.GetComponent<RectTransform>(m_leaderboardLockedMsgText).IsActive = isLockedTab;
+    }
 
     // 3. Configure Column Layout & Headers
     const float colX[5] = {
-        isEndless ? -455.0f : -410.0f,
-        isEndless ? -235.0f : -135.0f,
-        isEndless ?   15.0f :  165.0f,
-        isEndless ?  195.0f :  395.0f,
-        isEndless ?  405.0f :  405.0f
+        useFiveCols ? -455.0f : -410.0f,
+        useFiveCols ? -235.0f : -135.0f,
+        useFiveCols ?   15.0f :  165.0f,
+        useFiveCols ?  195.0f :  395.0f,
+        useFiveCols ?  405.0f :  405.0f
     };
-    const char* headers[5] = {
-        "RANK",
-        "PLAYER",
-        isEndless ? "WAVE" : "STAGE",
-        "SCORE",
-        "TIME / COMBO"
-    };
+    const char* col3Header = isEndless ? "WAVE" : (isSurvivor ? "LVL" : (isCrashBall ? "RESULT" : "STAGE"));
+    const char* col5Header = isEndless ? "TIME / COMBO" : (isSurvivor ? "TIME / KILLS" : "TIME");
+    const char* headers[5] = {"RANK", "PLAYER", col3Header, "SCORE", col5Header};
 
     for (size_t c = 0; c < 5; ++c)
     {
         Entity hdr = m_leaderboardColHeaders[c];
         if (hdr == NULL_ENTITY) continue;
-        const bool showCol = (c < 4) || isEndless;
+        const bool showCol = !isLockedTab && ((c < 4) || useFiveCols);
         if (m_registry.HasComponent<RectTransform>(hdr))
         {
             auto& rt = m_registry.GetComponent<RectTransform>(hdr);
@@ -4297,7 +4666,7 @@ void MenuScene::RefreshLeaderboardModal()
         {
             auto& txt = m_registry.GetComponent<TextComponent>(hdr);
             txt.Text = headers[c];
-            txt.Tint = isEndless ? Color{135, 230, 255, 255} : Color{255, 225, 135, 255};
+            txt.Tint = themeHeaderCol;
         }
     }
 
@@ -4305,19 +4674,28 @@ void MenuScene::RefreshLeaderboardModal()
     for (size_t i = 0; i < LeaderboardManager::MAX_ENTRIES; ++i)
     {
         const auto& row = m_leaderboardRows[i];
-        const bool hasEntry = (i < entries.size() && entries[i].Name != "---");
+        const bool hasEntry = !isLockedTab && (i < entries.size() && entries[i].Name != "---");
         const bool isPersonalBest = hasEntry && (static_cast<int>(i) == playerBestIdx);
 
-        if (row.RowBg != NULL_ENTITY && m_registry.HasComponent<PanelComponent>(row.RowBg))
+        if (row.RowBg != NULL_ENTITY)
         {
-            auto& bg = m_registry.GetComponent<PanelComponent>(row.RowBg);
-            if (isPersonalBest)
+            if (m_registry.HasComponent<RectTransform>(row.RowBg))
             {
-                bg.Tint = isEndless ? Color{22, 84, 112, 235} : Color{92, 72, 22, 230};
+                m_registry.GetComponent<RectTransform>(row.RowBg).IsActive = !isLockedTab;
             }
-            else
+            if (m_registry.HasComponent<PanelComponent>(row.RowBg))
             {
-                bg.Tint = (i % 2 == 0) ? Color{18, 24, 38, 185} : Color{24, 32, 50, 185};
+                auto& bg = m_registry.GetComponent<PanelComponent>(row.RowBg);
+                if (isPersonalBest)
+                {
+                    bg.Tint = isEndless ? Color{22, 84, 112, 235}
+                            : (isSurvivor ? Color{20, 88, 76, 235}
+                            : (isCrashBall ? Color{96, 64, 20, 235} : Color{92, 72, 22, 230}));
+                }
+                else
+                {
+                    bg.Tint = (i % 2 == 0) ? Color{18, 24, 38, 185} : Color{24, 32, 50, 185};
+                }
             }
         }
 
@@ -4333,13 +4711,13 @@ void MenuScene::RefreshLeaderboardModal()
             rowColor = Color{105, 255, 200, 255};
         }
 
-        auto updateCell = [this](Entity entity, float xPos, const std::string& text, Color tint, float fontSize, bool active = true) {
+        auto updateCell = [this, isLockedTab](Entity entity, float xPos, const std::string& text, Color tint, float fontSize, bool active = true) {
             if (entity == NULL_ENTITY) return;
             if (m_registry.HasComponent<RectTransform>(entity))
             {
                 auto& rt = m_registry.GetComponent<RectTransform>(entity);
                 rt.Position.X = xPos;
-                rt.IsActive = active;
+                rt.IsActive = !isLockedTab && active;
             }
             if (m_registry.HasComponent<TextComponent>(entity))
             {
@@ -4366,6 +4744,39 @@ void MenuScene::RefreshLeaderboardModal()
             updateCell(row.Col3Text, colX[2], waveStr, hasEntry ? Color{255, 215, 95, 255} : rowColor, 24.0f);
             updateCell(row.Col4Text, colX[3], scoreStr, rowColor, 26.0f);
             updateCell(row.Col5Text, colX[4], metricsStr, hasEntry ? Color{150, 235, 255, 255} : rowColor, 21.0f, true);
+        }
+        else if (isSurvivor)
+        {
+            const std::string lvlStr = hasEntry ? ("LVL " + std::to_string(std::max(1, entries[i].Level))) : "---";
+            const std::string metricsStr = hasEntry
+                ? (LeaderboardManager::FormatSurvivalTime(entries[i].SurvivalTime) + "  " + std::to_string(entries[i].Kills) + " KO")
+                : "--:--  0 KO";
+
+            updateCell(row.RankText, colX[0], rankStr, rowColor, 26.0f);
+            updateCell(row.PlayerText, colX[1], nameStr, rowColor, 25.0f);
+            updateCell(row.Col3Text, colX[2], lvlStr, hasEntry ? Color{110, 255, 200, 255} : rowColor, 24.0f);
+            updateCell(row.Col4Text, colX[3], scoreStr, rowColor, 26.0f);
+            updateCell(row.Col5Text, colX[4], metricsStr, hasEntry ? Color{165, 240, 255, 255} : rowColor, 21.0f, true);
+        }
+        else if (isCrashBall)
+        {
+            const std::string resStr = hasEntry
+                ? (entries[i].Won
+                    ? ("WIN (" + std::to_string(entries[i].Eliminations) + "/3)")
+                    : ("KO (" + std::to_string(entries[i].Eliminations) + "/3)"))
+                : "---";
+            const Color resCol = !hasEntry
+                ? rowColor
+                : (entries[i].Won ? Color{95, 255, 175, 255} : Color{255, 175, 95, 245});
+            const std::string timeStr = hasEntry
+                ? LeaderboardManager::FormatSurvivalTime(entries[i].SurvivalTime)
+                : "--:--";
+
+            updateCell(row.RankText, colX[0], rankStr, rowColor, 26.0f);
+            updateCell(row.PlayerText, colX[1], nameStr, rowColor, 25.0f);
+            updateCell(row.Col3Text, colX[2], resStr, resCol, 24.0f);
+            updateCell(row.Col4Text, colX[3], scoreStr, rowColor, 26.0f);
+            updateCell(row.Col5Text, colX[4], timeStr, hasEntry ? Color{255, 225, 140, 255} : rowColor, 22.0f, true);
         }
         else
         {

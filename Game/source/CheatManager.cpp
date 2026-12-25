@@ -279,18 +279,20 @@ bool CheatManager::TryCheat(const std::string& code, const GameContext& context)
     }
     else if (upperCode == "NOEL26-ETHAN" || upperCode == "NOEL26ETHAN")
     {
-        // Secret Easter Egg: launch SURVIVOR BRICKS.io directly with fake glitch sequence!
+        // Secret Easter Egg: permanently unlock in Mini-Games channel & launch SURVIVOR BRICKS.io!
+        ProfileManager::Get().UnlockMiniGame(MiniGameId::SurvivorBricks);
         m_cheatTimer = 0.0f;
         context.Audio.StopMusic();
-        context.Scenes.LoadScene<SurvivorBricksScene>();
+        context.Scenes.LoadScene<SurvivorBricksScene>(false);
         return true;
     }
     else if (upperCode == "NOEL26-TRISTAN" || upperCode == "NOEL26TRISTAN")
     {
-        // Secret Easter Egg #2: launch MULTI PLAYER ? (4-player Crash Bash style arena)!
+        // Secret Easter Egg #2: permanently unlock in Mini-Games channel & launch MULTI PLAYER ?!
+        ProfileManager::Get().UnlockMiniGame(MiniGameId::CrashBall);
         m_cheatTimer = 0.0f;
         context.Audio.StopMusic();
-        context.Scenes.LoadScene<CrashBallScene>();
+        context.Scenes.LoadScene<CrashBallScene>(false);
         return true;
     }
 

@@ -596,4 +596,42 @@ TEST_SUITE("Profile Customization Garage & Persistence")
         res = ProfileGarageInput::Process(state, input, viewSize, offscreenMouse);
         CHECK(res.ReturnToMenu);
     }
+
+    TEST_CASE_FIXTURE(ProfileCustomizationFixture, "Secret Mini-Games unlock persistence round-trips cleanly through profile.json and resets on wipe")
+    {
+        auto& pm = ProfileManager::Get();
+        pm.ResetToDefaults();
+
+        CHECK_FALSE(pm.IsMiniGameUnlocked(MiniGameId::SurvivorBricks));
+        CHECK_FALSE(pm.IsMiniGameUnlocked(MiniGameId::CrashBall));
+        CHECK(pm.GetUnlockedMiniGameCount() == 0);
+
+        // Unlock NOEL26-ETHAN (Survivor Bricks)
+        CHECK(pm.UnlockMiniGame(MiniGameId::SurvivorBricks));
+        CHECK_FALSE(pm.UnlockMiniGame(MiniGameId::SurvivorBricks)); // idempotent
+        CHECK(pm.IsMiniGameUnlocked(MiniGameId::SurvivorBricks));
+        CHECK_FALSE(pm.IsMiniGameUnlocked(MiniGameId::CrashBall));
+        CHECK(pm.GetUnlockedMiniGameCount() == 1);
+
+        // Reload from profile.json + PlayerPrefs -> Survivor Bricks stays unlocked, Crash Ball stays locked
+        pm.LoadProfile();
+        CHECK(pm.IsMiniGameUnlocked(MiniGameId::SurvivorBricks));
+        CHECK_FALSE(pm.IsMiniGameUnlocked(MiniGameId::CrashBall));
+        CHECK(pm.GetUnlockedMiniGameCount() == 1);
+
+        // Unlock NOEL26-TRISTAN (Crash Ball)
+        CHECK(pm.UnlockMiniGame(MiniGameId::CrashBall));
+        CHECK(pm.GetUnlockedMiniGameCount() == 2);
+
+        pm.LoadProfile();
+        CHECK(pm.IsMiniGameUnlocked(MiniGameId::SurvivorBricks));
+        CHECK(pm.IsMiniGameUnlocked(MiniGameId::CrashBall));
+        CHECK(pm.GetUnlockedMiniGameCount() == 2);
+
+        // Full save reset locks both cartridges again
+        pm.ResetToDefaults();
+        CHECK_FALSE(pm.IsMiniGameUnlocked(MiniGameId::SurvivorBricks));
+        CHECK_FALSE(pm.IsMiniGameUnlocked(MiniGameId::CrashBall));
+        CHECK(pm.GetUnlockedMiniGameCount() == 0);
+    }
 }
