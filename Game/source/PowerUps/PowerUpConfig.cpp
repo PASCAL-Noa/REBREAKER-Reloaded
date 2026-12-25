@@ -29,6 +29,7 @@ int PowerUpManager::GetLevel(PowerUpType type) const
         case PowerUpType::MagnetPaddle: return m_magnet.Level;
         case PowerUpType::GhostBall:    return m_ghost.Level;
         case PowerUpType::ItemRegen:    return m_itemRegen.Level;
+        case PowerUpType::ShieldBarrier: return m_paddleShield.Level;
         default:                        return 1;
     }
 }
@@ -50,6 +51,7 @@ int PowerUpManager::GetPersistedLevel(PowerUpType type) const
         case PowerUpType::MagnetPaddle:  return m_persistedMagnetLevel;
         case PowerUpType::GhostBall:     return m_persistedGhostLevel;
         case PowerUpType::ItemRegen:     return m_persistedItemRegenLevel;
+        case PowerUpType::ShieldBarrier: return m_persistedPaddleShieldLevel;
         default:                         return 1;
     }
 }
@@ -73,6 +75,7 @@ void PowerUpManager::SetPersistedLevel(PowerUpType type, int level)
         case PowerUpType::MagnetPaddle:  m_persistedMagnetLevel = clamped; break;
         case PowerUpType::GhostBall:     m_persistedGhostLevel = clamped; break;
         case PowerUpType::ItemRegen:     m_persistedItemRegenLevel = clamped; break;
+        case PowerUpType::ShieldBarrier: m_persistedPaddleShieldLevel = clamped; break;
         default: break;
     }
 }
@@ -92,6 +95,7 @@ void PowerUpManager::ClearTransientOverrides()
     m_magnet.Level      = m_persistedMagnetLevel;
     m_ghost.Level       = m_persistedGhostLevel;
     m_itemRegen.Level   = m_persistedItemRegenLevel;
+    m_paddleShield.Level = m_persistedPaddleShieldLevel;
 }
 
 int PowerUpManager::GetMaxLevel(PowerUpType type) const
@@ -111,6 +115,7 @@ int PowerUpManager::GetMaxLevel(PowerUpType type) const
         case PowerUpType::MagnetPaddle: return m_magnet.MaxLevel;
         case PowerUpType::GhostBall:    return m_ghost.MaxLevel;
         case PowerUpType::ItemRegen:    return m_itemRegen.MaxLevel;
+        case PowerUpType::ShieldBarrier: return m_paddleShield.MaxLevel;
         case PowerUpType::GlitchMalus:  return 1;
         default:                        return 5;
     }
@@ -122,6 +127,7 @@ void PowerUpManager::SetLevel(PowerUpType type, int level)
     int clamped = std::clamp(level, 1, maxLvl);
     SetPersistedLevel(type, clamped);
     SetLevelTransient(type, clamped);
+    SyncAllStatsToLevel(type, clamped);
     SaveToPrefs();
 }
 
@@ -145,6 +151,7 @@ void PowerUpManager::SetLevelTransient(PowerUpType type, int level)
         case PowerUpType::MagnetPaddle:  m_magnet.Level = clamped; break;
         case PowerUpType::GhostBall:     m_ghost.Level = clamped; break;
         case PowerUpType::ItemRegen:     m_itemRegen.Level = clamped; break;
+        case PowerUpType::ShieldBarrier: m_paddleShield.Level = clamped; break;
         default: break;
     }
 }
@@ -167,6 +174,7 @@ int PowerUpManager::GetUpgradeCost(PowerUpType type) const
         case PowerUpType::MagnetPaddle: return 130 * level;
         case PowerUpType::GhostBall:    return 160 * level;
         case PowerUpType::ItemRegen:    return 120 * level;
+        case PowerUpType::ShieldBarrier: return 130 * level;
         default:                        return 100 * level;
     }
 }
@@ -321,6 +329,49 @@ void PowerUpManager::LoadFromPrefs()
     m_itemRegen.Level          = m_persistedItemRegenLevel;
     m_itemRegen.BaseCooldown   = PlayerPrefs::GetFloat("PowerUp_ItemRegen_BaseCooldown", m_itemRegen.BaseCooldown);
     m_itemRegen.CooldownReductionPerLevel = PlayerPrefs::GetFloat("PowerUp_ItemRegen_CooldownReduction", m_itemRegen.CooldownReductionPerLevel);
+
+    // Paddle Shield
+    m_persistedPaddleShieldLevel = std::clamp(PlayerPrefs::GetInt("PowerUp_PaddleShield_Level", 1), 1, 5);
+    m_paddleShield.Level         = m_persistedPaddleShieldLevel;
+
+    // Load per-stat levels (defaulting to legacy overall level for seamless migration)
+    auto loadStat = [](const char* key, int fallback, int maxLvl) {
+        return std::clamp(PlayerPrefs::GetInt(key, fallback), 1, maxLvl);
+    };
+    m_multiBall.ExtraBallsLevel     = loadStat("PowerUp_MultiBall_S0", m_persistedMultiBallLevel, 5);
+    m_multiBall.MaxCapLevel         = loadStat("PowerUp_MultiBall_S1", m_persistedMultiBallLevel, 5);
+    m_expand.DurationLevel          = loadStat("PowerUp_Expand_S0", m_persistedExpandLevel, 5);
+    m_expand.SizeLevel              = loadStat("PowerUp_Expand_S1", m_persistedExpandLevel, 5);
+    m_expand.DropLevel              = loadStat("PowerUp_Expand_S2", m_persistedExpandLevel, 5);
+    m_shrink.DurationLevel          = loadStat("PowerUp_Shrink_S0", m_persistedShrinkLevel, 5);
+    m_shrink.DropLevel              = loadStat("PowerUp_Shrink_S1", m_persistedShrinkLevel, 5);
+    m_shrink.SpeedLevel             = loadStat("PowerUp_Shrink_S2", m_persistedShrinkLevel, 5);
+    m_storm.StrikesLevel            = loadStat("PowerUp_Storm_S0", m_persistedStormLevel, 5);
+    m_storm.DamageLevel             = loadStat("PowerUp_Storm_S1", m_persistedStormLevel, 5);
+    m_storm.PassiveLevel            = loadStat("PowerUp_Storm_S2", m_persistedStormLevel, 5);
+    m_tempo.DurationLevel           = loadStat("PowerUp_Tempo_S0", m_persistedTempoLevel, 5);
+    m_tempo.BallSpeedLevel          = loadStat("PowerUp_Tempo_S1", m_persistedTempoLevel, 5);
+    m_tempo.PaddleSpeedLevel        = loadStat("PowerUp_Tempo_S2", m_persistedTempoLevel, 5);
+    m_life.CapLevel                 = loadStat("PowerUp_Life_S0", m_persistedLifeLevel, 6);
+    m_life.LivesGrantedLevel        = loadStat("PowerUp_Life_S1", m_persistedLifeLevel, 5);
+    m_big.RadiusLevel               = loadStat("PowerUp_Big_S0", m_persistedBigLevel, 5);
+    m_big.DurationLevel             = loadStat("PowerUp_Big_S1", m_persistedBigLevel, 6);
+    m_fireBall.AoELevel             = loadStat("PowerUp_Fire_S0", m_persistedFireBallLevel, 5);
+    m_fireBall.DamageLevel          = loadStat("PowerUp_Fire_S1", m_persistedFireBallLevel, 5);
+    m_fireBall.DurationLevel        = loadStat("PowerUp_Fire_S2", m_persistedFireBallLevel, 5);
+    m_sticky.DurationLevel          = loadStat("PowerUp_Sticky_S0", m_persistedStickyLevel, 5);
+    m_sticky.BoostLevel             = loadStat("PowerUp_Sticky_S1", m_persistedStickyLevel, 5);
+    m_sticky.PerforationLevel       = loadStat("PowerUp_Sticky_S2", m_persistedStickyLevel, 5);
+    m_barrier.DurationLevel         = loadStat("PowerUp_Barrier_S0", m_persistedBarrierLevel, 5);
+    m_barrier.ChargesLevel          = loadStat("PowerUp_Barrier_S1", m_persistedBarrierLevel, 5);
+    m_magnet.DurationLevel          = loadStat("PowerUp_Magnet_S0", m_persistedMagnetLevel, 5);
+    m_magnet.ItemPullLevel          = loadStat("PowerUp_Magnet_S1", m_persistedMagnetLevel, 5);
+    m_magnet.BallPullLevel          = loadStat("PowerUp_Magnet_S2", m_persistedMagnetLevel, 5);
+    m_ghost.BallDurationLevel       = loadStat("PowerUp_Ghost_S0", m_persistedGhostLevel, 5);
+    m_ghost.PaddleDurationLevel     = loadStat("PowerUp_Ghost_S1", m_persistedGhostLevel, 5);
+    m_ghost.PerforationLevel        = loadStat("PowerUp_Ghost_S2", m_persistedGhostLevel, 6);
+    m_itemRegen.CooldownLevel       = loadStat("PowerUp_ItemRegen_S0", m_persistedItemRegenLevel, 5);
+    m_paddleShield.DurationLevel    = loadStat("PowerUp_PaddleShield_S0", m_persistedPaddleShieldLevel, 5);
 }
 
 void PowerUpManager::SaveToPrefs()
@@ -422,6 +473,45 @@ void PowerUpManager::SaveToPrefs()
     PlayerPrefs::SetFloat("PowerUp_ItemRegen_BaseCooldown", m_itemRegen.BaseCooldown);
     PlayerPrefs::SetFloat("PowerUp_ItemRegen_CooldownReduction", m_itemRegen.CooldownReductionPerLevel);
 
+    // Paddle Shield
+    PlayerPrefs::SetInt("PowerUp_PaddleShield_Level", GetPersistedLevel(PowerUpType::ShieldBarrier));
+
+    // Persist per-stat levels
+    PlayerPrefs::SetInt("PowerUp_MultiBall_S0", m_multiBall.ExtraBallsLevel);
+    PlayerPrefs::SetInt("PowerUp_MultiBall_S1", m_multiBall.MaxCapLevel);
+    PlayerPrefs::SetInt("PowerUp_Expand_S0", m_expand.DurationLevel);
+    PlayerPrefs::SetInt("PowerUp_Expand_S1", m_expand.SizeLevel);
+    PlayerPrefs::SetInt("PowerUp_Expand_S2", m_expand.DropLevel);
+    PlayerPrefs::SetInt("PowerUp_Shrink_S0", m_shrink.DurationLevel);
+    PlayerPrefs::SetInt("PowerUp_Shrink_S1", m_shrink.DropLevel);
+    PlayerPrefs::SetInt("PowerUp_Shrink_S2", m_shrink.SpeedLevel);
+    PlayerPrefs::SetInt("PowerUp_Storm_S0", m_storm.StrikesLevel);
+    PlayerPrefs::SetInt("PowerUp_Storm_S1", m_storm.DamageLevel);
+    PlayerPrefs::SetInt("PowerUp_Storm_S2", m_storm.PassiveLevel);
+    PlayerPrefs::SetInt("PowerUp_Tempo_S0", m_tempo.DurationLevel);
+    PlayerPrefs::SetInt("PowerUp_Tempo_S1", m_tempo.BallSpeedLevel);
+    PlayerPrefs::SetInt("PowerUp_Tempo_S2", m_tempo.PaddleSpeedLevel);
+    PlayerPrefs::SetInt("PowerUp_Life_S0", m_life.CapLevel);
+    PlayerPrefs::SetInt("PowerUp_Life_S1", m_life.LivesGrantedLevel);
+    PlayerPrefs::SetInt("PowerUp_Big_S0", m_big.RadiusLevel);
+    PlayerPrefs::SetInt("PowerUp_Big_S1", m_big.DurationLevel);
+    PlayerPrefs::SetInt("PowerUp_Fire_S0", m_fireBall.AoELevel);
+    PlayerPrefs::SetInt("PowerUp_Fire_S1", m_fireBall.DamageLevel);
+    PlayerPrefs::SetInt("PowerUp_Fire_S2", m_fireBall.DurationLevel);
+    PlayerPrefs::SetInt("PowerUp_Sticky_S0", m_sticky.DurationLevel);
+    PlayerPrefs::SetInt("PowerUp_Sticky_S1", m_sticky.BoostLevel);
+    PlayerPrefs::SetInt("PowerUp_Sticky_S2", m_sticky.PerforationLevel);
+    PlayerPrefs::SetInt("PowerUp_Barrier_S0", m_barrier.DurationLevel);
+    PlayerPrefs::SetInt("PowerUp_Barrier_S1", m_barrier.ChargesLevel);
+    PlayerPrefs::SetInt("PowerUp_Magnet_S0", m_magnet.DurationLevel);
+    PlayerPrefs::SetInt("PowerUp_Magnet_S1", m_magnet.ItemPullLevel);
+    PlayerPrefs::SetInt("PowerUp_Magnet_S2", m_magnet.BallPullLevel);
+    PlayerPrefs::SetInt("PowerUp_Ghost_S0", m_ghost.BallDurationLevel);
+    PlayerPrefs::SetInt("PowerUp_Ghost_S1", m_ghost.PaddleDurationLevel);
+    PlayerPrefs::SetInt("PowerUp_Ghost_S2", m_ghost.PerforationLevel);
+    PlayerPrefs::SetInt("PowerUp_ItemRegen_S0", m_itemRegen.CooldownLevel);
+    PlayerPrefs::SetInt("PowerUp_PaddleShield_S0", m_paddleShield.DurationLevel);
+
     PlayerPrefs::Save();
 }
 
@@ -440,6 +530,7 @@ void PowerUpManager::ResetToDefaults()
     m_magnet    = MagnetConfig{};
     m_ghost     = GhostBallConfig{};
     m_itemRegen = ItemBrickRegenConfig{};
+    m_paddleShield = PaddleShieldConfig{};
     m_coins     = 0;
 
     m_persistedMultiBallLevel = 1;
@@ -455,6 +546,7 @@ void PowerUpManager::ResetToDefaults()
     m_persistedMagnetLevel    = 1;
     m_persistedGhostLevel     = 1;
     m_persistedItemRegenLevel = 1;
+    m_persistedPaddleShieldLevel = 1;
 
     SaveToPrefs();
 }
@@ -476,6 +568,7 @@ std::string PowerUpManager::GetName(PowerUpType type) const
         case PowerUpType::MagnetPaddle: return "MAGNET PADDLE";
         case PowerUpType::GhostBall:    return "GHOST BALL";
         case PowerUpType::ItemRegen:    return "ITEM BRICK REGEN";
+        case PowerUpType::ShieldBarrier:return "PADDLE SHIELD";
         default:                        return "UNKNOWN";
     }
 }
@@ -691,4 +784,403 @@ std::string PowerUpManager::GetNextTierInfo(PowerUpType type) const
         default:
             return "";
     }
+}
+
+void PowerUpManager::SyncAllStatsToLevel(PowerUpType type, int level)
+{
+    const int l5 = std::clamp(level, 1, 5);
+    const int l6 = std::clamp(level, 1, 6);
+    switch (type)
+    {
+        case PowerUpType::MultiBall:
+            m_multiBall.ExtraBallsLevel = l5;
+            m_multiBall.MaxCapLevel = l5;
+            break;
+        case PowerUpType::ExpandPaddle:
+            m_expand.DurationLevel = l5;
+            m_expand.SizeLevel = l5;
+            m_expand.DropLevel = l5;
+            break;
+        case PowerUpType::ShrinkPaddle:
+            m_shrink.DurationLevel = l5;
+            m_shrink.DropLevel = l5;
+            m_shrink.SpeedLevel = l5;
+            break;
+        case PowerUpType::Storm:
+            m_storm.StrikesLevel = l5;
+            m_storm.DamageLevel = l5;
+            m_storm.PassiveLevel = l5;
+            break;
+        case PowerUpType::TempoBall:
+            m_tempo.DurationLevel = l5;
+            m_tempo.BallSpeedLevel = l5;
+            m_tempo.PaddleSpeedLevel = l5;
+            break;
+        case PowerUpType::ExtraLife:
+            m_life.CapLevel = (l5 >= 5) ? 6 : l5;
+            m_life.LivesGrantedLevel = l5;
+            break;
+        case PowerUpType::BigBall:
+            m_big.RadiusLevel = l5;
+            m_big.DurationLevel = l6;
+            break;
+        case PowerUpType::FireBall:
+            m_fireBall.AoELevel = l5;
+            m_fireBall.DamageLevel = l5;
+            m_fireBall.DurationLevel = l5;
+            break;
+        case PowerUpType::StickyPaddle:
+            m_sticky.DurationLevel = l5;
+            m_sticky.BoostLevel = l5;
+            m_sticky.PerforationLevel = l5;
+            break;
+        case PowerUpType::BottomBarrier:
+            m_barrier.DurationLevel = l5;
+            m_barrier.ChargesLevel = l5;
+            break;
+        case PowerUpType::MagnetPaddle:
+            m_magnet.DurationLevel = l5;
+            m_magnet.ItemPullLevel = l5;
+            m_magnet.BallPullLevel = l5;
+            break;
+        case PowerUpType::GhostBall:
+            m_ghost.BallDurationLevel = l5;
+            m_ghost.PaddleDurationLevel = l5;
+            m_ghost.PerforationLevel = l6;
+            break;
+        case PowerUpType::ItemRegen:
+            m_itemRegen.CooldownLevel = l5;
+            break;
+        case PowerUpType::ShieldBarrier:
+            m_paddleShield.DurationLevel = l5;
+            break;
+        default:
+            break;
+    }
+}
+
+void PowerUpManager::RecomputeOverallLevel(PowerUpType type)
+{
+    const int count = GetStatCount(type);
+    if (count <= 0) return;
+    int sum = 0;
+    for (int i = 0; i < count; ++i)
+    {
+        sum += std::min(5, GetStatLevel(type, i));
+    }
+    const int avg = std::clamp((sum + count / 2) / count, 1, 5);
+    SetPersistedLevel(type, avg);
+    switch (type)
+    {
+        case PowerUpType::MultiBall:     m_multiBall.Level = avg; break;
+        case PowerUpType::ExpandPaddle:  m_expand.Level = avg; break;
+        case PowerUpType::ShrinkPaddle:  m_shrink.Level = avg; break;
+        case PowerUpType::Storm:         m_storm.Level = avg; break;
+        case PowerUpType::TempoBall:     m_tempo.Level = avg; break;
+        case PowerUpType::ExtraLife:     m_life.Level = avg; break;
+        case PowerUpType::BigBall:       m_big.Level = avg; break;
+        case PowerUpType::FireBall:      m_fireBall.Level = avg; break;
+        case PowerUpType::StickyPaddle:  m_sticky.Level = avg; break;
+        case PowerUpType::BottomBarrier: m_barrier.Level = avg; break;
+        case PowerUpType::MagnetPaddle:  m_magnet.Level = avg; break;
+        case PowerUpType::GhostBall:     m_ghost.Level = avg; break;
+        case PowerUpType::ItemRegen:     m_itemRegen.Level = avg; break;
+        case PowerUpType::ShieldBarrier: m_paddleShield.Level = avg; break;
+        default: break;
+    }
+}
+
+int PowerUpManager::GetStatCount(PowerUpType type) const
+{
+    switch (type)
+    {
+        case PowerUpType::Storm:
+        case PowerUpType::FireBall:
+        case PowerUpType::StickyPaddle:
+        case PowerUpType::MagnetPaddle:
+        case PowerUpType::GhostBall:
+        case PowerUpType::TempoBall:
+        case PowerUpType::ExpandPaddle:
+        case PowerUpType::ShrinkPaddle:
+            return 3;
+        case PowerUpType::BigBall:
+        case PowerUpType::MultiBall:
+        case PowerUpType::BottomBarrier:
+        case PowerUpType::ExtraLife:
+            return 2;
+        case PowerUpType::ItemRegen:
+        case PowerUpType::ShieldBarrier:
+            return 1;
+        default:
+            return 0;
+    }
+}
+
+int PowerUpManager::GetStatMaxLevel(PowerUpType type, int statIndex) const
+{
+    if (type == PowerUpType::BigBall && statIndex == 1) return 6;
+    if (type == PowerUpType::GhostBall && statIndex == 2) return 6;
+    if (type == PowerUpType::ExtraLife && statIndex == 0) return 6;
+    return 5;
+}
+
+int PowerUpManager::GetStatLevel(PowerUpType type, int statIndex) const
+{
+    switch (type)
+    {
+        case PowerUpType::Storm:
+            return (statIndex == 0) ? m_storm.StrikesLevel : (statIndex == 1 ? m_storm.DamageLevel : m_storm.PassiveLevel);
+        case PowerUpType::FireBall:
+            return (statIndex == 0) ? m_fireBall.AoELevel : (statIndex == 1 ? m_fireBall.DamageLevel : m_fireBall.DurationLevel);
+        case PowerUpType::BigBall:
+            return (statIndex == 0) ? m_big.RadiusLevel : m_big.DurationLevel;
+        case PowerUpType::MultiBall:
+            return (statIndex == 0) ? m_multiBall.ExtraBallsLevel : m_multiBall.MaxCapLevel;
+        case PowerUpType::StickyPaddle:
+            return (statIndex == 0) ? m_sticky.DurationLevel : (statIndex == 1 ? m_sticky.BoostLevel : m_sticky.PerforationLevel);
+        case PowerUpType::BottomBarrier:
+            return (statIndex == 0) ? m_barrier.DurationLevel : m_barrier.ChargesLevel;
+        case PowerUpType::MagnetPaddle:
+            return (statIndex == 0) ? m_magnet.DurationLevel : (statIndex == 1 ? m_magnet.ItemPullLevel : m_magnet.BallPullLevel);
+        case PowerUpType::GhostBall:
+            return (statIndex == 0) ? m_ghost.BallDurationLevel : (statIndex == 1 ? m_ghost.PaddleDurationLevel : m_ghost.PerforationLevel);
+        case PowerUpType::TempoBall:
+            return (statIndex == 0) ? m_tempo.DurationLevel : (statIndex == 1 ? m_tempo.BallSpeedLevel : m_tempo.PaddleSpeedLevel);
+        case PowerUpType::ExpandPaddle:
+            return (statIndex == 0) ? m_expand.DurationLevel : (statIndex == 1 ? m_expand.SizeLevel : m_expand.DropLevel);
+        case PowerUpType::ShrinkPaddle:
+            return (statIndex == 0) ? m_shrink.DurationLevel : (statIndex == 1 ? m_shrink.DropLevel : m_shrink.SpeedLevel);
+        case PowerUpType::ExtraLife:
+            return (statIndex == 0) ? m_life.CapLevel : m_life.LivesGrantedLevel;
+        case PowerUpType::ItemRegen:
+            return m_itemRegen.CooldownLevel;
+        case PowerUpType::ShieldBarrier:
+            return m_paddleShield.DurationLevel;
+        default:
+            return 1;
+    }
+}
+
+void PowerUpManager::SetStatLevel(PowerUpType type, int statIndex, int level)
+{
+    if (statIndex < 0 || statIndex >= GetStatCount(type)) return;
+    const int clamped = std::clamp(level, 1, GetStatMaxLevel(type, statIndex));
+    switch (type)
+    {
+        case PowerUpType::Storm:
+            if (statIndex == 0) m_storm.StrikesLevel = clamped;
+            else if (statIndex == 1) m_storm.DamageLevel = clamped;
+            else m_storm.PassiveLevel = clamped;
+            break;
+        case PowerUpType::FireBall:
+            if (statIndex == 0) m_fireBall.AoELevel = clamped;
+            else if (statIndex == 1) m_fireBall.DamageLevel = clamped;
+            else m_fireBall.DurationLevel = clamped;
+            break;
+        case PowerUpType::BigBall:
+            if (statIndex == 0) m_big.RadiusLevel = clamped;
+            else m_big.DurationLevel = clamped;
+            break;
+        case PowerUpType::MultiBall:
+            if (statIndex == 0) m_multiBall.ExtraBallsLevel = clamped;
+            else m_multiBall.MaxCapLevel = clamped;
+            break;
+        case PowerUpType::StickyPaddle:
+            if (statIndex == 0) m_sticky.DurationLevel = clamped;
+            else if (statIndex == 1) m_sticky.BoostLevel = clamped;
+            else m_sticky.PerforationLevel = clamped;
+            break;
+        case PowerUpType::BottomBarrier:
+            if (statIndex == 0) m_barrier.DurationLevel = clamped;
+            else m_barrier.ChargesLevel = clamped;
+            break;
+        case PowerUpType::MagnetPaddle:
+            if (statIndex == 0) m_magnet.DurationLevel = clamped;
+            else if (statIndex == 1) m_magnet.ItemPullLevel = clamped;
+            else m_magnet.BallPullLevel = clamped;
+            break;
+        case PowerUpType::GhostBall:
+            if (statIndex == 0) m_ghost.BallDurationLevel = clamped;
+            else if (statIndex == 1) m_ghost.PaddleDurationLevel = clamped;
+            else m_ghost.PerforationLevel = clamped;
+            break;
+        case PowerUpType::TempoBall:
+            if (statIndex == 0) m_tempo.DurationLevel = clamped;
+            else if (statIndex == 1) m_tempo.BallSpeedLevel = clamped;
+            else m_tempo.PaddleSpeedLevel = clamped;
+            break;
+        case PowerUpType::ExpandPaddle:
+            if (statIndex == 0) m_expand.DurationLevel = clamped;
+            else if (statIndex == 1) m_expand.SizeLevel = clamped;
+            else m_expand.DropLevel = clamped;
+            break;
+        case PowerUpType::ShrinkPaddle:
+            if (statIndex == 0) m_shrink.DurationLevel = clamped;
+            else if (statIndex == 1) m_shrink.DropLevel = clamped;
+            else m_shrink.SpeedLevel = clamped;
+            break;
+        case PowerUpType::ExtraLife:
+            if (statIndex == 0) m_life.CapLevel = clamped;
+            else m_life.LivesGrantedLevel = clamped;
+            break;
+        case PowerUpType::ItemRegen:
+            m_itemRegen.CooldownLevel = clamped;
+            break;
+        case PowerUpType::ShieldBarrier:
+            m_paddleShield.DurationLevel = clamped;
+            break;
+        default:
+            break;
+    }
+    RecomputeOverallLevel(type);
+    SaveToPrefs();
+}
+
+int PowerUpManager::GetStatUpgradeCost(PowerUpType type, int statIndex) const
+{
+    const int curLvl = GetStatLevel(type, statIndex);
+    int base = 75;
+    switch (type)
+    {
+        case PowerUpType::ExtraLife:     base = 120; break;
+        case PowerUpType::FireBall:
+        case PowerUpType::GhostBall:     base = 95;  break;
+        case PowerUpType::Storm:
+        case PowerUpType::BigBall:
+        case PowerUpType::BottomBarrier: base = 90;  break;
+        case PowerUpType::StickyPaddle:  base = 85;  break;
+        default:                         base = 75;  break;
+    }
+    return base * curLvl;
+}
+
+bool PowerUpManager::CanUpgradeStat(PowerUpType type, int statIndex) const
+{
+    if (statIndex < 0 || statIndex >= GetStatCount(type)) return false;
+    if (GetStatLevel(type, statIndex) >= GetStatMaxLevel(type, statIndex)) return false;
+    return m_coins >= GetStatUpgradeCost(type, statIndex);
+}
+
+bool PowerUpManager::UpgradeStat(PowerUpType type, int statIndex)
+{
+    if (!CanUpgradeStat(type, statIndex)) return false;
+    m_coins -= GetStatUpgradeCost(type, statIndex);
+    SetStatLevel(type, statIndex, GetStatLevel(type, statIndex) + 1);
+    return true;
+}
+
+PowerUpStatInfo PowerUpManager::GetStatInfo(PowerUpType type, int statIndex) const
+{
+    PowerUpStatInfo info;
+    info.Level = GetStatLevel(type, statIndex);
+    info.MaxLevel = GetStatMaxLevel(type, statIndex);
+    info.UpgradeCost = GetStatUpgradeCost(type, statIndex);
+
+    auto fmtFor = [&](int lvl) -> std::string {
+        const int i5 = std::clamp(lvl, 1, 5) - 1;
+        const int i6 = std::clamp(lvl, 1, 6) - 1;
+        switch (type)
+        {
+            case PowerUpType::Storm:
+                if (statIndex == 0) { static constexpr int v[5]={1,2,3,4,5}; return std::to_string(v[i5]) + " strikes"; }
+                if (statIndex == 1) { static constexpr int v[5]={2,3,4,5,6}; return std::to_string(v[i5]) + " dmg"; }
+                { static constexpr int c[5]={15,18,21,24,27}; static constexpr int d[5]={5,7,10,12,15}; return std::to_string(c[i5]) + "% / " + std::to_string(d[i5]) + "s"; }
+            case PowerUpType::FireBall:
+                if (statIndex == 0) { static constexpr int v[5]={110,135,160,185,210}; return std::to_string(v[i5]) + " px"; }
+                if (statIndex == 1) { static constexpr int v[5]={2,3,4,5,6}; return std::to_string(v[i5]) + " dmg"; }
+                { static constexpr int v[5]={6,8,12,14,20}; return std::to_string(v[i5]) + "s"; }
+            case PowerUpType::BigBall:
+                if (statIndex == 0) { static constexpr int v[5]={100,125,150,175,200}; return "+" + std::to_string(v[i5]) + "%"; }
+                { static constexpr int v[6]={10,12,15,17,19,24}; return std::to_string(v[i6]) + "s"; }
+            case PowerUpType::MultiBall:
+                if (statIndex == 0) { static constexpr int v[5]={2,3,4,5,6}; return "+" + std::to_string(v[i5]) + " balls"; }
+                { static constexpr int v[5]={12,13,14,15,20}; return "Cap " + std::to_string(v[i5]); }
+            case PowerUpType::StickyPaddle:
+                if (statIndex == 0) { static constexpr int v[5]={12,14,16,18,20}; return std::to_string(v[i5]) + "s"; }
+                if (statIndex == 1) { static constexpr int v[5]={25,40,55,70,85}; return "+" + std::to_string(v[i5]) + "%"; }
+                return "<= " + std::to_string(i5 + 1) + " HP";
+            case PowerUpType::BottomBarrier:
+                if (statIndex == 0) { if (i5 >= 4) return "INFINITE"; static constexpr int v[4]={15,20,25,30}; return std::to_string(v[i5]) + "s"; }
+                return std::to_string(i5 + 1) + " charges";
+            case PowerUpType::MagnetPaddle:
+                if (statIndex == 0) { static constexpr int v[5]={10,12,15,17,20}; return std::to_string(v[i5]) + "s"; }
+                if (statIndex == 1) { static constexpr int v[5]={380,480,580,700,840}; return std::to_string(v[i5]) + " px/s"; }
+                { static constexpr int v[5]={240,360,500,680,920}; return std::to_string(v[i5]) + " force"; }
+            case PowerUpType::GhostBall:
+                if (statIndex == 0) { static constexpr int v[5]={5,6,7,8,10}; return std::to_string(v[i5]) + "s"; }
+                if (statIndex == 1) { static constexpr int v[5]={5,6,7,8,10}; return std::to_string(v[i5]) + "s"; }
+                { static constexpr int v[6]={2,3,5,6,7,9}; return std::to_string(v[i6]) + " pierce"; }
+            case PowerUpType::TempoBall:
+                if (statIndex == 0) { static constexpr int v[5]={10,11,13,14,16}; return std::to_string(v[i5]) + "s"; }
+                if (statIndex == 1) { static constexpr int v[5]={60,80,100,120,140}; return "+" + std::to_string(v[i5]) + "%"; }
+                { static constexpr int v[5]={10,20,30,40,50}; return "+" + std::to_string(v[i5]) + "%"; }
+            case PowerUpType::ExpandPaddle:
+                if (statIndex == 0) { static constexpr int v[5]={10,12,15,17,20}; return std::to_string(v[i5]) + "s"; }
+                if (statIndex == 1) { static constexpr int v[5]={20,40,60,80,100}; return "+" + std::to_string(v[i5]) + "%"; }
+                { static constexpr int p[5]={10,20,30,40,50}; static constexpr int c[5]={1,1,2,2,3}; return std::to_string(p[i5]) + "% (cap " + std::to_string(c[i5]) + ")"; }
+            case PowerUpType::ShrinkPaddle:
+                if (statIndex == 0) { static constexpr int v[5]={10,12,15,17,20}; return std::to_string(v[i5]) + "s"; }
+                if (statIndex == 1) { static constexpr int p[5]={10,20,30,40,50}; static constexpr int c[5]={1,1,2,2,3}; return std::to_string(p[i5]) + "% (cap " + std::to_string(c[i5]) + ")"; }
+                { static constexpr int v[5]={20,40,60,80,100}; return "+" + std::to_string(v[i5]) + "%"; }
+            case PowerUpType::ExtraLife:
+                if (statIndex == 0) { static constexpr int v[6]={4,5,6,7,8,9}; return "Cap " + std::to_string(v[i6]); }
+                { static constexpr int v[5]={1,2,3,4,6}; return "+" + std::to_string(v[i5]) + " lives"; }
+            case PowerUpType::ItemRegen:
+                { static constexpr int v[5]={30,26,23,19,15}; return std::to_string(v[i5]) + "s"; }
+            case PowerUpType::ShieldBarrier:
+                { static constexpr int v[5]={10,12,15,17,20}; return std::to_string(v[i5]) + "s"; }
+            default:
+                return "";
+        }
+    };
+
+    switch (type)
+    {
+        case PowerUpType::Storm:
+            info.Name = (statIndex == 0) ? "STRIKES" : (statIndex == 1 ? "DAMAGE" : "OVERCHARGE"); break;
+        case PowerUpType::FireBall:
+            info.Name = (statIndex == 0) ? "AOE RADIUS" : (statIndex == 1 ? "EXPLOSION DMG" : "IGNITE DURATION"); break;
+        case PowerUpType::BigBall:
+            info.Name = (statIndex == 0) ? "RADIUS" : "DURATION"; break;
+        case PowerUpType::MultiBall:
+            info.Name = (statIndex == 0) ? "EXTRA BALLS" : "MAX BALL CAP"; break;
+        case PowerUpType::StickyPaddle:
+            info.Name = (statIndex == 0) ? "DURATION" : (statIndex == 1 ? "RHYTHM BOOST" : "BOOST PIERCE"); break;
+        case PowerUpType::BottomBarrier:
+            info.Name = (statIndex == 0) ? "DURATION" : "CHARGES"; break;
+        case PowerUpType::MagnetPaddle:
+            info.Name = (statIndex == 0) ? "DURATION" : (statIndex == 1 ? "ITEM PULL" : "BALL PULL"); break;
+        case PowerUpType::GhostBall:
+            info.Name = (statIndex == 0) ? "BALL DURATION" : (statIndex == 1 ? "PADDLE DURATION" : "PERFORATION"); break;
+        case PowerUpType::TempoBall:
+            info.Name = (statIndex == 0) ? "DURATION" : (statIndex == 1 ? "BALL SPEED" : "PADDLE SPEED"); break;
+        case PowerUpType::ExpandPaddle:
+            info.Name = (statIndex == 0) ? "DURATION" : (statIndex == 1 ? "SIZE" : "DROP BONUS"); break;
+        case PowerUpType::ShrinkPaddle:
+            info.Name = (statIndex == 0) ? "DURATION" : (statIndex == 1 ? "DROP BONUS" : "PADDLE SPEED"); break;
+        case PowerUpType::ExtraLife:
+            info.Name = (statIndex == 0) ? "LIFE CAP" : "LIVES GRANTED"; break;
+        case PowerUpType::ItemRegen:
+            info.Name = "COOLDOWN"; break;
+        case PowerUpType::ShieldBarrier:
+            info.Name = "DURATION"; break;
+        default:
+            info.Name = "STAT"; break;
+    }
+
+    info.CurrentValue = fmtFor(info.Level);
+    info.NextValue = (info.Level < info.MaxLevel) ? fmtFor(info.Level + 1) : "MAX";
+    return info;
+}
+
+std::vector<PowerUpStatInfo> PowerUpManager::GetAllStatInfo(PowerUpType type) const
+{
+    std::vector<PowerUpStatInfo> result;
+    const int count = GetStatCount(type);
+    result.reserve(static_cast<size_t>(count));
+    for (int i = 0; i < count; ++i)
+    {
+        result.push_back(GetStatInfo(type, i));
+    }
+    return result;
 }

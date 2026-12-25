@@ -3032,7 +3032,7 @@ void GameScene::ResetBallAndPaddle(bool smooth)
 
 void GameScene::HandleDeath()
 {
-    if (m_ghostBallDuration > 0.0f) return;
+    if (m_ghostBallDuration > 0.0f || IsUltimateActive()) return;
     if (m_ballState == BallState::Dying) return;
     m_ballState = BallState::Dying;
 
@@ -3752,6 +3752,32 @@ void GameScene::HandleBallBottomCollision(Entity ballEntity)
         return;
     }
 
+    // Ultimate Active Protection: while any Ultimate is active, the player cannot lose a ball
+    if (IsUltimateActive())
+    {
+        if (m_registry.HasComponent<RigidBody>(ballEntity) && m_registry.HasComponent<Transform2D>(ballEntity))
+        {
+            auto& rb = m_registry.GetComponent<RigidBody>(ballEntity);
+            auto& trans = m_registry.GetComponent<Transform2D>(ballEntity);
+
+            if (!std::isfinite(trans.Position.X)) trans.Position.X = 0.0f;
+            trans.Position.Y = 410.0f;
+            float currentSpeed = std::sqrt(rb.Velocity.X * rb.Velocity.X + rb.Velocity.Y * rb.Velocity.Y);
+            if (!std::isfinite(currentSpeed) || currentSpeed < 450.0f) currentSpeed = 600.0f;
+
+            float angleX = std::clamp(trans.Position.X / 800.0f, -0.6f, 0.6f);
+            Vector2f dir{angleX, -std::sqrt(std::max(0.1f, 1.0f - angleX * angleX))};
+            rb.Velocity = dir.Normalized() * currentSpeed;
+
+            SpawnExplosionParticles(trans.Position, Color{255, 225, 110, 255}, 18);
+            if (m_bounceSfxId != 0 && mp_context && m_audioEnabled)
+            {
+                PlaySfx(m_bounceSfxId, 45.0f, 1.25f);
+            }
+            return;
+        }
+    }
+
     // Ghost Ball: immortal only while the power-up duration or brick-overlap expiry grace is active
     const bool ghostWindowActive = (m_ghostBallDuration > 0.0f || m_ghostBallPendingExpiry);
     bool isGhost = (m_ghostBallDuration > 0.0f);
@@ -4435,7 +4461,7 @@ void GameScene::ApplyPowerUp(PowerUpType type)
             if (m_ballState == BallState::Dying || m_isPaddleExploding) break;
 
             const auto& cfg = PowerUpManager::Get().MultiBall();
-            size_t maxBalls = static_cast<size_t>(cfg.MaxTotalBalls);
+            size_t maxBalls = static_cast<size_t>(cfg.GetEffectiveMaxCap());
             const int sceneBallCap = GetMaxSimultaneousBalls();
             if (sceneBallCap > 0)
             {
@@ -5205,7 +5231,7 @@ void GameScene::UpdatePowerUpTimers(float dt)
     if (m_uiController && m_uiController->IsPowerUpTesterActive())
     {
         std::string status;
-        if (mp_ballSystem && mp_ballSystem->GetBallCount() > 1) status += "Balls: " + std::to_string(mp_ballSystem->GetBallCount()) + "/" + std::to_string(PowerUpManager::Get().MultiBall().MaxTotalBalls) + "  ";
+        if (mp_ballSystem && mp_ballSystem->GetBallCount() > 1) status += "Balls: " + std::to_string(mp_ballSystem->GetBallCount()) + "/" + std::to_string(PowerUpManager::Get().MultiBall().GetEffectiveMaxCap()) + "  ";
         if (m_paddleSizeDuration > 0.0f) {
             char buf[32];
             snprintf(buf, sizeof(buf), "Size: %.1fs  ", m_paddleSizeDuration);

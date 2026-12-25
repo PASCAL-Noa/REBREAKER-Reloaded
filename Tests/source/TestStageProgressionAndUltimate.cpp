@@ -69,17 +69,17 @@ TEST_SUITE("Stage Progression and Ultimate Abilities Tests")
         CHECK(pum.ItemRegen().Level == 1);
         CHECK(pum.ItemRegen().GetEffectiveCooldown() == doctest::Approx(30.0f));
 
-        // Level 2: 26.5s
+        // Level 2: 26.0s
         pum.SetLevel(PowerUpType::ItemRegen, 2);
-        CHECK(pum.ItemRegen().GetEffectiveCooldown() == doctest::Approx(26.5f));
+        CHECK(pum.ItemRegen().GetEffectiveCooldown() == doctest::Approx(26.0f));
 
         // Level 3: 23.0s
         pum.SetLevel(PowerUpType::ItemRegen, 3);
         CHECK(pum.ItemRegen().GetEffectiveCooldown() == doctest::Approx(23.0f));
 
-        // Level 5: 16.0s
+        // Level 5: 15.0s
         pum.SetLevel(PowerUpType::ItemRegen, 5);
-        CHECK(pum.ItemRegen().GetEffectiveCooldown() == doctest::Approx(16.0f));
+        CHECK(pum.ItemRegen().GetEffectiveCooldown() == doctest::Approx(15.0f));
 
         // Simulate Regeneration lifecycle
         BrickComponent brick;
@@ -91,13 +91,13 @@ TEST_SUITE("Stage Progression and Ultimate Abilities Tests")
         brick.RegenCooldown = pum.ItemRegen().GetEffectiveCooldown();
         brick.RegenTimer = brick.RegenCooldown;
 
-        CHECK(brick.RegenCooldown == doctest::Approx(16.0f));
-        CHECK(brick.RegenTimer == doctest::Approx(16.0f));
+        CHECK(brick.RegenCooldown == doctest::Approx(15.0f));
+        CHECK(brick.RegenTimer == doctest::Approx(15.0f));
 
         // Advance timer by 10 seconds
         float dt = 10.0f;
         brick.RegenTimer -= dt;
-        CHECK(brick.RegenTimer == doctest::Approx(6.0f));
+        CHECK(brick.RegenTimer == doctest::Approx(5.0f));
         CHECK(brick.IsRegenerating == true);
 
         // Advance remaining 6 seconds -> restores

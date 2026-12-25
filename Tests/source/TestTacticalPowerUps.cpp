@@ -37,7 +37,7 @@ TEST_SUITE("Tactical Power-Ups Tests")
         CHECK(mgr.Barrier().GetEffectiveCharges() == 1);
         mgr.SetLevel(PowerUpType::BottomBarrier, 2);
         CHECK(mgr.Barrier().GetEffectiveCharges() == 2);
-        CHECK(mgr.Barrier().GetEffectiveDuration() == doctest::Approx(17.5f)); // 15 + 1*2.5
+        CHECK(mgr.Barrier().GetEffectiveDuration() == doctest::Approx(20.0f));
         CHECK(mgr.Barrier().GetUpgradeCost() == 150 * 2);
 
         // 3. Magnet Paddle
@@ -47,9 +47,9 @@ TEST_SUITE("Tactical Power-Ups Tests")
         CHECK(mgr.Magnet().GetEffectiveBallPullForce() == doctest::Approx(240.0f));
         CHECK(mgr.Magnet().MagnetRadius == doctest::Approx(850.0f));
         mgr.SetLevel(PowerUpType::MagnetPaddle, 4);
-        CHECK(mgr.Magnet().GetEffectiveDuration() == doctest::Approx(17.5f)); // 10.0 + 3 * 2.5
-        CHECK(mgr.Magnet().GetEffectivePullSpeed() == doctest::Approx(380.0f + 3 * 70.0f));
-        CHECK(mgr.Magnet().GetEffectiveBallPullForce() == doctest::Approx(240.0f + 3 * 80.0f));
+        CHECK(mgr.Magnet().GetEffectiveDuration() == doctest::Approx(17.0f));
+        CHECK(mgr.Magnet().GetEffectivePullSpeed() == doctest::Approx(700.0f));
+        CHECK(mgr.Magnet().GetEffectiveBallPullForce() == doctest::Approx(680.0f));
         CHECK(mgr.Magnet().GetUpgradeCost() == 130 * 4);
 
         // 4. Ghost Ball
@@ -61,7 +61,7 @@ TEST_SUITE("Tactical Power-Ups Tests")
         CHECK(mgr.Ghost().GetEffectiveDuration() == doctest::Approx(7.0f));
         CHECK(mgr.Ghost().GetEffectiveDamage() == 2);
         mgr.SetLevel(PowerUpType::GhostBall, 5);
-        CHECK(mgr.Ghost().GetEffectiveDuration() == doctest::Approx(5.0f + 4 * 1.0f));
+        CHECK(mgr.Ghost().GetEffectiveDuration() == doctest::Approx(10.0f));
         CHECK(mgr.Ghost().GetEffectiveDamage() == 3);
         CHECK(mgr.Ghost().GetUpgradeCost() == 160 * 5);
 
@@ -259,34 +259,31 @@ TEST_SUITE("Tactical Power-Ups Tests")
         CHECK(mgr.Storm().MaxLevel == 5);
         CHECK(mgr.Storm().GetEffectiveStrikes() == 1);
         CHECK(mgr.Storm().GetEffectiveDamage() == 2);
-        CHECK_FALSE(mgr.Storm().IsTempest());
-        CHECK(mgr.Storm().GetEffectiveCooldown() == doctest::Approx(0.55f));
+        CHECK(mgr.Storm().GetEffectiveCooldown() == doctest::Approx(0.45f));
         CHECK(mgr.Storm().StrikeRadius == doctest::Approx(55.0f));
 
-        // 2. Level 2: +1 strike (total 2 strikes, 2 damage)
+        // 2. Level 2: 2 strikes, 3 damage
         mgr.SetLevel(PowerUpType::Storm, 2);
         CHECK(mgr.Storm().GetEffectiveStrikes() == 2);
-        CHECK(mgr.Storm().GetEffectiveDamage() == 2);
-        CHECK_FALSE(mgr.Storm().IsTempest());
+        CHECK(mgr.Storm().GetEffectiveDamage() == 3);
 
-        // 3. Level 3: +1 strike (total 3 strikes, 2 damage)
+        // 3. Level 3: 3 strikes, 4 damage
         mgr.SetLevel(PowerUpType::Storm, 3);
         CHECK(mgr.Storm().GetEffectiveStrikes() == 3);
-        CHECK(mgr.Storm().GetEffectiveDamage() == 2);
-        CHECK_FALSE(mgr.Storm().IsTempest());
+        CHECK(mgr.Storm().GetEffectiveDamage() == 4);
 
-        // 4. Level 4: 3 strikes, damage upgraded to 3 hits
+        // 4. Level 4: 4 strikes, 5 damage
         mgr.SetLevel(PowerUpType::Storm, 4);
-        CHECK(mgr.Storm().GetEffectiveStrikes() == 3);
-        CHECK(mgr.Storm().GetEffectiveDamage() == 3);
-        CHECK_FALSE(mgr.Storm().IsTempest());
+        CHECK(mgr.Storm().GetEffectiveStrikes() == 4);
+        CHECK(mgr.Storm().GetEffectiveDamage() == 5);
 
-        // 5. Level 5: La tempête (10s continuous tempest barrage)
+        // 5. Level 5: 5 strikes, 6 damage, 27% / 15s overcharge passive
         mgr.SetLevel(PowerUpType::Storm, 5);
-        CHECK(mgr.Storm().IsTempest());
-        CHECK(mgr.Storm().GetTempestDuration() == doctest::Approx(10.0f));
-        CHECK(mgr.Storm().GetEffectiveDamage() == 3);
-        CHECK(mgr.Storm().GetEffectiveCooldown() == doctest::Approx(0.16f));
+        CHECK(mgr.Storm().GetEffectiveStrikes() == 5);
+        CHECK(mgr.Storm().GetEffectiveDamage() == 6);
+        CHECK(mgr.Storm().GetEffectivePassiveDuration() == doctest::Approx(15.0f));
+        CHECK(mgr.Storm().GetEffectiveProcChance() == doctest::Approx(0.27f));
+        CHECK(mgr.Storm().GetEffectiveCooldown() == doctest::Approx(0.45f));
 
         // 6. Compatibility alias
         CHECK(PowerUpType::LaserPaddle == PowerUpType::Storm);
@@ -364,25 +361,25 @@ TEST_SUITE("Tactical Power-Ups Tests")
         CHECK(mgr.Tempo().GetEffectivePaddleSpeed() == doctest::Approx(840.0f));
         CHECK(mgr.Tempo().GetUpgradeCost() == 240);
 
-        // Level 3: 12s duration, +100% ball speed bonus (1200 px/s), +30% paddle speed bonus (910 px/s)
+        // Level 3: 13s duration, +100% ball speed bonus (1200 px/s), +30% paddle speed bonus (910 px/s)
         mgr.SetLevel(PowerUpType::TempoBall, 3);
-        CHECK(mgr.Tempo().GetEffectiveDuration() == doctest::Approx(12.0f));
+        CHECK(mgr.Tempo().GetEffectiveDuration() == doctest::Approx(13.0f));
         CHECK(mgr.Tempo().GetEffectiveBonusPercent() == doctest::Approx(100.0f));
         CHECK(mgr.Tempo().GetEffectiveFastSpeed() == doctest::Approx(1200.0f));
         CHECK(mgr.Tempo().GetEffectivePaddleSpeedBonusPercent() == doctest::Approx(30.0f));
         CHECK(mgr.Tempo().GetEffectivePaddleSpeed() == doctest::Approx(910.0f));
 
-        // Level 4: 13s duration, +120% ball speed bonus (1320 px/s), +40% paddle speed bonus (980 px/s)
+        // Level 4: 14s duration, +120% ball speed bonus (1320 px/s), +40% paddle speed bonus (980 px/s)
         mgr.SetLevel(PowerUpType::TempoBall, 4);
-        CHECK(mgr.Tempo().GetEffectiveDuration() == doctest::Approx(13.0f));
+        CHECK(mgr.Tempo().GetEffectiveDuration() == doctest::Approx(14.0f));
         CHECK(mgr.Tempo().GetEffectiveBonusPercent() == doctest::Approx(120.0f));
         CHECK(mgr.Tempo().GetEffectiveFastSpeed() == doctest::Approx(1320.0f));
         CHECK(mgr.Tempo().GetEffectivePaddleSpeedBonusPercent() == doctest::Approx(40.0f));
         CHECK(mgr.Tempo().GetEffectivePaddleSpeed() == doctest::Approx(980.0f));
 
-        // Level 5: 14s duration, +140% ball speed bonus (1440 px/s), +50% paddle speed bonus (1050 px/s)
+        // Level 5: 16s duration, +140% ball speed bonus (1440 px/s), +50% paddle speed bonus (1050 px/s)
         mgr.SetLevel(PowerUpType::TempoBall, 5);
-        CHECK(mgr.Tempo().GetEffectiveDuration() == doctest::Approx(14.0f));
+        CHECK(mgr.Tempo().GetEffectiveDuration() == doctest::Approx(16.0f));
         CHECK(mgr.Tempo().GetEffectiveBonusPercent() == doctest::Approx(140.0f));
         CHECK(mgr.Tempo().GetEffectiveFastSpeed() == doctest::Approx(1440.0f));
         CHECK(mgr.Tempo().GetEffectivePaddleSpeedBonusPercent() == doctest::Approx(50.0f));
@@ -468,7 +465,7 @@ TEST_SUITE("Tactical Power-Ups Tests")
         CHECK(getHeartTier(lives, 2) == 1);
 
         // Lv 2: +2 Lives | Cap: 5 lives
-        mgr.SetLevelTransient(PowerUpType::ExtraLife, 2);
+        mgr.SetLevel(PowerUpType::ExtraLife, 2);
         CHECK(mgr.Life().GetEffectiveLivesGranted() == 2);
         CHECK(mgr.Life().GetEffectiveCap() == 5);
         CHECK(mgr.Life().ComputeNextLives(1) == 3);
@@ -476,7 +473,7 @@ TEST_SUITE("Tactical Power-Ups Tests")
         CHECK(mgr.Life().ComputeNextLives(5) == 5);
 
         // Lv 3: +3 Lives | Cap: 6 lives
-        mgr.SetLevelTransient(PowerUpType::ExtraLife, 3);
+        mgr.SetLevel(PowerUpType::ExtraLife, 3);
         CHECK(mgr.Life().GetEffectiveLivesGranted() == 3);
         CHECK(mgr.Life().GetEffectiveCap() == 6);
         CHECK(mgr.Life().ComputeNextLives(1) == 4);
@@ -484,7 +481,7 @@ TEST_SUITE("Tactical Power-Ups Tests")
         CHECK(mgr.Life().ComputeNextLives(6) == 6);
 
         // Lv 4: +4 Lives | Cap: 7 lives (unlocks 1st green heart)
-        mgr.SetLevelTransient(PowerUpType::ExtraLife, 4);
+        mgr.SetLevel(PowerUpType::ExtraLife, 4);
         CHECK(mgr.Life().GetEffectiveLivesGranted() == 4);
         CHECK(mgr.Life().GetEffectiveCap() == 7);
         CHECK(mgr.Life().ComputeNextLives(1) == 5);
@@ -492,7 +489,7 @@ TEST_SUITE("Tactical Power-Ups Tests")
         CHECK(mgr.Life().ComputeNextLives(7) == 7);
 
         // Lv 5: +6 Lives | Cap: 9 lives (3 green hearts)
-        mgr.SetLevelTransient(PowerUpType::ExtraLife, 5);
+        mgr.SetLevel(PowerUpType::ExtraLife, 5);
         CHECK(mgr.Life().GetEffectiveLivesGranted() == 6);
         CHECK(mgr.Life().GetEffectiveCap() == 9);
         CHECK(mgr.Life().ComputeNextLives(1) == 7);
