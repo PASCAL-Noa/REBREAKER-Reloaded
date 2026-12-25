@@ -458,7 +458,7 @@ public:
             list.push_back(StoryNode{
                 9, 0, 10, "ch1_boss", "1-B", "PLASMA BOSS",
                 "Hostile Plasma Dreadnought in deep space. Master bumpers, gravity fields, meteors, and exposed core windows.",
-                true, BossArchetype::PlasmaCore, 350.0f, 650, "lore_ch1", "", 0,
+                true, BossArchetype::PlasmaCore, 300.0f, 650, "lore_ch1", "", 0,
                 Vector2f{0.45f, 0.27f}, themes[0].BossMusicPath, 1, 3
             });
 

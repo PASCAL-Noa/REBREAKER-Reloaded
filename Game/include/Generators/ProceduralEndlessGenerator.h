@@ -93,10 +93,10 @@ public:
     static constexpr float kMaxAllowedBrickY = 140.0f;     // Absolute lowest allowed brick Y (Paddle is at Y=300.0f, providing 160px safe buffer)
     static constexpr float kEmergencyVaporizeY = 180.0f;  // Instant vaporize threshold for any anomalous brick
     static constexpr float kDangerThresholdY = 110.0f;    // Visual danger pulse threshold
-    static constexpr float kInitialCreepInterval = 7.5f;
-    static constexpr float kMinCreepInterval = 1.6f;
-    static constexpr float kInitialReplenishCooldown = 1.4f;
-    static constexpr float kMinReplenishCooldown = 0.30f;
+    static constexpr float kInitialCreepInterval = 11.0f;
+    static constexpr float kMinCreepInterval = 2.8f;
+    static constexpr float kInitialReplenishCooldown = 1.6f;
+    static constexpr float kMinReplenishCooldown = 0.45f;
 
     static constexpr int   kGridCols = 12;
     static constexpr float kBrickWidth = 100.0f;

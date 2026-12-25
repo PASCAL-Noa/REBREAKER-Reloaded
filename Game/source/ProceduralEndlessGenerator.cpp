@@ -47,11 +47,11 @@ void ProceduralEndlessGenerator::GenerateRandomSeed() noexcept
 float ProceduralEndlessGenerator::GetCreepInterval() const noexcept
 {
     // Smooth progressive acceleration driven by wave progression, survival time, and intra-wave pressure
-    const float waveDrop = static_cast<float>(m_currentWave - 1) * 0.55f;
-    const float timeDrop = m_elapsedSurvivalTime * 0.014f;
+    const float waveDrop = static_cast<float>(m_currentWave - 1) * 0.38f;
+    const float timeDrop = m_elapsedSurvivalTime * 0.010f;
     const float baseInterval = kInitialCreepInterval - waveDrop - timeDrop;
-    // Intra-wave creep acceleration: drops up to 35% faster near the end of the wave as time runs down
-    const float intraWaveFactor = 1.0f - 0.35f * GetWaveTimeProgress();
+    // Intra-wave creep acceleration: drops up to 25% faster near the end of the wave as time runs down
+    const float intraWaveFactor = 1.0f - 0.25f * GetWaveTimeProgress();
     const float rawInterval = std::max(kMinCreepInterval, baseInterval * intraWaveFactor);
     return rawInterval * m_creepIntervalMultiplier;
 }
@@ -65,10 +65,10 @@ float ProceduralEndlessGenerator::GetReplenishInterval() const noexcept
 
 float ProceduralEndlessGenerator::GetGenerationSpeedRatio() const noexcept
 {
-    const float waveDrop = static_cast<float>(m_currentWave - 1) * 0.55f;
-    const float timeDrop = m_elapsedSurvivalTime * 0.014f;
+    const float waveDrop = static_cast<float>(m_currentWave - 1) * 0.38f;
+    const float timeDrop = m_elapsedSurvivalTime * 0.010f;
     const float baseInterval = kInitialCreepInterval - waveDrop - timeDrop;
-    const float intraWaveFactor = 1.0f - 0.35f * GetWaveTimeProgress();
+    const float intraWaveFactor = 1.0f - 0.25f * GetWaveTimeProgress();
     const float rawInterval = std::max(kMinCreepInterval, baseInterval * intraWaveFactor);
     constexpr float span = kInitialCreepInterval - kMinCreepInterval;
     if constexpr (span <= 0.001f)
@@ -197,8 +197,8 @@ bool ProceduralEndlessGenerator::EvaluateProceduralCell(int col, int row, float 
         return true;
     }
 
-    // Outer flank metal barriers on wave 3+
-    if (wave >= 3 && symCol == 0 && (row % 3 == 0) && (cellHash % 3 == 0))
+    // Outer flank metal barriers on wave 4+
+    if (wave >= 4 && symCol == 0 && (row % 3 == 0) && (cellHash % 3 == 0))
     {
         outType = BrickType::Metal;
         return true;
@@ -211,9 +211,9 @@ bool ProceduralEndlessGenerator::EvaluateProceduralCell(int col, int row, float 
         return true;
     }
 
-    // Hard bricks scale with wave, score, and intra-wave time progress
+    // Hard bricks scale smoothly with wave, score, and intra-wave time progress
     float intraProgress = GetWaveTimeProgress();
-    float hardThreshold = std::max(0.12f, (0.45f - static_cast<float>(wave) * 0.035f) - (intraProgress * 0.15f));
+    float hardThreshold = std::max(0.16f, (0.55f - static_cast<float>(wave) * 0.030f) - (intraProgress * 0.12f));
     if (score > hardThreshold)
     {
         outType = BrickType::Hard;

@@ -85,7 +85,7 @@ void EndlessScene::OnInit(GameContext& context)
 
     if (mp_paddleSystem)
     {
-        mp_paddleSystem->SetLaunchSpeed(700.0f);
+        mp_paddleSystem->SetLaunchSpeed(580.0f);
     }
 
     // 5. Calibrate Dynamic Event System & sanitize leaked debug/editor rules for Endless progression
@@ -103,7 +103,7 @@ void EndlessScene::OnInit(GameContext& context)
     if (mp_eventSystem)
     {
         mp_eventSystem->SetEnabled(context.Rules.GetRule(Rule::Gameplay::ArenaEventsEnabled));
-        mp_eventSystem->SetIntervalRange(18.0f, 30.0f);
+        mp_eventSystem->SetIntervalRange(24.0f, 38.0f);
         mp_eventSystem->ResetLifecycle();
     }
 
@@ -545,16 +545,26 @@ void EndlessScene::OnUpdate(float dt, GameContext& context)
     }
 
     // 7. Continuous Dynamic Ball Pacing:
-    // Prevent slow sluggish balls and boring idle loops during Endless play (skip kinematic/stuck balls)
+    // Progressive velocity floor scaling smoothly from Wave 1 (500 px/s) up to Wave 10+ (600 px/s)
     if (isPlayableFlight)
     {
-        m_registry.View<RigidBody, BallComponent>([](Entity, RigidBody& rb, BallComponent& bc) {
+        const float waveRatio = std::clamp(static_cast<float>(m_endlessGenerator.GetCurrentWave() - 1) / 9.0f, 0.0f, 1.0f);
+        const float minFloorSpeed = 500.0f + 100.0f * waveRatio;
+        const float targetFloorSpeed = minFloorSpeed + 35.0f;
+        const float climaxFloorSpeed = 650.0f + 90.0f * waveRatio;
+
+        if (mp_paddleSystem)
+        {
+            mp_paddleSystem->SetLaunchSpeed(580.0f + 120.0f * waveRatio);
+        }
+
+        m_registry.View<RigidBody, BallComponent>([minFloorSpeed, targetFloorSpeed](Entity, RigidBody& rb, BallComponent& bc) {
             if (rb.IsKinematic || bc.IsStuck) return;
             float speedSq = rb.Velocity.X * rb.Velocity.X + rb.Velocity.Y * rb.Velocity.Y;
-            if (speedSq < 600.0f * 600.0f && speedSq > 1.0f)
+            if (speedSq < minFloorSpeed * minFloorSpeed && speedSq > 1.0f)
             {
                 float speed = std::sqrt(speedSq);
-                rb.Velocity = (rb.Velocity / speed) * 640.0f;
+                rb.Velocity = (rb.Velocity / speed) * targetFloorSpeed;
             }
         });
 
@@ -562,13 +572,13 @@ void EndlessScene::OnUpdate(float dt, GameContext& context)
         // Extra acceleration for high-tension climax sprint
         if (m_endlessGenerator.IsWaveClimaxActive())
         {
-            m_registry.View<RigidBody, BallComponent>([](Entity, RigidBody& rb, BallComponent& bc) {
+            m_registry.View<RigidBody, BallComponent>([climaxFloorSpeed](Entity, RigidBody& rb, BallComponent& bc) {
                 if (rb.IsKinematic || bc.IsStuck) return;
                 float speedSq = rb.Velocity.X * rb.Velocity.X + rb.Velocity.Y * rb.Velocity.Y;
-                if (speedSq < 720.0f * 720.0f && speedSq > 1.0f)
+                if (speedSq < (climaxFloorSpeed - 20.0f) * (climaxFloorSpeed - 20.0f) && speedSq > 1.0f)
                 {
                     float speed = std::sqrt(speedSq);
-                    rb.Velocity = (rb.Velocity / speed) * 740.0f;
+                    rb.Velocity = (rb.Velocity / speed) * climaxFloorSpeed;
                 }
             });
         }
@@ -624,9 +634,14 @@ void EndlessScene::CheckWaveClear(GameContext& context)
         ClearHazardZones();
         ClearTemporaryDefenses();
 
-        // 2. Advance to next procedural wave
+        // 2. Advance to next procedural wave & award +1 bonus life (capped at 9)
         m_endlessGenerator.AdvanceWave(m_registry, m_brickTexId);
         m_brickCount = m_endlessGenerator.GetBreakableBricksRemaining();
+        if (m_lives < 9)
+        {
+            ++m_lives;
+            context.Events.Publish(LivesChangedEvent(m_lives));
+        }
 
         // 3. Shift visual lighting / theme for new wave
         ApplyWaveTheme(m_endlessGenerator.GetCurrentWave());

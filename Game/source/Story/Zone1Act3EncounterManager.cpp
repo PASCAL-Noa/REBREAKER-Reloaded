@@ -49,24 +49,24 @@ void Zone1Act3EncounterManager::Reset(int stageInChapter, bool active)
     m_time = 0.0f;
     m_orbitalAlertTimer = 0.0f;
 
-    // Regular orbital brick wave cadence escalates from 1-7 -> 1-8 -> 1-9
+    // Regular orbital brick wave cadence escalates smoothly from 1-7 -> 1-8 -> 1-9
     if (m_stageInChapter == 7)
     {
-        m_orbitalWaveInterval = 10.5f;
-        m_orbitalWaveTimer = 5.5f;
-        m_orbitalWaveCount = 4;
+        m_orbitalWaveInterval = 13.0f;
+        m_orbitalWaveTimer = 6.5f;
+        m_orbitalWaveCount = 3;
     }
     else if (m_stageInChapter == 8)
     {
-        m_orbitalWaveInterval = 9.0f;
-        m_orbitalWaveTimer = 4.8f;
-        m_orbitalWaveCount = 5;
+        m_orbitalWaveInterval = 11.5f;
+        m_orbitalWaveTimer = 5.8f;
+        m_orbitalWaveCount = 4;
     }
     else
     {
-        m_orbitalWaveInterval = 7.8f;
-        m_orbitalWaveTimer = 4.2f;
-        m_orbitalWaveCount = 6;
+        m_orbitalWaveInterval = 10.0f;
+        m_orbitalWaveTimer = 5.0f;
+        m_orbitalWaveCount = 5;
     }
 
     m_rng.seed(7331u + static_cast<uint32_t>(m_stageInChapter * 97));

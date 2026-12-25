@@ -22,11 +22,13 @@ function(add_auto_copy NAME SOURCE_DIR DEST_DIR)
 
     add_custom_target(${NAME}
             COMMAND ${CMAKE_COMMAND} -E make_directory "${DEST_DIR}/levels/custom"
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${DEST_DIR}/levels/campaign"
             COMMAND ${CMAKE_COMMAND} -E copy_directory "${SOURCE_DIR}/audio" "${DEST_DIR}/audio"
             COMMAND ${CMAKE_COMMAND} -E copy_directory "${SOURCE_DIR}/font" "${DEST_DIR}/font"
             COMMAND ${CMAKE_COMMAND} -E copy_directory "${SOURCE_DIR}/shaders" "${DEST_DIR}/shaders"
             COMMAND ${CMAKE_COMMAND} -E copy_directory "${SOURCE_DIR}/sprite" "${DEST_DIR}/sprite"
             COMMAND ${CMAKE_COMMAND} -E copy_directory "${SOURCE_DIR}/video" "${DEST_DIR}/video"
+            COMMAND ${CMAKE_COMMAND} -E copy_directory "${SOURCE_DIR}/levels/campaign" "${DEST_DIR}/levels/campaign"
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 "${SOURCE_DIR}/levels/level01.txt"
                 "${SOURCE_DIR}/levels/level02.txt"

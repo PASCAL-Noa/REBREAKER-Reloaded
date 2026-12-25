@@ -59,10 +59,10 @@ Let $P = \dfrac{t_{\text{wave}}}{T(w)} \in [0.0, 1.0]$ denote the elapsed time p
 - **HUD Cleanliness**: The brick counter is omitted from the HUD banner, focusing cleanly on Wave, Survival Time, Elapsed Time %, Score Multiplier, and Seed.
 
 ### 2.2 Intra-Wave Creep Acceleration
-- Base downward creep interval decreases by wave: $I_{\text{base}}(w) = \max\Big(4.0\text{ s},\; (11.0 - (w - 1) \times 0.40) \times M_{\text{creep}}\Big)$.
-- In Wave 1, downward creep begins at $11.0\text{ s}$, creating immediate visual tension and early stress.
-- Modulated by intra-wave progress: $I(w, P) = I_{\text{base}}(w) \times (1.0 - 0.35 \times P)$.
-- As the clock ticks down, the ceiling drops **up to 35% faster**, demanding active board clearance.
+- Base downward creep interval decreases smoothly by wave: $I_{\text{base}}(w) = \max\Big(2.8\text{ s},\; (11.0 - (w - 1) \times 0.38 - t_{\text{surv}} \times 0.010) \times M_{\text{creep}}\Big)$.
+- In Wave 1, downward creep begins at $11.0\text{ s}$, giving players clear breathing room before escalating.
+- Modulated by intra-wave progress: $I(w, P) = I_{\text{base}}(w) \times (1.0 - 0.25 \times P)$.
+- As the clock ticks down, the ceiling drops **up to 25% faster**, demanding active board clearance.
 
 ### 2.3 Intra-Wave Brick Hardening & Early Variety
 - Wave 1 features guaranteed volatile explosive Bomb bricks on upper rows, enabling immediate explosive chain reactions.
@@ -73,9 +73,10 @@ Let $P = \dfrac{t_{\text{wave}}}{T(w)} \in [0.0, 1.0]$ denote the elapsed time p
 - At 50% wave progress, a dynamic **SpeedSurge** hazard zone spawns at an unexpected location, kicking ball kinetic speed into high gear (+25% surge).
 
 ### 2.5 Climax Rush ($P \ge 0.85$, Final 15%) & Ball Pacing
-- **Launch Speed**: Base paddle launch velocity is boosted to $700.0\text{ px/s}$.
-- **Continuous Minimum Velocity**: Active balls are dynamically prevented from falling below $600.0\text{ px/s}$, eliminating sluggish balls and boring idle loops.
-- **Climax Rush**: Visual HUD warning `[!] WAVE CLIMAX - FINAL SURGE ENGAGED [!]`, with minimum ball velocity escalated to $740\text{ px/s}$.
+- **Progressive Launch Speed**: Base paddle launch velocity starts at $580.0\text{ px/s}$ on Wave 1 and ramps smoothly to $700.0\text{ px/s}$ by Wave 10.
+- **Progressive Minimum Velocity**: Active balls are prevented from falling below $500.0\text{ px/s}$ on Wave 1 (scaling smoothly to $600.0\text{ px/s}$ by Wave 10).
+- **Climax Rush**: Visual HUD warning `[!] WAVE CLIMAX - FINAL SURGE ENGAGED [!]`, with minimum ball velocity escalated from $650.0\text{ px/s}$ (Wave 1) up to $740.0\text{ px/s}$ (Wave 10+).
+- **Story Mode Launch Speed Ramp (v1.1.0)**: Stages `1-1` through `1-9` scale smoothly from $520\text{ px/s}$ (`1-1`) to $640\text{ px/s}$ (`1-9`), with Boss `1-B` at $620\text{ px/s}$ (`300 HP`, wider recovery windows, and boosted defensive/healing loot weights).
 - Overdrive Capacitor perk triggers during this phase.
 
 ### 2.6 Anti-AFK Auto-Launch & Strict Pause Isolation
