@@ -140,17 +140,17 @@ TEST_SUITE("Workshop, Economy & Player Profile Tests")
         CHECK(pum.ItemRegen().Level == 1);
         CHECK(pum.ItemRegen().GetEffectiveCooldown() == doctest::Approx(30.0f));
 
-        // Level 2: 30 - 3.5 = 26.5s
+        // Level 2: 26s
         pum.SetLevel(PowerUpType::ItemRegen, 2);
-        CHECK(pum.ItemRegen().GetEffectiveCooldown() == doctest::Approx(26.5f));
+        CHECK(pum.ItemRegen().GetEffectiveCooldown() == doctest::Approx(26.0f));
 
-        // Level 3: 30 - 7.0 = 23.0s
+        // Level 3: 23s
         pum.SetLevel(PowerUpType::ItemRegen, 3);
         CHECK(pum.ItemRegen().GetEffectiveCooldown() == doctest::Approx(23.0f));
 
-        // Level 5: 30 - 14.0 = 16.0s
+        // Level 5: 15s
         pum.SetLevel(PowerUpType::ItemRegen, 5);
-        CHECK(pum.ItemRegen().GetEffectiveCooldown() == doctest::Approx(16.0f));
+        CHECK(pum.ItemRegen().GetEffectiveCooldown() == doctest::Approx(15.0f));
     }
 
     TEST_CASE_FIXTURE(WorkshopEconomyFixture, "Descriptive Metadata API for power-ups and tier milestones")
@@ -332,24 +332,24 @@ TEST_SUITE("Workshop, Economy & Player Profile Tests")
         CHECK(doctest::Approx(pum.Expand().GetEffectiveDropChance()).epsilon(0.001f) == 0.20f);
         CHECK(pum.Expand().GetEffectiveDropCount() == 1);
 
-        // Level 3: scale 1.60x (+60%), duration 14s, drop chance 30%, drop count 2 (+1 at lvl 3)
+        // Level 3: scale 1.60x (+60%), duration 15s, drop chance 30%, drop count 2 (+1 at lvl 3)
         pum.SetLevel(PowerUpType::ExpandPaddle, 3);
         CHECK(doctest::Approx(pum.Expand().GetEffectiveScale()).epsilon(0.001f) == 1.60f);
-        CHECK(doctest::Approx(pum.Expand().GetEffectiveDuration()).epsilon(0.001f) == 14.0f);
+        CHECK(doctest::Approx(pum.Expand().GetEffectiveDuration()).epsilon(0.001f) == 15.0f);
         CHECK(doctest::Approx(pum.Expand().GetEffectiveDropChance()).epsilon(0.001f) == 0.30f);
         CHECK(pum.Expand().GetEffectiveDropCount() == 2);
 
-        // Level 4: scale 1.80x (+80%), duration 16s, drop chance 40%, drop count 2
+        // Level 4: scale 1.80x (+80%), duration 17s, drop chance 40%, drop count 2
         pum.SetLevel(PowerUpType::ExpandPaddle, 4);
         CHECK(doctest::Approx(pum.Expand().GetEffectiveScale()).epsilon(0.001f) == 1.80f);
-        CHECK(doctest::Approx(pum.Expand().GetEffectiveDuration()).epsilon(0.001f) == 16.0f);
+        CHECK(doctest::Approx(pum.Expand().GetEffectiveDuration()).epsilon(0.001f) == 17.0f);
         CHECK(doctest::Approx(pum.Expand().GetEffectiveDropChance()).epsilon(0.001f) == 0.40f);
         CHECK(pum.Expand().GetEffectiveDropCount() == 2);
 
-        // Level 5: scale 2.00x (+100%), duration 18s, drop chance 50%, drop count 3 (+1 at lvl 5)
+        // Level 5: scale 2.00x (+100%), duration 20s, drop chance 50%, drop count 3 (+1 at lvl 5)
         pum.SetLevel(PowerUpType::ExpandPaddle, 5);
         CHECK(doctest::Approx(pum.Expand().GetEffectiveScale()).epsilon(0.001f) == 2.00f);
-        CHECK(doctest::Approx(pum.Expand().GetEffectiveDuration()).epsilon(0.001f) == 18.0f);
+        CHECK(doctest::Approx(pum.Expand().GetEffectiveDuration()).epsilon(0.001f) == 20.0f);
         CHECK(doctest::Approx(pum.Expand().GetEffectiveDropChance()).epsilon(0.001f) == 0.50f);
         CHECK(pum.Expand().GetEffectiveDropCount() == 3);
     }
@@ -368,19 +368,19 @@ TEST_SUITE("Workshop, Economy & Player Profile Tests")
         CHECK(doctest::Approx(pum.Shrink().GetEffectiveDropChance()).epsilon(0.001f) == 0.10f);
         CHECK(pum.Shrink().GetEffectiveDropCount() == 1);
 
-        // Level 3: Scale 0.65x, duration 14s, speed +60% (1120 px/s), drop chance 30%, drop count 2
+        // Level 3: Scale 0.65x, duration 15s, speed +60% (1120 px/s), drop chance 30%, drop count 2
         pum.SetLevel(PowerUpType::ShrinkPaddle, 3);
         CHECK(doctest::Approx(pum.Shrink().GetEffectiveScale()).epsilon(0.001f) == 0.65f);
-        CHECK(doctest::Approx(pum.Shrink().GetEffectiveDuration()).epsilon(0.001f) == 14.0f);
+        CHECK(doctest::Approx(pum.Shrink().GetEffectiveDuration()).epsilon(0.001f) == 15.0f);
         CHECK(doctest::Approx(pum.Shrink().GetEffectivePaddleSpeedBonusPercent()).epsilon(0.001f) == 60.0f);
         CHECK(doctest::Approx(pum.Shrink().GetEffectivePaddleSpeed()).epsilon(0.001f) == 1120.0f);
         CHECK(doctest::Approx(pum.Shrink().GetEffectiveDropChance()).epsilon(0.001f) == 0.30f);
         CHECK(pum.Shrink().GetEffectiveDropCount() == 2);
 
-        // Level 5: Scale 0.65x, duration 18s, speed +100% (1400 px/s), drop chance 50%, drop count 3
+        // Level 5: Scale 0.65x, duration 20s, speed +100% (1400 px/s), drop chance 50%, drop count 3
         pum.SetLevel(PowerUpType::ShrinkPaddle, 5);
         CHECK(doctest::Approx(pum.Shrink().GetEffectiveScale()).epsilon(0.001f) == 0.65f);
-        CHECK(doctest::Approx(pum.Shrink().GetEffectiveDuration()).epsilon(0.001f) == 18.0f);
+        CHECK(doctest::Approx(pum.Shrink().GetEffectiveDuration()).epsilon(0.001f) == 20.0f);
         CHECK(doctest::Approx(pum.Shrink().GetEffectivePaddleSpeedBonusPercent()).epsilon(0.001f) == 100.0f);
         CHECK(doctest::Approx(pum.Shrink().GetEffectivePaddleSpeed()).epsilon(0.001f) == 1400.0f);
         CHECK(doctest::Approx(pum.Shrink().GetEffectiveDropChance()).epsilon(0.001f) == 0.50f);
@@ -422,17 +422,17 @@ TEST_SUITE("Workshop, Economy & Player Profile Tests")
         CHECK(doctest::Approx(pum.Magnet().GetEffectivePullSpeed()).epsilon(0.001f) == 380.0f);
         CHECK(doctest::Approx(pum.Magnet().GetEffectiveBallPullForce()).epsilon(0.001f) == 240.0f);
 
-        // Level 3: duration 15.0s, capsule pull speed 520 px/s, ball pull force 400 px/s²
+        // Level 3: duration 15.0s, capsule pull speed 580 px/s, ball pull force 500 px/s²
         pum.SetLevel(PowerUpType::MagnetPaddle, 3);
         CHECK(doctest::Approx(pum.Magnet().GetEffectiveDuration()).epsilon(0.001f) == 15.0f);
-        CHECK(doctest::Approx(pum.Magnet().GetEffectivePullSpeed()).epsilon(0.001f) == 520.0f);
-        CHECK(doctest::Approx(pum.Magnet().GetEffectiveBallPullForce()).epsilon(0.001f) == 400.0f);
+        CHECK(doctest::Approx(pum.Magnet().GetEffectivePullSpeed()).epsilon(0.001f) == 580.0f);
+        CHECK(doctest::Approx(pum.Magnet().GetEffectiveBallPullForce()).epsilon(0.001f) == 500.0f);
 
-        // Level 5: duration 20.0s, capsule pull speed 660 px/s, ball pull force 560 px/s²
+        // Level 5: duration 20.0s, capsule pull speed 840 px/s, ball pull force 920 px/s²
         pum.SetLevel(PowerUpType::MagnetPaddle, 5);
         CHECK(doctest::Approx(pum.Magnet().GetEffectiveDuration()).epsilon(0.001f) == 20.0f);
-        CHECK(doctest::Approx(pum.Magnet().GetEffectivePullSpeed()).epsilon(0.001f) == 660.0f);
-        CHECK(doctest::Approx(pum.Magnet().GetEffectiveBallPullForce()).epsilon(0.001f) == 560.0f);
+        CHECK(doctest::Approx(pum.Magnet().GetEffectivePullSpeed()).epsilon(0.001f) == 840.0f);
+        CHECK(doctest::Approx(pum.Magnet().GetEffectiveBallPullForce()).epsilon(0.001f) == 920.0f);
     }
 
     TEST_CASE_FIXTURE(WorkshopEconomyFixture, "Full save data reset wipes coins, upgrades, ultimates, cosmetics and level progression")
@@ -530,5 +530,78 @@ TEST_SUITE("Workshop, Economy & Player Profile Tests")
         CHECK(pum.GetPersistedLevel(PowerUpType::MultiBall) == 4);
         CHECK(pum.GetLevel(PowerUpType::Storm) == 5);
         CHECK(pum.GetLevel(PowerUpType::MultiBall) == 4);
+    }
+
+    TEST_CASE_FIXTURE(WorkshopEconomyFixture, "Multi-stat independent power-up upgrades, exact tier curves, and persistence")
+    {
+        auto& pum = PowerUpManager::Get();
+        pum.ResetToDefaults();
+        pum.AddCoins(10000);
+
+        // Storm: 3 independent stats (Strikes 1..5, Damage 2..6, Overcharge 15..27% / 5..15s)
+        CHECK(pum.GetStatCount(PowerUpType::Storm) == 3);
+        CHECK(pum.Storm().GetEffectiveStrikes() == 1);
+        CHECK(pum.Storm().GetEffectiveDamage() == 2);
+        CHECK(pum.Storm().GetEffectiveProcChance() == doctest::Approx(0.15f));
+        CHECK(pum.Storm().GetEffectivePassiveDuration() == doctest::Approx(5.0f));
+
+        CHECK(pum.UpgradeStat(PowerUpType::Storm, 0)); // Strikes -> 2 (Damage & Passive stay 1!)
+        CHECK(pum.Storm().GetEffectiveStrikes() == 2);
+        CHECK(pum.Storm().GetEffectiveDamage() == 2);
+        CHECK(pum.GetStatLevel(PowerUpType::Storm, 1) == 1);
+        CHECK(pum.GetStatLevel(PowerUpType::Storm, 2) == 1);
+
+        // Regression guard: Preview SetLevelTransient MUST NOT wipe upgraded per-stat levels!
+        pum.SetLevelTransient(PowerUpType::Storm, 1);
+        pum.ClearTransientOverrides();
+        CHECK(pum.GetStatLevel(PowerUpType::Storm, 0) == 2);
+        CHECK(pum.Storm().GetEffectiveStrikes() == 2);
+
+        pum.SetStatLevel(PowerUpType::Storm, 2, 5);
+        CHECK(pum.Storm().GetEffectiveProcChance() == doctest::Approx(0.27f));
+        CHECK(pum.Storm().GetEffectivePassiveDuration() == doctest::Approx(15.0f));
+
+        // Bottom Forcefield: Infinite duration at Stat 0 Level 5
+        CHECK(pum.GetStatCount(PowerUpType::BottomBarrier) == 2);
+        CHECK(!pum.Barrier().IsInfiniteDuration());
+        pum.SetStatLevel(PowerUpType::BottomBarrier, 0, 5);
+        CHECK(pum.Barrier().IsInfiniteDuration());
+
+        // MultiBall: Max Cap 12, 13, 14, 15, 20
+        pum.SetStatLevel(PowerUpType::MultiBall, 1, 5);
+        CHECK(pum.MultiBall().GetEffectiveMaxCap() == 20);
+
+        // BigBall: 6 duration tiers (up to 24s) & +100% starting scale
+        CHECK(pum.GetStatMaxLevel(PowerUpType::BigBall, 1) == 6);
+        CHECK(pum.Big().GetEffectiveScale() == doctest::Approx(2.0f));
+        pum.SetStatLevel(PowerUpType::BigBall, 1, 6);
+        CHECK(pum.Big().GetEffectiveDuration() == doctest::Approx(24.0f));
+
+        // GhostBall: 6 perforation tiers (2, 3, 5, 6, 7, 9)
+        CHECK(pum.GetStatMaxLevel(PowerUpType::GhostBall, 2) == 6);
+        pum.SetStatLevel(PowerUpType::GhostBall, 2, 6);
+        CHECK(pum.Ghost().GetEffectivePerforationCount() == 9);
+
+        // ExtraLife: 6 cap tiers (4..9) & 5 lives granted tiers (+1..+6)
+        CHECK(pum.GetStatMaxLevel(PowerUpType::ExtraLife, 0) == 6);
+        pum.SetStatLevel(PowerUpType::ExtraLife, 0, 6);
+        pum.SetStatLevel(PowerUpType::ExtraLife, 1, 5);
+        CHECK(pum.Life().GetEffectiveCap() == 9);
+        CHECK(pum.Life().GetEffectiveLivesGranted() == 6);
+
+        // Paddle Shield & ItemRegen
+        pum.SetStatLevel(PowerUpType::ShieldBarrier, 0, 5);
+        CHECK(pum.PaddleShield().GetEffectiveDuration() == doctest::Approx(20.0f));
+        pum.SetStatLevel(PowerUpType::ItemRegen, 0, 5);
+        CHECK(pum.ItemRegen().GetEffectiveCooldown() == doctest::Approx(15.0f));
+
+        // Persistence round-trip
+        pum.LoadFromPrefs();
+        CHECK(pum.GetStatLevel(PowerUpType::Storm, 0) == 2);
+        CHECK(pum.GetStatLevel(PowerUpType::Storm, 2) == 5);
+        CHECK(pum.Barrier().IsInfiniteDuration());
+        CHECK(pum.MultiBall().GetEffectiveMaxCap() == 20);
+        CHECK(pum.Big().GetEffectiveDuration() == doctest::Approx(24.0f));
+        CHECK(pum.Ghost().GetEffectivePerforationCount() == 9);
     }
 }

@@ -200,6 +200,8 @@ void MenuScene::OnInit(GameContext& context)
     m_tvScreenTexture->setSmooth(true);
 
     // Initialize Workshop Embedded Preview Simulation
+    m_workshopModuleCardTexId = context.Resources.LoadResource("Resources/sprite/ui/workshop_module_card.png");
+    m_workshopUpgradeBtnTexId = context.Resources.LoadResource("Resources/sprite/ui/workshop_upgrade_btn.png");
     m_previewTexture = std::make_unique<sf::RenderTexture>();
     (void)m_previewTexture->resize(sf::Vector2u(1280, 600), rtSettings);
     m_previewTexture->setSmooth(true);
@@ -4571,36 +4573,36 @@ void MenuScene::CreateWorkshopModal(const GameContext& /*context*/)
         .ZOrder = 1
     });
 
-    // Center Nav Tabs
+    // Center Nav Tabs (Story Mode vs. Endless Mode clearly separated)
     UIFactory::CreateButton(m_registry, m_workshopCanvas, ButtonDescriptor{
-        .Text = "POWER-UPS",
+        .Text = "STORY POWER-UPS",
         .OnClick = [this]() {
             if (m_showDescriptionModal) return;
             OpenWorkshopTab(m_workshopUpgradesCanvas);
         },
-        .Position = {-290.0f, -635.0f},
-        .Size = {260.0f, 54.0f},
+        .Position = {-330.0f, -635.0f},
+        .Size = {310.0f, 54.0f},
         .DefaultColor = Color{35, 50, 85, 255},
         .HoverColor = Color{55, 80, 135, 255},
         .PressedColor = Color{25, 35, 60, 255},
         .FontId = m_fontId,
-        .FontSize = 28.0f,
+        .FontSize = 24.0f,
         .ZOrder = 2
     });
 
     UIFactory::CreateButton(m_registry, m_workshopCanvas, ButtonDescriptor{
-        .Text = "ULTIMATES",
+        .Text = "STORY ULTIMATES",
         .OnClick = [this]() {
             if (m_showDescriptionModal) return;
             OpenWorkshopTab(m_workshopUltimatesCanvas);
         },
-        .Position = {-20.0f, -635.0f},
-        .Size = {240.0f, 54.0f},
+        .Position = {0.0f, -635.0f},
+        .Size = {310.0f, 54.0f},
         .DefaultColor = Color{35, 50, 85, 255},
         .HoverColor = Color{55, 80, 135, 255},
         .PressedColor = Color{25, 35, 60, 255},
         .FontId = m_fontId,
-        .FontSize = 28.0f,
+        .FontSize = 24.0f,
         .ZOrder = 2
     });
 
@@ -4610,13 +4612,13 @@ void MenuScene::CreateWorkshopModal(const GameContext& /*context*/)
             if (m_showDescriptionModal) return;
             OpenWorkshopTab(m_workshopEndlessPerksCanvas);
         },
-        .Position = {270.0f, -635.0f},
-        .Size = {300.0f, 54.0f},
-        .DefaultColor = Color{35, 50, 85, 255},
-        .HoverColor = Color{55, 80, 135, 255},
-        .PressedColor = Color{25, 35, 60, 255},
+        .Position = {330.0f, -635.0f},
+        .Size = {310.0f, 54.0f},
+        .DefaultColor = Color{45, 35, 80, 255},
+        .HoverColor = Color{75, 55, 135, 255},
+        .PressedColor = Color{30, 22, 55, 255},
         .FontId = m_fontId,
-        .FontSize = 26.0f,
+        .FontSize = 24.0f,
         .ZOrder = 2
     });
 
@@ -4631,26 +4633,27 @@ void MenuScene::CreateWorkshopModal(const GameContext& /*context*/)
     m_registry.AddComponent<CanvasComponent>(m_workshopEndlessPerksCanvas, CanvasComponent{.IsEnabled = false});
 
     // =========================================================================
-    // --- TAB 1: UPGRADES LAB (CLASH ROYALE CARD GRID + INSPECTOR PREVIEW) ---
+    // --- TAB 1: CLASH-OF-CLANS CRAFTED DEFENSE POWER-UPS WORKSHOP ---
     // =========================================================================
 
-    // 9 Visible Cards in a 3x3 CSS-style Grid on the Left
+    // Bottom Horizontal 9-Card Power-Up Dock (Ergonomic for Mobile & PC/Gamepad)
     m_upgradeCards.clear();
-    const float cardColX[3] = {-930.0f, -670.0f, -410.0f};
-    const float cardRowY[3] = {-350.0f, -50.0f, 250.0f};
+    constexpr float kDockY = 455.0f;
+    constexpr float kDockStartX = -880.0f;
+    constexpr float kDockStepX = 220.0f;
 
     for (int i = 0; i < 9; ++i)
     {
         UpgradeCardWidgets card;
-        float x = cardColX[i % 3];
-        float y = cardRowY[i / 3];
+        const float x = kDockStartX + static_cast<float>(i) * kDockStepX;
+        const float y = kDockY;
         int slotIndex = i;
 
         card.CardBtn = UIFactory::CreateButton(m_registry, m_workshopUpgradesCanvas, ButtonDescriptor{
             .Text = "",
             .OnClick = [this, slotIndex]() {
                 if (m_showDescriptionModal) return;
-                int pwrIdx = m_workshopScrollRow * 3 + slotIndex;
+                int pwrIdx = m_workshopScrollRow * 2 + slotIndex;
                 if (pwrIdx >= 0 && pwrIdx < 13)
                 {
                     PowerUpType newType = kAllWorkshopPowerUps[pwrIdx];
@@ -4671,29 +4674,29 @@ void MenuScene::CreateWorkshopModal(const GameContext& /*context*/)
                 }
             },
             .Position = {x, y},
-            .Size = {240.0f, 280.0f},
+            .Size = {202.0f, 180.0f},
             .DefaultColor = Color{0, 0, 0, 0},
-            .HoverColor = Color{255, 255, 255, 14},
+            .HoverColor = Color{255, 255, 255, 16},
             .PressedColor = Color{0, 0, 0, 35},
             .FontId = m_fontId,
-            .FontSize = 20.0f,
+            .FontSize = 18.0f,
             .ZOrder = 2
         });
 
         card.LevelText = UIFactory::CreateText(m_registry, m_workshopUpgradesCanvas, TextDescriptor{
             .Text = "",
-            .Position = {x, y + 108.0f},
+            .Position = {x, y + 70.0f},
             .FontId = m_fontId,
-            .FontSize = 18.0f,
+            .FontSize = 15.0f,
             .Tint = Colors::Gold,
             .ZOrder = 3
         });
 
         card.TitleText = UIFactory::CreateText(m_registry, m_workshopUpgradesCanvas, TextDescriptor{
             .Text = "STORM",
-            .Position = {x, y - 105.0f},
+            .Position = {x, y - 68.0f},
             .FontId = m_fontId,
-            .FontSize = 20.0f,
+            .FontSize = 17.0f,
             .Tint = Colors::White,
             .ZOrder = 3
         });
@@ -4701,10 +4704,10 @@ void MenuScene::CreateWorkshopModal(const GameContext& /*context*/)
         card.CategoryText = NULL_ENTITY;
 
         card.CostText = UIFactory::CreateText(m_registry, m_workshopUpgradesCanvas, TextDescriptor{
-            .Text = "150 CR",
-            .Position = {x, y + 66.0f},
+            .Text = "",
+            .Position = {x, y + 48.0f},
             .FontId = m_fontId,
-            .FontSize = 20.0f,
+            .FontSize = 16.0f,
             .Tint = Colors::White,
             .ZOrder = 3
         });
@@ -4712,9 +4715,9 @@ void MenuScene::CreateWorkshopModal(const GameContext& /*context*/)
         m_upgradeCards.push_back(card);
     }
 
-    // Scrollbar Buttons (Up / Down)
+    // Horizontal Dock Page Arrows (< / >)
     m_workshopScrollUpBtn = UIFactory::CreateButton(m_registry, m_workshopUpgradesCanvas, ButtonDescriptor{
-        .Text = "^",
+        .Text = "<",
         .OnClick = [this]() {
             if (m_showDescriptionModal) return;
             if (m_workshopScrollRow > 0)
@@ -4724,18 +4727,18 @@ void MenuScene::CreateWorkshopModal(const GameContext& /*context*/)
                 RefreshWorkshopUI();
             }
         },
-        .Position = {-250.0f, -440.0f},
-        .Size = {44.0f, 44.0f},
-        .DefaultColor = Color{35, 45, 65, 255},
-        .HoverColor = Color{55, 75, 110, 255},
-        .PressedColor = Color{25, 35, 50, 255},
+        .Position = {-1045.0f, kDockY},
+        .Size = {64.0f, 120.0f},
+        .DefaultColor = Color{28, 42, 72, 255},
+        .HoverColor = Color{48, 72, 120, 255},
+        .PressedColor = Color{20, 30, 52, 255},
         .FontId = m_fontId,
-        .FontSize = 26.0f,
+        .FontSize = 36.0f,
         .ZOrder = 3
     });
 
     m_workshopScrollDownBtn = UIFactory::CreateButton(m_registry, m_workshopUpgradesCanvas, ButtonDescriptor{
-        .Text = "v",
+        .Text = ">",
         .OnClick = [this]() {
             if (m_showDescriptionModal) return;
             if (m_workshopScrollRow < 2)
@@ -4745,45 +4748,37 @@ void MenuScene::CreateWorkshopModal(const GameContext& /*context*/)
                 RefreshWorkshopUI();
             }
         },
-        .Position = {-250.0f, 340.0f},
-        .Size = {44.0f, 44.0f},
-        .DefaultColor = Color{35, 45, 65, 255},
-        .HoverColor = Color{55, 75, 110, 255},
-        .PressedColor = Color{25, 35, 50, 255},
+        .Position = {1045.0f, kDockY},
+        .Size = {64.0f, 120.0f},
+        .DefaultColor = Color{28, 42, 72, 255},
+        .HoverColor = Color{48, 72, 120, 255},
+        .PressedColor = Color{20, 30, 52, 255},
         .FontId = m_fontId,
-        .FontSize = 26.0f,
+        .FontSize = 36.0f,
         .ZOrder = 3
     });
 
-    // Back to Menu Button
+    // Back to Menu Button (Clean Top-Left Header Position)
     UIFactory::CreateButton(m_registry, m_workshopUpgradesCanvas, ButtonDescriptor{
-        .Text = "BACK TO MENU",
+        .Text = "< BACK",
         .OnClick = [this]() {
             if (m_showDescriptionModal) return;
             CloseModals();
         },
-        .Position = {-670.0f, 490.0f},
-        .Size = {360.0f, 54.0f},
-        .DefaultColor = Color{120, 35, 45, 255},
-        .HoverColor = Color{165, 50, 65, 255},
+        .Position = {-990.0f, -635.0f},
+        .Size = {190.0f, 52.0f},
+        .DefaultColor = Color{125, 35, 45, 255},
+        .HoverColor = Color{170, 50, 65, 255},
         .PressedColor = Color{85, 25, 35, 255},
         .FontId = m_fontId,
-        .FontSize = 28.0f,
-        .ZOrder = 2
+        .FontSize = 24.0f,
+        .ZOrder = 3
     });
 
-    // Right Column Inspector Panel (Frame neatly enclosing preview and stats controls)
-    UIFactory::CreatePanel(m_registry, m_workshopUpgradesCanvas, PanelDescriptor{
-        .Position = {600.0f, -35.0f},
-        .Size = {1040.0f, 900.0f},
-        .Tint = Color{0, 0, 0, 0},
-        .ZOrder = 1
-    });
-
-    // Inspector Title at the Top (Clean, aligned with cards)
+    // Left Hero Showcase Title (x = -575)
     m_inspectorTitleText = UIFactory::CreateText(m_registry, m_workshopUpgradesCanvas, TextDescriptor{
         .Text = "POWER-UP NAME",
-        .Position = {600.0f, -440.0f},
+        .Position = {-575.0f, -475.0f},
         .FontId = m_fontId,
         .FontSize = 38.0f,
         .Tint = Colors::Gold,
@@ -4792,13 +4787,13 @@ void MenuScene::CreateWorkshopModal(const GameContext& /*context*/)
 
     m_inspectorCategoryText = NULL_ENTITY;
 
-    // Level Selector / Inspection Buttons (LVL. 1 to LVL. 5)
+    // Level Selector / Inspection Buttons (LVL. 1 to LVL. 5) below Live Preview on Left Stage
     m_levelPipButtons.clear();
     constexpr float pipBtnW = kWorkshopPipW;
     constexpr float pipBtnH = kWorkshopPipH;
     constexpr float pipBtnGap = kWorkshopPipGap;
-    float startPipX = 600.0f - (5.0f * (pipBtnW + pipBtnGap) - pipBtnGap) * 0.5f + (pipBtnW * 0.5f);
-    float pipBtnY = -65.0f;
+    float startPipX = -575.0f - (5.0f * (pipBtnW + pipBtnGap) - pipBtnGap) * 0.5f + (pipBtnW * 0.5f);
+    float pipBtnY = -32.0f;
 
     for (int p = 0; p < 5; ++p)
     {
@@ -4845,7 +4840,7 @@ void MenuScene::CreateWorkshopModal(const GameContext& /*context*/)
                 OpenDescriptionModal();
             }
         },
-        .Position = {600.0f, -10.0f},
+        .Position = {-575.0f, 26.0f},
         .Size = {420.0f, 40.0f},
         .DefaultColor = Color{30, 60, 95, 240},
         .HoverColor = Color{45, 90, 145, 255},
@@ -4865,69 +4860,49 @@ void MenuScene::CreateWorkshopModal(const GameContext& /*context*/)
 
     m_inspectorDescText = UIFactory::CreateText(m_registry, m_workshopUpgradesCanvas, TextDescriptor{
         .Text = "Description.",
-        .Position = {600.0f, 65.0f},
+        .Position = {-575.0f, 92.0f},
         .FontId = m_fontId,
-        .FontSize = 24.0f,
-        .Tint = Color{225, 235, 250, 255},
-        .MaxWidth = 780.0f,
+        .FontSize = 21.0f,
+        .Tint = Color{210, 225, 248, 255},
+        .MaxWidth = 760.0f,
         .ZOrder = 3
     });
 
-    m_inspectorCurTierText = UIFactory::CreateText(m_registry, m_workshopUpgradesCanvas, TextDescriptor{
-        .Text = "CURRENT: ...",
-        .Position = {600.0f, 125.0f},
-        .FontId = m_fontId,
-        .FontSize = 22.0f,
-        .Tint = Color{100, 220, 255, 255},
-        .MaxWidth = 800.0f,
-        .ZOrder = 3
-    });
+    // Replaced legacy linear tier text lines with Clash-of-Clans Crafted Defense horizontal module cards
+    m_inspectorCurTierText = NULL_ENTITY;
+    m_inspectorNextTierText = NULL_ENTITY;
+    m_inspectorTierCostText = NULL_ENTITY;
+    m_inspectorUpgradeBtn = NULL_ENTITY;
 
-    m_inspectorNextTierText = UIFactory::CreateText(m_registry, m_workshopUpgradesCanvas, TextDescriptor{
-        .Text = "VIEWING: ...",
-        .Position = {600.0f, 180.0f},
-        .FontId = m_fontId,
-        .FontSize = 22.0f,
-        .Tint = Color{255, 215, 80, 255},
-        .MaxWidth = 800.0f,
-        .ZOrder = 3
-    });
-
-    m_inspectorTierCostText = UIFactory::CreateText(m_registry, m_workshopUpgradesCanvas, TextDescriptor{
-        .Text = "COST: ...",
-        .Position = {600.0f, 235.0f},
-        .FontId = m_fontId,
-        .FontSize = 22.0f,
-        .Tint = Color{160, 210, 255, 255},
-        .MaxWidth = 800.0f,
-        .ZOrder = 3
-    });
-
-    // Big Upgrade Action Button (Bottom aligned with 3x3 cards grid)
-    m_inspectorUpgradeBtn = UIFactory::CreateButton(m_registry, m_workshopUpgradesCanvas, ButtonDescriptor{
-        .Text = "UPGRADE",
-        .OnClick = [this]() {
-            if (m_showDescriptionModal) return;
-            PowerUpType t = m_selectedPowerUp;
-            if (PowerUpManager::Get().CanUpgrade(t))
-            {
-                PowerUpManager::Get().Upgrade(t);
-                AchievementManager::Get().NotifyWorkshopUpgraded();
-                m_inspectedLevel = PowerUpManager::Get().GetPersistedLevel(t);
-                m_workshopPreviewLevel = m_inspectedLevel;
-                if (m_bounceSfxId != 0 && mp_context) mp_context->Audio.PlaySfx(m_bounceSfxId, 16.0f);
-                RefreshWorkshopUI();
-            }
-        },
-        .Position = {600.0f, 345.0f},
-        .Size = {640.0f, 70.0f},
-        .DefaultColor = Color{35, 145, 60, 255},
-        .HoverColor = Color{50, 190, 80, 255},
-        .PressedColor = Color{22, 95, 40, 255},
-        .FontId = m_fontId,
-        .FontSize = 34.0f,
-        .ZOrder = 3
-    });
+    // 3 Independent Stat Upgrade CTA Buttons (Right side of each wide Crafted Module Card)
+    for (int s = 0; s < 3; ++s)
+    {
+        const float modY = -305.0f + static_cast<float>(s) * 195.0f;
+        m_inspectorStatBtns[static_cast<size_t>(s)] = UIFactory::CreateButton(m_registry, m_workshopUpgradesCanvas, ButtonDescriptor{
+            .Text = "UPGRADE",
+            .OnClick = [this, s]() {
+                if (m_showDescriptionModal) return;
+                PowerUpType t = m_selectedPowerUp;
+                if (PowerUpManager::Get().CanUpgradeStat(t, s))
+                {
+                    PowerUpManager::Get().UpgradeStat(t, s);
+                    AchievementManager::Get().NotifyWorkshopUpgraded();
+                    m_inspectedLevel = PowerUpManager::Get().GetPersistedLevel(t);
+                    m_workshopPreviewLevel = m_inspectedLevel;
+                    if (m_bounceSfxId != 0 && mp_context) mp_context->Audio.PlaySfx(m_bounceSfxId, 16.0f);
+                    RefreshWorkshopUI();
+                }
+            },
+            .Position = {860.0f, modY},
+            .Size = {216.0f, 68.0f},
+            .DefaultColor = Color{30, 145, 66, 255},
+            .HoverColor = Color{48, 195, 92, 255},
+            .PressedColor = Color{20, 96, 44, 255},
+            .FontId = m_fontId,
+            .FontSize = 26.0f,
+            .ZOrder = 4
+        });
+    }
 
     // Description Modal Canvas Placeholder
     m_workshopDescCanvas = m_registry.CreateEntity();
@@ -5187,21 +5162,21 @@ void MenuScene::CreateWorkshopModal(const GameContext& /*context*/)
         m_ultimateCards.push_back(card);
     }
 
-    // Back to Menu Button (Ultimates Tab)
+    // Back to Menu Button (Ultimates Tab - unified Top-Left Header)
     UIFactory::CreateButton(m_registry, m_workshopUltimatesCanvas, ButtonDescriptor{
-        .Text = "BACK TO MENU",
+        .Text = "< BACK",
         .OnClick = [this]() {
             if (m_showDescriptionModal) return;
             CloseModals();
         },
-        .Position = {0.0f, 520.0f},
-        .Size = {360.0f, 54.0f},
-        .DefaultColor = Color{120, 35, 45, 255},
-        .HoverColor = Color{165, 50, 65, 255},
+        .Position = {-990.0f, -635.0f},
+        .Size = {190.0f, 52.0f},
+        .DefaultColor = Color{125, 35, 45, 255},
+        .HoverColor = Color{170, 50, 65, 255},
         .PressedColor = Color{85, 25, 35, 255},
         .FontId = m_fontId,
-        .FontSize = 28.0f,
-        .ZOrder = 2
+        .FontSize = 24.0f,
+        .ZOrder = 3
     });
 
     // =========================================================================
@@ -5287,21 +5262,21 @@ void MenuScene::CreateWorkshopModal(const GameContext& /*context*/)
         });
     }
 
-    // Back to Menu Button (Endless Perks Tab)
+    // Back to Menu Button (Endless Perks Tab - unified Top-Left Header)
     UIFactory::CreateButton(m_registry, m_workshopEndlessPerksCanvas, ButtonDescriptor{
-        .Text = "BACK TO MENU",
+        .Text = "< BACK",
         .OnClick = [this]() {
             if (m_showDescriptionModal) return;
             CloseModals();
         },
-        .Position = {0.0f, 520.0f},
-        .Size = {360.0f, 54.0f},
-        .DefaultColor = Color{120, 35, 45, 255},
-        .HoverColor = Color{165, 50, 65, 255},
+        .Position = {-990.0f, -635.0f},
+        .Size = {190.0f, 52.0f},
+        .DefaultColor = Color{125, 35, 45, 255},
+        .HoverColor = Color{170, 50, 65, 255},
         .PressedColor = Color{85, 25, 35, 255},
         .FontId = m_fontId,
-        .FontSize = 28.0f,
-        .ZOrder = 2
+        .FontSize = 24.0f,
+        .ZOrder = 3
     });
 }
 
@@ -5390,7 +5365,7 @@ void MenuScene::RefreshWorkshopUI()
     // 1. Upgrades Tab Refresh (3x3 Clash Royale Grid)
     for (size_t slot = 0; slot < m_upgradeCards.size() && slot < 9; ++slot)
     {
-        int pwrIdx = m_workshopScrollRow * 3 + static_cast<int>(slot);
+        int pwrIdx = m_workshopScrollRow * 2 + static_cast<int>(slot);
         if (pwrIdx < 13)
         {
             PowerUpType type = kAllWorkshopPowerUps[pwrIdx];
@@ -5417,21 +5392,13 @@ void MenuScene::RefreshWorkshopUI()
 
             if (m_registry.HasComponent<TextComponent>(m_upgradeCards[slot].CostText))
             {
-                int curL = PowerUpManager::Get().GetPersistedLevel(type);
-                int maxL = PowerUpManager::Get().GetMaxLevel(type);
-                if (curL >= maxL)
-                {
-                    m_registry.GetComponent<TextComponent>(m_upgradeCards[slot].CostText).Text = "MAXED";
-                    m_registry.GetComponent<TextComponent>(m_upgradeCards[slot].CostText).Tint = Colors::Gold;
-                }
-                else
-                {
-                    int c = PowerUpManager::Get().GetUpgradeCost(type);
-                    bool canAfford = (PowerUpManager::Get().GetCoins() >= c);
-                    m_registry.GetComponent<TextComponent>(m_upgradeCards[slot].CostText).Text = std::to_string(c) + " CR";
-                    m_registry.GetComponent<TextComponent>(m_upgradeCards[slot].CostText).Tint =
-                        canAfford ? Colors::White : Color{255, 185, 140, 255};
-                }
+                const auto dockStats = PowerUpManager::Get().GetAllStatInfo(type);
+                int curSum = 0, maxSum = 0;
+                for (const auto& ds : dockStats) { curSum += ds.Level; maxSum += ds.MaxLevel; }
+                m_registry.GetComponent<TextComponent>(m_upgradeCards[slot].CostText).Text =
+                    (curSum >= maxSum) ? "MAXED" : (std::to_string(curSum) + "/" + std::to_string(maxSum));
+                m_registry.GetComponent<TextComponent>(m_upgradeCards[slot].CostText).Tint =
+                    (curSum >= maxSum) ? Colors::Gold : Color{175, 200, 235, 255};
             }
         }
         else
@@ -5522,38 +5489,54 @@ void MenuScene::RefreshWorkshopUI()
         }
     }
 
-    // Refresh Big Upgrade Button
-    if (m_inspectorUpgradeBtn != NULL_ENTITY && m_registry.HasComponent<TextComponent>(m_inspectorUpgradeBtn))
+    // Refresh 3 Independent Stat Upgrade Card CTA Buttons (Right Crafted Modules Panel)
+    const auto statInfos = PowerUpManager::Get().GetAllStatInfo(m_selectedPowerUp);
+    const int statCount = static_cast<int>(statInfos.size());
+    constexpr float kModSpacingY = 195.0f;
+    const float firstModY = -110.0f - static_cast<float>(std::max(0, statCount - 1)) * (kModSpacingY * 0.5f);
+
+    for (int s = 0; s < 3; ++s)
     {
-        auto& btnText = m_registry.GetComponent<TextComponent>(m_inspectorUpgradeBtn);
-        if (m_registry.HasComponent<ButtonComponent>(m_inspectorUpgradeBtn))
+        Entity btn = m_inspectorStatBtns[static_cast<size_t>(s)];
+        if (btn == NULL_ENTITY) continue;
+
+        const bool hasStat = (s < statCount);
+        if (m_registry.HasComponent<RectTransform>(btn))
         {
-            auto& btnComp = m_registry.GetComponent<ButtonComponent>(m_inspectorUpgradeBtn);
-            if (selCurLvl >= selMaxLvl)
+            auto& rt = m_registry.GetComponent<RectTransform>(btn);
+            rt.IsActive = hasStat;
+            if (hasStat)
             {
-                btnText.Text = "[ MAXIMUM LEVEL REACHED ]";
+                rt.Position = {860.0f, firstModY + static_cast<float>(s) * kModSpacingY};
+            }
+        }
+        if (!hasStat) continue;
+
+        const auto& info = statInfos[static_cast<size_t>(s)];
+        const bool isMax = (info.Level >= info.MaxLevel);
+        const bool canAfford = !isMax && (PowerUpManager::Get().GetCoins() >= info.UpgradeCost);
+
+        if (m_registry.HasComponent<TextComponent>(btn))
+        {
+            auto& btnText = m_registry.GetComponent<TextComponent>(btn);
+            if (isMax)
+            {
+                btnText.Text = "MAXED";
                 btnText.Tint = Colors::Gold;
-                btnComp.DefaultColor = Color{45, 50, 70, 255};
-                btnComp.HoverColor = Color{45, 50, 70, 255};
             }
             else
             {
-                int cost = PowerUpManager::Get().GetUpgradeCost(m_selectedPowerUp);
-                if (PowerUpManager::Get().GetCoins() >= cost)
-                {
-                    btnText.Text = "UPGRADE  [" + std::to_string(cost) + " CREDITS]";
-                    btnText.Tint = Colors::White;
-                    btnComp.DefaultColor = Color{35, 145, 60, 255};
-                    btnComp.HoverColor = Color{50, 195, 85, 255};
-                }
-                else
-                {
-                    btnText.Text = "INSUFFICIENT CREDITS  (" + std::to_string(cost) + " CR)";
-                    btnText.Tint = Color{255, 180, 120, 255};
-                    btnComp.DefaultColor = Color{55, 45, 40, 255};
-                    btnComp.HoverColor = Color{70, 55, 50, 255};
-                }
+                btnText.Text = std::to_string(info.UpgradeCost) + " CR";
+                btnText.Tint = canAfford ? Colors::White : Color{255, 175, 130, 255};
             }
+        }
+        if (m_registry.HasComponent<ButtonComponent>(btn))
+        {
+            auto& btnComp = m_registry.GetComponent<ButtonComponent>(btn);
+            // Transparent button fill so the bespoke chamfered cyber button sprite shines cleanly
+            btnComp.DefaultColor = Color{0, 0, 0, 0};
+            btnComp.HoverColor = canAfford ? Color{120, 255, 180, 32} : Color{255, 255, 255, 16};
+            btnComp.PressedColor = Color{0, 0, 0, 45};
         }
     }
 
@@ -5690,36 +5673,32 @@ void MenuScene::RefreshWorkshopUI()
             auto& btnText = m_registry.GetComponent<TextComponent>(card.UpgradeBtn);
             auto& btnComp = m_registry.GetComponent<ButtonComponent>(card.UpgradeBtn);
 
+            // Transparent fill so bespoke chamfered cyber button sprite renders cleanly
+            btnComp.DefaultColor = Color{0, 0, 0, 0};
+            btnComp.HoverColor = Color{255, 255, 255, 24};
+            btnComp.PressedColor = Color{0, 0, 0, 45};
             if (!isUltUnlocked)
             {
                 btnText.Text = "LOCKED (DEFEAT PLASMA BOSS)";
                 btnText.Tint = Color{180, 188, 210, 230};
-                btnComp.DefaultColor = Color{42, 46, 62, 255};
-                btnComp.HoverColor = Color{52, 56, 74, 255};
             }
             else if (curLvl >= maxLvl)
             {
-                btnText.Text = "[ MAXIMUM LEVEL REACHED ]";
+                btnText.Text = "MAXED";
                 btnText.Tint = Colors::Gold;
-                btnComp.DefaultColor = Color{45, 50, 70, 255};
-                btnComp.HoverColor = Color{45, 50, 70, 255};
             }
             else
             {
                 int cost = ProfileManager::Get().GetUltimateUpgradeCost(card.Type);
                 if (PowerUpManager::Get().GetCoins() >= cost)
                 {
-                    btnText.Text = "UPGRADE  [" + std::to_string(cost) + " CREDITS]";
+                    btnText.Text = "UPGRADE  [" + std::to_string(cost) + " CR]";
                     btnText.Tint = Colors::White;
-                    btnComp.DefaultColor = Color{35, 145, 60, 255};
-                    btnComp.HoverColor = Color{50, 195, 85, 255};
                 }
                 else
                 {
-                    btnText.Text = "INSUFFICIENT CREDITS  (" + std::to_string(cost) + " CR)";
+                    btnText.Text = "NEED " + std::to_string(cost) + " CR";
                     btnText.Tint = Color{255, 180, 120, 255};
-                    btnComp.DefaultColor = Color{55, 45, 40, 255};
-                    btnComp.HoverColor = Color{70, 55, 50, 255};
                 }
             }
         }
@@ -5729,26 +5708,23 @@ void MenuScene::RefreshWorkshopUI()
         {
             auto& textComp = m_registry.GetComponent<TextComponent>(card.EquipBtn);
             auto& btnComp = m_registry.GetComponent<ButtonComponent>(card.EquipBtn);
+            btnComp.DefaultColor = Color{0, 0, 0, 0};
+            btnComp.HoverColor = Color{255, 255, 255, 24};
+            btnComp.PressedColor = Color{0, 0, 0, 45};
             if (!isUltUnlocked)
             {
                 textComp.Text = "LOCKED";
                 textComp.Tint = Color{150, 160, 185, 220};
-                btnComp.DefaultColor = Color{35, 40, 54, 255};
-                btnComp.HoverColor = Color{44, 50, 66, 255};
             }
             else if (card.Type == equipped)
             {
-                textComp.Text = "[ EQUIPPED & ACTIVE ]";
+                textComp.Text = "EQUIPPED & ACTIVE";
                 textComp.Tint = Colors::Gold;
-                btnComp.DefaultColor = Color{35, 95, 55, 255};
-                btnComp.HoverColor = Color{45, 125, 75, 255};
             }
             else
             {
                 textComp.Text = "EQUIP ULTIMATE";
                 textComp.Tint = Colors::White;
-                btnComp.DefaultColor = Color{40, 70, 130, 255};
-                btnComp.HoverColor = Color{60, 105, 195, 255};
             }
         }
 
@@ -5824,24 +5800,9 @@ void MenuScene::RefreshWorkshopUI()
         if (m_workshopEndlessPerkBtns[i] != NULL_ENTITY && m_registry.HasComponent<ButtonComponent>(m_workshopEndlessPerkBtns[i]))
         {
             auto& btn = m_registry.GetComponent<ButtonComponent>(m_workshopEndlessPerkBtns[i]);
-            if (isMaxed)
-            {
-                btn.DefaultColor = Color{68, 52, 16, 255};
-                btn.HoverColor = Color{84, 66, 22, 255};
-                btn.PressedColor = Color{52, 40, 12, 255};
-            }
-            else if (canAfford)
-            {
-                btn.DefaultColor = Color{24, 124, 78, 255};
-                btn.HoverColor = Color{38, 164, 104, 255};
-                btn.PressedColor = Color{18, 92, 58, 255};
-            }
-            else
-            {
-                btn.DefaultColor = Color{66, 30, 42, 255};
-                btn.HoverColor = Color{86, 38, 54, 255};
-                btn.PressedColor = Color{48, 22, 32, 255};
-            }
+            btn.DefaultColor = Color{0, 0, 0, 0};
+            btn.HoverColor = canAfford ? Color{120, 255, 180, 30} : Color{255, 255, 255, 16};
+            btn.PressedColor = Color{0, 0, 0, 45};
         }
     }
 
@@ -6042,177 +6003,204 @@ void MenuScene::RenderWorkshopBackgroundVisuals(GameContext& context)
     context.Render.DrawLine(Vector2f{screenCenterX + halfW, screenCenterY + halfH}, Vector2f{screenCenterX + halfW, screenCenterY + halfH - cw}, bracketCol, 3.0f);
 
     // -------------------------------------------------------------
-    // 2. Tab 1 Backgrounds: Cards Hangar & Inspector Engineering Deck
+    // 2. Tab 1 Backgrounds: Clash-of-Clans Crafted Defense Layout
     // -------------------------------------------------------------
     if (m_workshopActiveTabCanvas == m_workshopUpgradesCanvas)
     {
-        // Dedicated Hangar Deck Plate for the 9-Card Grid
-        const Vector2f hangarDeckCenter{screenCenterX - 670.0f, screenCenterY - 50.0f};
-        const Vector2f hangarDeckSize{840.0f, 920.0f};
-        context.Render.DrawRectangle(hangarDeckSize.X, hangarDeckSize.Y, Transform2D{hangarDeckCenter}, Color{15, 21, 35, 190});
-        context.Render.DrawRectangleOutline(hangarDeckSize.X, hangarDeckSize.Y, Transform2D{hangarDeckCenter}, Color{36, 58, 96, 180}, 1.5f);
+        // A. Left Hero Showcase Stage (x = -575)
+        const float heroCenterX = screenCenterX - 575.0f;
+        const Vector2f heroDeckCenter{heroCenterX, screenCenterY - 120.0f};
+        const Vector2f heroDeckSize{880.0f, 820.0f};
+        context.Render.DrawRectangle(heroDeckSize.X, heroDeckSize.Y, Transform2D{heroDeckCenter}, Color{14, 20, 35, 200});
+        context.Render.DrawRectangleOutline(heroDeckSize.X, heroDeckSize.Y, Transform2D{heroDeckCenter}, Color{42, 72, 122, 210}, 2.0f);
 
-        const float cardColX[3] = {-930.0f, -670.0f, -410.0f};
-        const float cardRowY[3] = {-350.0f, -50.0f, 250.0f};
+        Color selTheme = GetPowerUpThemeColor(m_selectedPowerUp);
+        context.Render.DrawRectangle(840.0f, 54.0f, Transform2D{Vector2f{heroCenterX, screenCenterY - 475.0f}}, Color{20, 26, 44, 255});
+        context.Render.DrawLine(Vector2f{heroCenterX - 420.0f, screenCenterY - 448.0f}, Vector2f{heroCenterX + 420.0f, screenCenterY - 448.0f}, selTheme, 2.5f);
 
-        for (size_t slot = 0; slot < 9; ++slot)
+        // Live Animated CRT Preview Monitor on Left Hero Stage
+        const Vector2f monitorCenter{heroCenterX, screenCenterY - 245.0f};
+        const Vector2f monitorSize{740.0f, 336.0f};
+        RenderPowerUpSimulation(context, m_selectedPowerUp, monitorCenter, monitorSize);
+
+        // Description Glass Bar
+        context.Render.DrawRectangle(800.0f, 62.0f, Transform2D{Vector2f{heroCenterX, screenCenterY + 92.0f}}, Color{18, 24, 40, 240});
+        context.Render.DrawRectangleOutline(800.0f, 62.0f, Transform2D{Vector2f{heroCenterX, screenCenterY + 92.0f}}, Color{40, 60, 96, 185}, 1.0f);
+        context.Render.DrawLine(Vector2f{heroCenterX - 400.0f, screenCenterY + 61.0f}, Vector2f{heroCenterX - 400.0f, screenCenterY + 123.0f}, selTheme, 4.0f);
+
+        // B. Right Crafted Modules Panel (x = +505)
+        const float modCenterX = screenCenterX + 505.0f;
+        const Vector2f modDeckCenter{modCenterX, screenCenterY - 120.0f};
+        const Vector2f modDeckSize{1120.0f, 820.0f};
+        context.Render.DrawRectangle(modDeckSize.X, modDeckSize.Y, Transform2D{modDeckCenter}, Color{14, 20, 35, 200});
+        context.Render.DrawRectangleOutline(modDeckSize.X, modDeckSize.Y, Transform2D{modDeckCenter}, Color{45, 78, 130, 220}, 2.0f);
+
+        // Right Panel Header + Total Tiers Counter + Mastery Progress Bar
+        context.Render.DrawRectangle(1080.0f, 58.0f, Transform2D{Vector2f{modCenterX, screenCenterY - 475.0f}}, Color{20, 26, 44, 255});
+        context.Render.DrawLine(Vector2f{modCenterX - 540.0f, screenCenterY - 446.0f}, Vector2f{modCenterX + 540.0f, screenCenterY - 446.0f}, Color{0, 220, 255, 220}, 2.0f);
+        context.Render.DrawText("UPGRADE MODULES", m_fontId, 26.0f, Transform2D{Vector2f{modCenterX - 495.0f, screenCenterY - 488.0f}}, Colors::White);
+
+        const auto statInfosBg = PowerUpManager::Get().GetAllStatInfo(m_selectedPowerUp);
+        int curTierSum = 0;
+        int maxTierSum = 0;
+        for (const auto& si : statInfosBg) { curTierSum += si.Level; maxTierSum += si.MaxLevel; }
+        context.Render.DrawText("TOTAL: " + std::to_string(curTierSum) + " / " + std::to_string(maxTierSum) + " TIERS",
+                                m_fontId, 20.0f, Transform2D{Vector2f{modCenterX + 255.0f, screenCenterY - 486.0f}}, Colors::Gold);
+
+        // Mastery Progress Bar right below the Right Panel header
+        const float masteryRatio = (maxTierSum > 0) ? std::clamp(static_cast<float>(curTierSum) / static_cast<float>(maxTierSum), 0.0f, 1.0f) : 0.0f;
+        context.Render.DrawRectangle(1040.0f, 10.0f, Transform2D{Vector2f{modCenterX, screenCenterY - 428.0f}}, Color{10, 14, 24, 240});
+        if (masteryRatio > 0.01f)
         {
-            int pwrIdx = m_workshopScrollRow * 3 + static_cast<int>(slot);
-            if (pwrIdx >= 13) continue;
+            const float mw = 1036.0f * masteryRatio;
+            context.Render.DrawRectangle(mw, 6.0f, Transform2D{Vector2f{modCenterX - 518.0f + mw * 0.5f, screenCenterY - 428.0f}},
+                                         (curTierSum >= maxTierSum) ? Colors::Gold : Color{0, 220, 255, 255});
+        }
 
-            PowerUpType type = kAllWorkshopPowerUps[pwrIdx];
-            float x = screenCenterX + cardColX[slot % 3];
-            float y = screenCenterY + cardRowY[slot / 3];
-            bool isSelected = (type == m_selectedPowerUp);
-            Color elemCol = GetPowerUpThemeColor(type);
+        // Render Wide Horizontal Crafted Module Cards using custom workshop_module_card.png (BEHIND UISystem CTA buttons!)
+        const int statCount = static_cast<int>(statInfosBg.size());
+        constexpr float kModW = 1040.0f;
+        constexpr float kModH = 172.0f;
+        constexpr float kModSpacingY = 195.0f;
+        const float firstModY = screenCenterY - 102.0f - static_cast<float>(std::max(0, statCount - 1)) * (kModSpacingY * 0.5f);
+        const int coinsNow = PowerUpManager::Get().GetCoins();
+        const float upPulse = 0.5f + 0.5f * std::sin(m_previewAnimTime * 5.5f);
+        static constexpr Color kStatAccents[3] = {
+            Color{0, 220, 255, 255},
+            Color{255, 200, 60, 255},
+            Color{85, 245, 145, 255}
+        };
 
-            int curLvl = PowerUpManager::Get().GetPersistedLevel(type);
-            int maxLvl = PowerUpManager::Get().GetMaxLevel(type);
-            bool isMaxed = (curLvl >= maxLvl);
-            int cost = PowerUpManager::Get().GetUpgradeCost(type);
-            bool canAfford = (!isMaxed && PowerUpManager::Get().GetCoins() >= cost);
+        for (int s = 0; s < statCount; ++s)
+        {
+            const auto& info = statInfosBg[static_cast<size_t>(s)];
+            const float cy = firstModY + static_cast<float>(s) * kModSpacingY;
+            const bool isMax = (info.Level >= info.MaxLevel);
+            const bool canAfford = !isMax && (coinsNow >= info.UpgradeCost);
+            const Color accent = kStatAccents[s % 3];
 
-            // Card Outer Body Plate (240 x 280 px)
-            Color cardFill = isSelected ? Color{22, 32, 54, 255} : Color{16, 22, 38, 245};
-            context.Render.DrawRectangle(240.0f, 280.0f, Transform2D{Vector2f{x, y}}, cardFill);
-
-            // Card Header Banner Plate (Title backing)
-            context.Render.DrawRectangle(228.0f, 40.0f, Transform2D{Vector2f{x, y - 105.0f}}, Color{24, 32, 52, 255});
-            // Elemental Top Accent Line on the header
-            context.Render.DrawLine(Vector2f{x - 114.0f, y - 125.0f}, Vector2f{x + 114.0f, y - 125.0f}, elemCol, isSelected ? 3.0f : 2.0f);
-
-            // Central Hero Artwork Showcase
-            Vector2f artCenter{x, y - 18.0f};
-            uint32_t badgeTex = GetWorkshopBadgeTexture(type);
-
-            // Radial ambient glow of the elemental color behind the hero badge
-            uint8_t haloAlpha = isSelected ? 65 : 30;
-            context.Render.DrawCircle(56.0f, Transform2D{artCenter}, Color{elemCol.r, elemCol.g, elemCol.b, haloAlpha});
-
-            if (badgeTex != 0)
+            if (m_workshopModuleCardTexId != 0)
             {
-                SpriteComponent badgeSprite{badgeTex, Colors::White};
-                context.Render.DrawSprite(badgeSprite, Transform2D{artCenter, 0.0f, Vector2f{1.15f, 1.15f}});
-            }
-
-            // Card Cost Pill Badge (Centered at y + 66.0f)
-            Vector2f costPillCenter{x, y + 66.0f};
-            Vector2f costPillSize{154.0f, 30.0f};
-            if (isMaxed)
-            {
-                context.Render.DrawRectangle(costPillSize.X, costPillSize.Y, Transform2D{costPillCenter}, Color{170, 135, 25, 220});
-                context.Render.DrawRectangleOutline(costPillSize.X, costPillSize.Y, Transform2D{costPillCenter}, Colors::Gold, 1.5f);
-            }
-            else if (canAfford)
-            {
-                context.Render.DrawRectangle(costPillSize.X, costPillSize.Y, Transform2D{costPillCenter}, Color{22, 130, 58, 235});
-                context.Render.DrawRectangleOutline(costPillSize.X, costPillSize.Y, Transform2D{costPillCenter}, Color{65, 245, 130, 255}, 1.5f);
+                SpriteComponent cardSpr{m_workshopModuleCardTexId, Colors::White};
+                context.Render.DrawSprite(cardSpr, Transform2D{Vector2f{modCenterX, cy}, 0.0f, Vector2f{kModW / 1024.0f, kModH / 320.0f}});
             }
             else
             {
-                context.Render.DrawRectangle(costPillSize.X, costPillSize.Y, Transform2D{costPillCenter}, Color{28, 34, 48, 220});
-                context.Render.DrawRectangleOutline(costPillSize.X, costPillSize.Y, Transform2D{costPillCenter}, Color{55, 70, 95, 200}, 1.0f);
+                context.Render.DrawRectangle(kModW, kModH, Transform2D{Vector2f{modCenterX, cy}}, Color{16, 23, 40, 240});
             }
 
-            // Card Level Segmented Bar Tray (Centered at y + 108.0f)
-            Vector2f trayCenter{x, y + 108.0f};
-            Vector2f traySize{216.0f, 22.0f};
-            context.Render.DrawRectangle(traySize.X, traySize.Y, Transform2D{trayCenter}, Color{10, 14, 24, 255});
-            context.Render.DrawRectangleOutline(traySize.X, traySize.Y, Transform2D{trayCenter}, isSelected ? Colors::Gold : Color{40, 55, 85, 200}, 1.0f);
+            // Left column inside module: Stat Name + Level Badge + Recessed Segmented Tier Bar
+            const float leftX = modCenterX - 455.0f;
+            context.Render.DrawText(info.Name, m_fontId, 25.0f, Transform2D{Vector2f{leftX, cy - 50.0f}}, accent);
+            context.Render.DrawText("LVL " + std::to_string(info.Level) + " / " + std::to_string(info.MaxLevel),
+                                    m_fontId, 17.0f, Transform2D{Vector2f{leftX, cy - 17.0f}}, Color{195, 215, 245, 255});
 
-            // 5 Segmented Neon Tier Bars
-            constexpr float barW = 36.0f;
-            constexpr float barH = 12.0f;
-            constexpr float barGap = 5.0f;
-            float startBarX = x - (5.0f * barW + 4.0f * barGap) * 0.5f + (barW * 0.5f);
+            const int maxPips = std::max(1, info.MaxLevel);
+            constexpr float barW = 365.0f;
+            const float barCenterX = leftX + barW * 0.5f;
+            context.Render.DrawRectangle(barW + 10.0f, 24.0f, Transform2D{Vector2f{barCenterX, cy + 28.0f}}, Color{8, 13, 24, 245});
+            context.Render.DrawRectangleOutline(barW + 10.0f, 24.0f, Transform2D{Vector2f{barCenterX, cy + 28.0f}}, Color{accent.r, accent.g, accent.b, 130}, 1.2f);
 
-            for (int p = 0; p < 5; ++p)
+            constexpr float statPipGap = 6.0f;
+            const float statPipW = (barW - statPipGap * static_cast<float>(maxPips - 1)) / static_cast<float>(maxPips);
+            const float pipStartX = leftX + statPipW * 0.5f;
+            for (int p = 0; p < maxPips; ++p)
             {
-                Vector2f barCenter{startBarX + static_cast<float>(p) * (barW + barGap), y + 108.0f};
-                bool isLit = (p < curLvl);
-
-                if (isLit)
+                const float px = pipStartX + static_cast<float>(p) * (statPipW + statPipGap);
+                Color pipCol = Color{28, 38, 58, 235};
+                if (p < info.Level) pipCol = isMax ? Colors::Gold : accent;
+                else if (p == info.Level && canAfford) pipCol = Color{80, 255, 145, static_cast<uint8_t>(110.0f + upPulse * 110.0f)};
+                context.Render.DrawRectangle(statPipW, 14.0f, Transform2D{Vector2f{px, cy + 28.0f}}, pipCol);
+                if (p < info.Level)
                 {
-                    Color litCol = isSelected ? Colors::Gold : elemCol;
-                    context.Render.DrawRectangle(barW, barH, Transform2D{barCenter}, litCol);
-                    context.Render.DrawLine(Vector2f{barCenter.X - barW * 0.5f, barCenter.Y - barH * 0.5f},
-                                            Vector2f{barCenter.X + barW * 0.5f, barCenter.Y - barH * 0.5f},
-                                            Colors::White, 1.5f);
-                }
-                else
-                {
-                    context.Render.DrawRectangle(barW, barH, Transform2D{barCenter}, Color{18, 24, 38, 220});
-                    context.Render.DrawRectangleOutline(barW, barH, Transform2D{barCenter}, Color{35, 45, 68, 180}, 1.0f);
+                    context.Render.DrawLine(Vector2f{px - statPipW * 0.45f, cy + 22.0f}, Vector2f{px + statPipW * 0.45f, cy + 22.0f}, Color{255, 255, 255, 150}, 1.5f);
                 }
             }
 
-            // Unselected Card Outline
-            if (!isSelected)
+            // Center-Right Cyber Telemetry Value Box (with left accent pillar, top highlight & corner ticks)
+            const float pillCenterX = modCenterX + 100.0f;
+            constexpr float pillW = 266.0f;
+            constexpr float pillH = 104.0f;
+            const Color pillBorder = isMax ? Color{255, 210, 70, 210} : Color{accent.r, accent.g, accent.b, 185};
+            context.Render.DrawRectangle(pillW, pillH, Transform2D{Vector2f{pillCenterX, cy}}, Color{12, 19, 34, 240});
+            context.Render.DrawRectangle(pillW - 4.0f, 3.0f, Transform2D{Vector2f{pillCenterX, cy - pillH * 0.5f + 2.0f}}, Color{255, 255, 255, 35});
+            context.Render.DrawRectangle(5.0f, pillH - 8.0f, Transform2D{Vector2f{pillCenterX - pillW * 0.5f + 3.5f, cy}}, isMax ? Colors::Gold : accent);
+            context.Render.DrawRectangleOutline(pillW, pillH, Transform2D{Vector2f{pillCenterX, cy}}, pillBorder, 1.6f);
+            context.Render.DrawText(info.CurrentValue, m_fontId, 26.0f, Transform2D{Vector2f{pillCenterX - 110.0f, cy - 34.0f}}, Colors::White);
+            context.Render.DrawLine(Vector2f{pillCenterX - 110.0f, cy + 2.0f}, Vector2f{pillCenterX + 112.0f, cy + 2.0f}, Color{45, 65, 102, 175}, 1.0f);
+            if (isMax)
             {
-                context.Render.DrawRectangleOutline(240.0f, 280.0f,
-                    Transform2D{Vector2f{x, y}},
-                    Color{42, 60, 96, 200}, 2.0f);
+                context.Render.DrawText("MAX TIER", m_fontId, 18.0f, Transform2D{Vector2f{pillCenterX - 110.0f, cy + 14.0f}}, Colors::Gold);
+            }
+            else
+            {
+                context.Render.DrawText("NEXT: " + info.NextValue, m_fontId, 18.0f, Transform2D{Vector2f{pillCenterX - 110.0f, cy + 14.0f}}, Color{95, 245, 155, 255});
+            }
+
+            // Tactile Chamfered Cyber Upgrade CTA Button Sprite (aligned with UISystem button at x = +860)
+            const float ctaX = screenCenterX + 860.0f;
+            constexpr float ctaW = 218.0f;
+            constexpr float ctaH = 72.0f;
+            const Color ctaTint = isMax
+                ? Color{235, 195, 75, 235}
+                : (canAfford ? Color{65, 235, 130, static_cast<uint8_t>(220.0f + upPulse * 35.0f)} : Color{165, 95, 85, 210});
+            if (m_workshopUpgradeBtnTexId != 0)
+            {
+                SpriteComponent btnSpr{m_workshopUpgradeBtnTexId, ctaTint};
+                context.Render.DrawSprite(btnSpr, Transform2D{Vector2f{ctaX, cy}, 0.0f, Vector2f{ctaW / 512.0f, ctaH / 168.0f}});
+            }
+            else
+            {
+                context.Render.DrawRectangle(ctaW, ctaH, Transform2D{Vector2f{ctaX, cy}}, ctaTint);
             }
         }
 
-        // Vertical Scrollbar track and thumb on the left grid
-        const float scrollTrackX = screenCenterX - 250.0f;
-        const float trackStartY = screenCenterY - 400.0f;
-        const float trackEndY = screenCenterY + 300.0f;
-        const float trackLength = trackEndY - trackStartY;
+        // C. Bottom Horizontal 9-Card Power-Up Dock (y = +455)
+        constexpr float kDockY = 455.0f;
+        constexpr float kDockStartX = -880.0f;
+        constexpr float kDockStepX = 220.0f;
+        context.Render.DrawRectangle(2240.0f, 206.0f, Transform2D{Vector2f{screenCenterX, screenCenterY + kDockY}}, Color{12, 18, 32, 225});
+        context.Render.DrawRectangleOutline(2240.0f, 206.0f, Transform2D{Vector2f{screenCenterX, screenCenterY + kDockY}}, Color{38, 62, 102, 200}, 1.5f);
 
-        // Track bar
-        context.Render.DrawRectangle(6.0f, trackLength, Transform2D{Vector2f{scrollTrackX, (trackStartY + trackEndY) * 0.5f}}, Color{30, 42, 65, 220});
-        context.Render.DrawRectangleOutline(6.0f, trackLength, Transform2D{Vector2f{scrollTrackX, (trackStartY + trackEndY) * 0.5f}}, Color{55, 80, 125, 200}, 1.0f);
+        for (size_t slot = 0; slot < 9; ++slot)
+        {
+            const int pwrIdx = m_workshopScrollRow * 2 + static_cast<int>(slot);
+            if (pwrIdx >= 13) continue;
 
-        // Thumb indicator (3 of 5 rows visible -> 240px thumb)
-        constexpr float thumbHeight = 240.0f;
-        float travel = trackLength - thumbHeight;
-        float thumbY = trackStartY + (thumbHeight * 0.5f) + (static_cast<float>(m_workshopScrollRow) / 2.0f) * travel;
-        context.Render.DrawRectangle(10.0f, thumbHeight, Transform2D{Vector2f{scrollTrackX, thumbY}}, Color{0, 190, 255, 220});
-        context.Render.DrawRectangleOutline(10.0f, thumbHeight, Transform2D{Vector2f{scrollTrackX, thumbY}}, Colors::White, 1.5f);
+            const PowerUpType type = kAllWorkshopPowerUps[pwrIdx];
+            const float x = screenCenterX + kDockStartX + static_cast<float>(slot) * kDockStepX;
+            const float y = screenCenterY + kDockY;
+            const bool isSelected = (type == m_selectedPowerUp);
+            const Color elemCol = GetPowerUpThemeColor(type);
 
-        // Right Column Inspector Visual Architecture
-        const float inspCenterX = screenCenterX + 600.0f;
-        const Vector2f inspDeckCenter{inspCenterX, screenCenterY - 35.0f};
-        const Vector2f inspDeckSize{1040.0f, 900.0f};
+            // Dock Card Plate (202 x 180)
+            context.Render.DrawRectangle(202.0f, 180.0f, Transform2D{Vector2f{x, y}}, isSelected ? Color{24, 36, 62, 255} : Color{16, 22, 38, 245});
+            context.Render.DrawLine(Vector2f{x - 98.0f, y - 88.0f}, Vector2f{x + 98.0f, y - 88.0f}, elemCol, isSelected ? 4.0f : 2.0f);
 
-        // Inspector Outer Cyber Frame with Corner Brackets
-        context.Render.DrawRectangle(inspDeckSize.X, inspDeckSize.Y, Transform2D{inspDeckCenter}, Color{15, 21, 35, 190});
-        context.Render.DrawRectangleOutline(inspDeckSize.X, inspDeckSize.Y, Transform2D{inspDeckCenter}, Color{45, 75, 125, 220}, 2.0f);
+            // Power-Up Icon Badge
+            const uint32_t badgeTex = GetWorkshopBadgeTexture(type);
+            context.Render.DrawCircle(38.0f, Transform2D{Vector2f{x, y - 4.0f}}, Color{elemCol.r, elemCol.g, elemCol.b, static_cast<uint8_t>(isSelected ? 70 : 28)});
+            if (badgeTex != 0)
+            {
+                SpriteComponent badgeSprite{badgeTex, Colors::White};
+                context.Render.DrawSprite(badgeSprite, Transform2D{Vector2f{x, y - 4.0f}, 0.0f, Vector2f{0.82f, 0.82f}});
+            }
 
-        constexpr float iLen = 22.0f;
-        Color inspBracketCol{255, 215, 60, 200};
-        context.Render.DrawLine(Vector2f{inspCenterX - 520.0f, screenCenterY - 485.0f}, Vector2f{inspCenterX - 520.0f + iLen, screenCenterY - 485.0f}, inspBracketCol, 2.5f);
-        context.Render.DrawLine(Vector2f{inspCenterX - 520.0f, screenCenterY - 485.0f}, Vector2f{inspCenterX - 520.0f, screenCenterY - 485.0f + iLen}, inspBracketCol, 2.5f);
-        context.Render.DrawLine(Vector2f{inspCenterX + 520.0f, screenCenterY - 485.0f}, Vector2f{inspCenterX + 520.0f - iLen, screenCenterY - 485.0f}, inspBracketCol, 2.5f);
-        context.Render.DrawLine(Vector2f{inspCenterX + 520.0f, screenCenterY - 485.0f}, Vector2f{inspCenterX + 520.0f, screenCenterY - 485.0f + iLen}, inspBracketCol, 2.5f);
-        context.Render.DrawLine(Vector2f{inspCenterX - 520.0f, screenCenterY + 415.0f}, Vector2f{inspCenterX - 520.0f + iLen, screenCenterY + 415.0f}, inspBracketCol, 2.5f);
-        context.Render.DrawLine(Vector2f{inspCenterX - 520.0f, screenCenterY + 415.0f}, Vector2f{inspCenterX - 520.0f, screenCenterY + 415.0f - iLen}, inspBracketCol, 2.5f);
-        context.Render.DrawLine(Vector2f{inspCenterX + 520.0f, screenCenterY + 415.0f}, Vector2f{inspCenterX + 520.0f - iLen, screenCenterY + 415.0f}, inspBracketCol, 2.5f);
-        context.Render.DrawLine(Vector2f{inspCenterX + 520.0f, screenCenterY + 415.0f}, Vector2f{inspCenterX + 520.0f, screenCenterY + 415.0f - iLen}, inspBracketCol, 2.5f);
+            // Total Stat Progress Bar along bottom of dock card
+            const auto dockStats = PowerUpManager::Get().GetAllStatInfo(type);
+            int dCur = 0, dMax = 0;
+            for (const auto& ds : dockStats) { dCur += ds.Level; dMax += ds.MaxLevel; }
+            const float fillRatio = (dMax > 0) ? std::clamp(static_cast<float>(dCur) / static_cast<float>(dMax), 0.0f, 1.0f) : 0.0f;
+            context.Render.DrawRectangle(172.0f, 10.0f, Transform2D{Vector2f{x, y + 70.0f}}, Color{10, 14, 24, 255});
+            if (fillRatio > 0.01f)
+            {
+                const float fw = 168.0f * fillRatio;
+                context.Render.DrawRectangle(fw, 8.0f, Transform2D{Vector2f{x - 84.0f + fw * 0.5f, y + 70.0f}}, isSelected ? Colors::Gold : elemCol);
+            }
 
-        // Header Plate behind Inspector Title
-        Color selTheme = GetPowerUpThemeColor(m_selectedPowerUp);
-        context.Render.DrawRectangle(980.0f, 54.0f, Transform2D{Vector2f{inspCenterX, screenCenterY - 440.0f}}, Color{20, 26, 44, 255});
-        context.Render.DrawLine(Vector2f{inspCenterX - 490.0f, screenCenterY - 413.0f}, Vector2f{inspCenterX + 490.0f, screenCenterY - 413.0f}, selTheme, 2.0f);
-
-        // Preview Window in Right Column (Enhanced 640x300 Widescreen CRT Monitor)
-        const Vector2f monitorCenter{inspCenterX, screenCenterY - 260.0f};
-        const Vector2f monitorSize{640.0f, 300.0f};
-        RenderPowerUpSimulation(context, m_selectedPowerUp, monitorCenter, monitorSize);
-
-        // Description Card Panel (Glass background with Cyan left accent bar)
-        context.Render.DrawRectangle(840.0f, 65.0f, Transform2D{Vector2f{inspCenterX, screenCenterY + 65.0f}}, Color{20, 26, 42, 240});
-        context.Render.DrawRectangleOutline(840.0f, 65.0f, Transform2D{Vector2f{inspCenterX, screenCenterY + 65.0f}}, Color{40, 58, 92, 180}, 1.0f);
-        context.Render.DrawLine(Vector2f{inspCenterX - 420.0f, screenCenterY + 33.0f}, Vector2f{inspCenterX - 420.0f, screenCenterY + 97.0f}, Color{0, 220, 255, 255}, 4.0f);
-
-        // Tier Specs Deck Panel (Glass background with Gold left accent bar and dividers)
-        context.Render.DrawRectangle(840.0f, 150.0f, Transform2D{Vector2f{inspCenterX, screenCenterY + 185.0f}}, Color{18, 22, 36, 240});
-        context.Render.DrawRectangleOutline(840.0f, 150.0f, Transform2D{Vector2f{inspCenterX, screenCenterY + 185.0f}}, Color{40, 58, 92, 180}, 1.0f);
-        context.Render.DrawLine(Vector2f{inspCenterX - 420.0f, screenCenterY + 110.0f}, Vector2f{inspCenterX - 420.0f, screenCenterY + 260.0f}, Colors::Gold, 4.0f);
-        context.Render.DrawLine(Vector2f{inspCenterX - 400.0f, screenCenterY + 155.0f}, Vector2f{inspCenterX + 400.0f, screenCenterY + 155.0f}, Color{35, 48, 75, 180}, 1.0f);
-        context.Render.DrawLine(Vector2f{inspCenterX - 400.0f, screenCenterY + 210.0f}, Vector2f{inspCenterX + 400.0f, screenCenterY + 210.0f}, Color{35, 48, 75, 180}, 1.0f);
+            context.Render.DrawRectangleOutline(202.0f, 180.0f, Transform2D{Vector2f{x, y}},
+                isSelected ? Colors::Gold : Color{40, 58, 92, 195}, isSelected ? 3.0f : 1.5f);
+        }
     }
 
     // -------------------------------------------------------------
@@ -6402,6 +6390,65 @@ void MenuScene::RenderWorkshopBackgroundVisuals(GameContext& context)
             r.DrawLine(Vector2f{right, bot}, Vector2f{right, bot - arm}, cornerCol, 2.8f);
         }
     }
+
+    // Chamfered Cyber Button Sprites for Tab 2 (Ultimates) & Tab 3 (Endless Perks) rendered BEHIND UISystem button labels
+    if (m_workshopActiveTabCanvas == m_workshopUltimatesCanvas && m_workshopUpgradeBtnTexId != 0)
+    {
+        const int coinsNow = PowerUpManager::Get().GetCoins();
+        const float pulse = 0.5f + 0.5f * std::sin(m_previewAnimTime * 5.0f);
+        const UltimateAbilityType equipped = ProfileManager::Get().GetEquippedUltimate();
+        for (int i = 0; i < 3 && i < static_cast<int>(m_ultimateCards.size()); ++i)
+        {
+            const auto& card = m_ultimateCards[static_cast<size_t>(i)];
+            const bool isUnlocked = ProfileManager::Get().IsUltimateUnlocked(card.Type);
+            const int curLvl = ProfileManager::Get().GetUltimateLevel(card.Type);
+            const int maxLvl = ProfileManager::Get().GetUltimateMaxLevel(card.Type);
+            const bool isMax = (curLvl >= maxLvl);
+            const bool canAfford = isUnlocked && !isMax && (coinsNow >= ProfileManager::Get().GetUltimateUpgradeCost(card.Type));
+
+            const Color upTint = !isUnlocked ? Color{95, 105, 130, 185}
+                : (isMax ? Color{235, 195, 75, 220}
+                : (canAfford ? Color{65, 235, 130, static_cast<uint8_t>(215.0f + pulse * 40.0f)} : Color{165, 95, 85, 200}));
+            const Color eqTint = !isUnlocked ? Color{85, 95, 120, 175}
+                : (card.Type == equipped ? Color{240, 200, 75, 235} : Color{75, 175, 255, 225});
+
+            if (m_registry.HasComponent<RectTransform>(card.UpgradeBtn))
+            {
+                const auto& rt = m_registry.GetComponent<RectTransform>(card.UpgradeBtn);
+                SpriteComponent upSpr{m_workshopUpgradeBtnTexId, upTint};
+                context.Render.DrawSprite(upSpr, Transform2D{Vector2f{screenCenterX + rt.Position.X, screenCenterY + rt.Position.Y}, 0.0f, Vector2f{rt.Size.X / 512.0f, rt.Size.Y / 168.0f}});
+            }
+            if (m_registry.HasComponent<RectTransform>(card.EquipBtn))
+            {
+                const auto& rt = m_registry.GetComponent<RectTransform>(card.EquipBtn);
+                SpriteComponent eqSpr{m_workshopUpgradeBtnTexId, eqTint};
+                context.Render.DrawSprite(eqSpr, Transform2D{Vector2f{screenCenterX + rt.Position.X, screenCenterY + rt.Position.Y}, 0.0f, Vector2f{rt.Size.X / 512.0f, rt.Size.Y / 168.0f}});
+            }
+        }
+    }
+
+    if (m_workshopActiveTabCanvas == m_workshopEndlessPerksCanvas && m_workshopUpgradeBtnTexId != 0)
+    {
+        const float perkCardX[2] = {-530.0f, 530.0f};
+        const float perkCardY[2] = {-215.0f, 195.0f};
+        const int coins = PowerUpManager::Get().GetCoins();
+        const float pulse = 0.5f + 0.5f * std::sin(m_previewAnimTime * 5.5f);
+
+        for (int i = 0; i < 4; ++i)
+        {
+            const EndlessPerkType perk = static_cast<EndlessPerkType>(i);
+            const int lvl = ProfileManager::Get().GetEndlessPerkLevel(perk);
+            const int maxLvl = ProfileManager::Get().GetEndlessPerkMaxLevel(perk);
+            const bool isMax = (lvl >= maxLvl);
+            const bool canAfford = !isMax && (coins >= ProfileManager::Get().GetEndlessPerkUpgradeCost(perk));
+            const Color tint = isMax ? Color{235, 195, 75, 225}
+                : (canAfford ? Color{65, 235, 130, static_cast<uint8_t>(215.0f + pulse * 40.0f)} : Color{165, 95, 85, 205});
+            const float cx = screenCenterX + perkCardX[i % 2];
+            const float cy = screenCenterY + perkCardY[i / 2] + 122.0f;
+            SpriteComponent spr{m_workshopUpgradeBtnTexId, tint};
+            context.Render.DrawSprite(spr, Transform2D{Vector2f{cx, cy}, 0.0f, Vector2f{424.0f / 512.0f, 58.0f / 168.0f}});
+        }
+    }
 }
 
 void MenuScene::RenderWorkshopForegroundVisuals(GameContext& context)
@@ -6414,73 +6461,21 @@ void MenuScene::RenderWorkshopForegroundVisuals(GameContext& context)
     const UIRect workshopCreditsRect{Vector2f{creditsX, screenCenterY - 635.0f}, Vector2f{216.0f, 50.0f}};
     ProfileGarageRenderer::DrawCreditsBadge(context.Render, workshopCreditsRect, m_fontId, PowerUpManager::Get().GetCoins());
 
-    // 1. Tab 1 Foreground Reticles, Pulsing Selection Frames & CTA Glows
+    // 1. Tab 1 Foreground Reticle on Inspected Level Button (Left Hero Stage)
     if (m_workshopActiveTabCanvas == m_workshopUpgradesCanvas)
     {
-        const float cardColX[3] = {-930.0f, -670.0f, -410.0f};
-        const float cardRowY[3] = {-350.0f, -50.0f, 250.0f};
-
-        for (size_t slot = 0; slot < 9; ++slot)
-        {
-            int pwrIdx = m_workshopScrollRow * 3 + static_cast<int>(slot);
-            if (pwrIdx >= 13) continue;
-
-            PowerUpType type = kAllWorkshopPowerUps[pwrIdx];
-            if (type != m_selectedPowerUp) continue;
-
-            float x = screenCenterX + cardColX[slot % 3];
-            float y = screenCenterY + cardRowY[slot / 3];
-
-            // Card Selection Frame with Pulsing Gold & Cyber Corner Brackets
-            float pulse = 0.5f + 0.5f * std::sin(m_previewAnimTime * 4.0f);
-            uint8_t alpha = static_cast<uint8_t>(200.0f + pulse * 55.0f);
-            context.Render.DrawRectangleOutline(240.0f, 280.0f,
-                Transform2D{Vector2f{x, y}},
-                Color{255, 215, 60, alpha}, 3.5f);
-
-            // Corner glowing brackets
-            constexpr float cLen = 16.0f;
-            Color goldColor{255, 215, 60, 255};
-            context.Render.DrawLine(Vector2f{x - 120.0f, y - 140.0f}, Vector2f{x - 120.0f + cLen, y - 140.0f}, goldColor, 3.0f);
-            context.Render.DrawLine(Vector2f{x - 120.0f, y - 140.0f}, Vector2f{x - 120.0f, y - 140.0f + cLen}, goldColor, 3.0f);
-            context.Render.DrawLine(Vector2f{x + 120.0f, y - 140.0f}, Vector2f{x + 120.0f - cLen, y - 140.0f}, goldColor, 3.0f);
-            context.Render.DrawLine(Vector2f{x + 120.0f, y - 140.0f}, Vector2f{x + 120.0f, y - 140.0f + cLen}, goldColor, 3.0f);
-            context.Render.DrawLine(Vector2f{x - 120.0f, y + 140.0f}, Vector2f{x - 120.0f + cLen, y + 140.0f}, goldColor, 3.0f);
-            context.Render.DrawLine(Vector2f{x - 120.0f, y + 140.0f}, Vector2f{x - 120.0f, y + 140.0f - cLen}, goldColor, 3.0f);
-            context.Render.DrawLine(Vector2f{x + 120.0f, y + 140.0f}, Vector2f{x + 120.0f - cLen, y + 140.0f}, goldColor, 3.0f);
-            context.Render.DrawLine(Vector2f{x + 120.0f, y + 140.0f}, Vector2f{x + 120.0f, y + 140.0f - cLen}, goldColor, 3.0f);
-            break;
-        }
-
-        // Reticle on Inspected Level Button
-        const float inspCenterX = screenCenterX + 600.0f;
+        const float heroCenterX = screenCenterX - 575.0f;
         constexpr float pipW = kWorkshopPipW;
         constexpr float pipH = kWorkshopPipH;
         constexpr float pipGap = kWorkshopPipGap;
-        float startX = inspCenterX - (5.0f * (pipW + pipGap) - pipGap) * 0.5f + (pipW * 0.5f);
-        float barY = screenCenterY - 65.0f;
+        float startX = heroCenterX - (5.0f * (pipW + pipGap) - pipGap) * 0.5f + (pipW * 0.5f);
+        float barY = screenCenterY - 32.0f;
         float activeBx = startX + static_cast<float>(m_inspectedLevel - 1) * (pipW + pipGap);
 
         float pulse = 0.5f + 0.5f * std::sin(m_previewAnimTime * 5.0f);
         uint8_t glowAlpha = static_cast<uint8_t>(180.0f + pulse * 75.0f);
         context.Render.DrawRectangleOutline(pipW, pipH,
             Transform2D{Vector2f{activeBx, barY}}, Color{255, 215, 60, glowAlpha}, 2.5f);
-
-        // Animated Glowing Pulse Border around Upgrade CTA Button when affordable
-        int curSelLvl = PowerUpManager::Get().GetPersistedLevel(m_selectedPowerUp);
-        int maxSelLvl = PowerUpManager::Get().GetMaxLevel(m_selectedPowerUp);
-        if (curSelLvl < maxSelLvl)
-        {
-            int costSel = PowerUpManager::Get().GetUpgradeCost(m_selectedPowerUp);
-            if (PowerUpManager::Get().GetCoins() >= costSel)
-            {
-                float upPulse = 0.5f + 0.5f * std::sin(m_previewAnimTime * 6.0f);
-                uint8_t upAlpha = static_cast<uint8_t>(180.0f + upPulse * 75.0f);
-                context.Render.DrawRectangleOutline(644.0f, 74.0f,
-                    Transform2D{Vector2f{inspCenterX, screenCenterY + 345.0f}},
-                    Color{80, 255, 140, upAlpha}, 3.0f);
-            }
-        }
     }
 
     // 2. Tab 2 Foreground Reticle on Inspected Pip
@@ -6490,6 +6485,7 @@ void MenuScene::RenderWorkshopForegroundVisuals(GameContext& context)
         constexpr float ultPipW = kWorkshopUltPipW;
         constexpr float ultPipH = kWorkshopUltPipH;
         constexpr float ultPipGap = kWorkshopUltPipGap;
+        const float pulse = 0.5f + 0.5f * std::sin(m_previewAnimTime * 5.0f);
 
         for (int i = 0; i < 3; ++i)
         {
@@ -6498,34 +6494,9 @@ void MenuScene::RenderWorkshopForegroundVisuals(GameContext& context)
             float activePipX = startUltPipX + static_cast<float>(m_ultimateCards[i].InspectedLevel - 1) * (ultPipW + ultPipGap);
             float pipY = screenCenterY - 95.0f;
 
-            float pulse = 0.5f + 0.5f * std::sin(m_previewAnimTime * 5.0f);
             uint8_t glowAlpha = static_cast<uint8_t>(180.0f + pulse * 75.0f);
             context.Render.DrawRectangleOutline(ultPipW, ultPipH,
                 Transform2D{Vector2f{activePipX, pipY}}, Color{255, 215, 60, glowAlpha}, 2.0f);
-        }
-    }
-
-    // 2b. Tab 3 Endless Perks Foreground CTA Glow when affordable
-    if (m_workshopActiveTabCanvas == m_workshopEndlessPerksCanvas)
-    {
-        const float perkCardX[2] = {-530.0f, 530.0f};
-        const float perkCardY[2] = {-215.0f, 195.0f};
-        const int coins = PowerUpManager::Get().GetCoins();
-        const float pulse = 0.5f + 0.5f * std::sin(m_previewAnimTime * 5.5f);
-        const uint8_t glowAlpha = static_cast<uint8_t>(175.0f + pulse * 80.0f);
-
-        for (int i = 0; i < 4; ++i)
-        {
-            const EndlessPerkType perk = static_cast<EndlessPerkType>(i);
-            const int lvl = ProfileManager::Get().GetEndlessPerkLevel(perk);
-            const int maxLvl = ProfileManager::Get().GetEndlessPerkMaxLevel(perk);
-            if (lvl < maxLvl && coins >= ProfileManager::Get().GetEndlessPerkUpgradeCost(perk))
-            {
-                const float cx = screenCenterX + perkCardX[i % 2];
-                const float cy = screenCenterY + perkCardY[i / 2] + 122.0f;
-                context.Render.DrawRectangleOutline(426.0f, 60.0f, Transform2D{Vector2f{cx, cy}},
-                    Color{92, 255, 168, glowAlpha}, 2.8f);
-            }
         }
     }
 

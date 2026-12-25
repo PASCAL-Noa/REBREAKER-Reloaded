@@ -285,6 +285,9 @@ private:
     Entity  m_inspectorCurTierText = NULL_ENTITY;
     Entity  m_inspectorNextTierText = NULL_ENTITY;
     Entity  m_inspectorUpgradeBtn = NULL_ENTITY;
+    std::array<Entity, 3> m_inspectorStatBtns{NULL_ENTITY, NULL_ENTITY, NULL_ENTITY};
+    uint32_t m_workshopModuleCardTexId = 0;
+    uint32_t m_workshopUpgradeBtnTexId = 0;
     Entity  m_inspectorDescBtn = NULL_ENTITY;
     Entity  m_inspectorTierCostText = NULL_ENTITY;
 
