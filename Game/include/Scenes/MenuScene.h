@@ -29,7 +29,7 @@ struct StarParticle
 enum class ChannelType : int
 {
     Campaign = 0,
-    LevelSelect,
+    MiniGames,
     EndlessMode,
     Workshop,
     LevelMaker,
@@ -196,10 +196,11 @@ private:
     void    InitTVChannels();
     void    InitCampaignPreviewLevel();
     void    UpdateCampaignPreviewSimulation(float dt);
+    void    UpdateMiniGamesPreviewSimulation(float dt);
     void    UpdateProfilePreviewSimulation(float dt, GameContext& context);
     void    UpdateMusicParticles(float dt);
     void    RenderCampaignPreview(GameContext& context, const Vector2f& pos, float sc, bool isZoomed) const;
-    void    RenderStageSelectPreview(GameContext& context, const Vector2f& pos, float w, float h, bool isZoomed) const;
+    void    RenderMiniGamesPreview(GameContext& context, const Vector2f& pos, float w, float h, bool isZoomed) const;
     void    RenderLevelEditorPreview(GameContext& context, const Vector2f& pos, float w, float h, bool isZoomed) const;
     void    RenderStrixVaultPreview(GameContext& context, const Vector2f& pos, float w, float h, bool isZoomed) const;
     void    RenderProfilePreview(GameContext& context, const Vector2f& pos, float w, float h, bool isZoomed) const;
@@ -265,6 +266,9 @@ private:
     Entity  m_leaderboardAccentLine = NULL_ENTITY;
     Entity  m_leaderboardCampaignTabBtn = NULL_ENTITY;
     Entity  m_leaderboardEndlessTabBtn = NULL_ENTITY;
+    Entity  m_leaderboardSurvivorTabBtn = NULL_ENTITY;
+    Entity  m_leaderboardCrashBallTabBtn = NULL_ENTITY;
+    Entity  m_leaderboardLockedMsgText = NULL_ENTITY;
     std::array<Entity, 5> m_leaderboardColHeaders{};
     std::array<LeaderboardRowWidgets, LeaderboardManager::MAX_ENTRIES> m_leaderboardRows{};
     Entity  m_debugCanvas = NULL_ENTITY;
@@ -365,6 +369,8 @@ private:
     };
     bool                               m_storyCutsceneActive = false;
     float                              m_storyCutsceneTime = 0.0f;
+    bool                               m_miniGamesCutsceneActive = false;
+    float                              m_miniGamesCutsceneTime = 0.0f;
     int                                m_storyLastSubBiome = 0; // 0: Neon City, 1: Orbital Ascent, 2: Deep Space
     float                              m_storyParallaxScroll = 0.0f;
     std::vector<StoryPreviewShockwave> m_storyShockwaves;

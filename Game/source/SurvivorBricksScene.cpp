@@ -1,7 +1,9 @@
 #include "Scenes/SurvivorBricksScene.h"
 #include "UI/UIHelpers.h"
 #include "Scenes/MenuScene.h"
+#include "Scenes/MiniGamesScene.h"
 #include "Core/GameContext.h"
+#include "Core/ProfileManager.h"
 #include "Core/SceneManager.h"
 #include "Core/InputManager.h"
 #include "Graphics/Renderer.h"
@@ -83,8 +85,8 @@ void SurvivorBricksScene::OnInit(GameContext& context)
     m_sfxDashLaunch = context.Resources.LoadResource("Resources/audio/sfx/z1_dasher_launch.wav");
     m_sfxClick = context.Resources.LoadResource("Resources/audio/sfx/ui_click.wav");
 
-    // Start in Phase 1: 10-second fake bug / pixel noise sequence!
-    m_phase = Phase::GlitchNoise;
+    // Start in Phase 1 (10s glitch intro) on secret code, or jump straight to TitleReveal when launched from Mini-Games
+    m_phase = m_skipGlitchIntro ? Phase::TitleReveal : Phase::GlitchNoise;
     m_phaseTimer = 0.0f;
     m_totalTime = 0.0f;
     m_glitchSfxCooldown = 0.05f;
@@ -93,8 +95,15 @@ void SurvivorBricksScene::OnInit(GameContext& context)
     context.Audio.StopMusic();
     context.Audio.ResetMusicPitch();
 
-    if (m_sfxStatic != 0) context.Audio.PlaySfx(m_sfxStatic, 85.0f, 0.90f);
-    if (m_sfxSwitch != 0) context.Audio.PlaySfx(m_sfxSwitch, 80.0f, 0.55f);
+    if (!m_skipGlitchIntro)
+    {
+        if (m_sfxStatic != 0) context.Audio.PlaySfx(m_sfxStatic, 85.0f, 0.90f);
+        if (m_sfxSwitch != 0) context.Audio.PlaySfx(m_sfxSwitch, 80.0f, 0.55f);
+    }
+    else
+    {
+        InitPlaylist(context);
+    }
 
     ResetRunState();
 }
@@ -252,6 +261,8 @@ void SurvivorBricksScene::ResetRunState()
     m_shockwaves.clear();
     m_lightningVfx.clear();
     m_uiChoice = 0;
+    m_lastSubmittedRank = -1;
+    m_isNewBest = false;
 }
 
 void SurvivorBricksScene::OnUpdate(float dt, GameContext& context)
@@ -458,8 +469,28 @@ void SurvivorBricksScene::DamagePlayer(GameContext& context)
     {
         m_phase = Phase::GameOver;
         m_uiChoice = 0;
+        SubmitRunToLeaderboard();
         if (m_sfxFireExplode != 0) context.Audio.PlaySfx(m_sfxFireExplode, 95.0f, 0.75f);
     }
+}
+
+void SurvivorBricksScene::SubmitRunToLeaderboard()
+{
+    m_leaderboard.Load();
+    const std::string playerName = ProfileManager::Get().GetUsername();
+    uint32_t prevBest = 0;
+    const int prevIdx = m_leaderboard.FindPlayerRankIndex(playerName, LeaderboardCategory::SurvivorBricks);
+    if (prevIdx >= 0)
+    {
+        const auto& entries = m_leaderboard.GetSurvivorEntries();
+        if (static_cast<size_t>(prevIdx) < entries.size())
+        {
+            prevBest = entries[static_cast<size_t>(prevIdx)].Score;
+        }
+    }
+
+    m_lastSubmittedRank = m_leaderboard.AddSurvivorEntry(playerName, m_score, m_playerLevel, m_kills, m_survivalTime);
+    m_isNewBest = (m_score > 0u) && (prevIdx < 0 || m_score > prevBest);
 }
 
 void SurvivorBricksScene::UpdateGameplay(float dt, GameContext& context)
@@ -1423,7 +1454,7 @@ void SurvivorBricksScene::UpdateGameOverInput(GameContext& context)
     for (int i = 0; i < 2; ++i)
     {
         const float cx = view.X * 0.5f + (i == 0 ? -190.0f : 190.0f);
-        const float cy = view.Y * 0.72f;
+        const float cy = view.Y * 0.81f;
         if (std::abs(mx - cx) <= 155.0f && std::abs(my - cy) <= 34.0f)
         {
             m_uiChoice = i;
@@ -1468,7 +1499,14 @@ void SurvivorBricksScene::ExitToMenu(GameContext& context)
     m_playlist.Clear();
     if (m_sfxClick != 0) context.Audio.PlaySfx(m_sfxClick, 70.0f);
     context.Audio.FadeToMusic("Resources/audio/music/Game-menu.ogg", 0.7f, AudioMixer::kNominalMusicLevel, true);
-    context.Scenes.LoadSceneWithTransition<MenuScene>(SceneTransitionType::StaticSnow, 0.6f);
+    if (m_skipGlitchIntro)
+    {
+        context.Scenes.LoadSceneWithTransition<MiniGamesScene>(SceneTransitionType::StaticSnow, 0.55f);
+    }
+    else
+    {
+        context.Scenes.LoadSceneWithTransition<MenuScene>(SceneTransitionType::StaticSnow, 0.6f);
+    }
 }
 
 void SurvivorBricksScene::OnRender(GameContext& context)
@@ -1988,24 +2026,69 @@ void SurvivorBricksScene::RenderPauseOverlay(GameContext& context) const
 void SurvivorBricksScene::RenderGameOverOverlay(GameContext& context) const
 {
     const Vector2f view = context.Render.GetLogicalViewSize();
-    context.Render.DrawRectangle(view.X, view.Y, Transform2D{view * 0.5f}, Color{8, 4, 14, 220});
-    context.Render.DrawTextCentered("GAME OVER", m_fontId, 104.0f,
-                                    Transform2D{Vector2f{view.X * 0.5f, view.Y * 0.24f}}, Color{255, 65, 95, 255});
-    context.Render.DrawTextCentered("SURVIVOR BRICKS.io", m_fontId, 42.0f,
-                                    Transform2D{Vector2f{view.X * 0.5f, view.Y * 0.34f}}, Color{95, 235, 255, 245});
+    const float cx = view.X * 0.5f;
+    context.Render.DrawRectangle(view.X, view.Y, Transform2D{view * 0.5f}, Color{8, 4, 14, 224});
+    context.Render.DrawTextCentered("GAME OVER", m_fontId, 96.0f,
+                                    Transform2D{Vector2f{cx, view.Y * 0.15f}}, Color{255, 65, 95, 255});
+    context.Render.DrawTextCentered("SURVIVOR BRICKS.io", m_fontId, 38.0f,
+                                    Transform2D{Vector2f{cx, view.Y * 0.24f}}, Color{95, 235, 255, 245});
 
     const std::string stats = "TIME " + FormatSurvivalTime(m_survivalTime) +
                               "   |   LVL " + std::to_string(m_playerLevel) +
                               "   |   KILLS " + std::to_string(m_kills) +
                               "   |   SCORE " + std::to_string(m_score);
-    context.Render.DrawTextCentered(stats, m_fontId, 40.0f,
-                                    Transform2D{Vector2f{view.X * 0.5f, view.Y * 0.50f}}, Color{255, 230, 120, 255});
+    context.Render.DrawTextCentered(stats, m_fontId, 38.0f,
+                                    Transform2D{Vector2f{cx, view.Y * 0.33f}}, Color{255, 230, 120, 255});
+
+    // Leaderboard rank & personal best badge
+    if (m_lastSubmittedRank > 0)
+    {
+        const float pulse = 0.5f + 0.5f * std::sin(m_totalTime * 6.0f);
+        const std::string badge = m_isNewBest
+            ? ("NEW PERSONAL BEST!   RANK #" + std::to_string(m_lastSubmittedRank))
+            : ("LEADERBOARD RANK #" + std::to_string(m_lastSubmittedRank) + "  (" + ProfileManager::Get().GetUsername() + ")");
+        const Color badgeCol = m_isNewBest
+            ? Color{255, 225, 85, static_cast<uint8_t>(210 + 45 * pulse)}
+            : Color{110, 245, 210, 240};
+        context.Render.DrawTextCentered(badge, m_fontId, 30.0f,
+                                        Transform2D{Vector2f{cx, view.Y * 0.41f}}, badgeCol);
+    }
+
+    // Compact Top-3 Mini-Leaderboard Panel
+    const float boardW = 740.0f;
+    const float boardH = 210.0f;
+    const Vector2f boardCenter{cx, view.Y * 0.58f};
+    context.Render.DrawRectangle(boardW, boardH, Transform2D{boardCenter}, Color{12, 18, 34, 238});
+    context.Render.DrawRectangleOutline(boardW, boardH, Transform2D{boardCenter}, Color{85, 225, 255, 200}, 2.0f);
+    context.Render.DrawTextCentered("TOP SURVIVORS", m_fontId, 26.0f,
+                                    Transform2D{boardCenter + Vector2f{0.0f, -78.0f}}, Color{95, 238, 255, 255});
+
+    const auto& entries = m_leaderboard.GetSurvivorEntries();
+    const int playerRankIdx = m_leaderboard.FindPlayerRankIndex(ProfileManager::Get().GetUsername(), LeaderboardCategory::SurvivorBricks);
+    for (int i = 0; i < 3 && static_cast<size_t>(i) < entries.size(); ++i)
+    {
+        const auto& e = entries[static_cast<size_t>(i)];
+        const bool has = (e.Name != "---");
+        const bool isMe = has && (i == playerRankIdx);
+        const float ry = boardCenter.Y - 32.0f + static_cast<float>(i) * 48.0f;
+        context.Render.DrawRectangle(boardW - 28.0f, 38.0f, Transform2D{Vector2f{cx, ry}},
+                                     isMe ? Color{24, 78, 96, 230} : Color{18, 26, 46, 195});
+        const Color col = isMe ? Color{105, 255, 205, 255}
+                        : (i == 0 ? Colors::Gold : (i == 1 ? Color{225, 232, 248, 255} : Color{220, 148, 84, 255}));
+        context.Render.DrawText("#" + std::to_string(i + 1), m_fontId, 24.0f, Transform2D{Vector2f{cx - 332.0f, ry - 14.0f}}, col);
+        context.Render.DrawText(has ? e.Name : "---", m_fontId, 24.0f, Transform2D{Vector2f{cx - 260.0f, ry - 14.0f}}, has ? col : Color{110, 122, 145, 180});
+        const std::string detail = has
+            ? ("LVL " + std::to_string(std::max(1, e.Level)) + "   " + LeaderboardManager::FormatSurvivalTime(e.SurvivalTime) + "   " + std::to_string(e.Kills) + " KO")
+            : "---";
+        context.Render.DrawText(detail, m_fontId, 21.0f, Transform2D{Vector2f{cx - 10.0f, ry - 12.0f}}, has ? Color{165, 230, 255, 235} : Color{110, 122, 145, 180});
+        context.Render.DrawText(has ? std::to_string(e.Score) : "0", m_fontId, 24.0f, Transform2D{Vector2f{cx + 245.0f, ry - 14.0f}}, has ? col : Color{110, 122, 145, 180});
+    }
 
     const char* labels[2] = {"RETRY", "QUIT"};
     for (int i = 0; i < 2; ++i)
     {
         const bool sel = (i == m_uiChoice);
-        const Vector2f bp{view.X * 0.5f + (i == 0 ? -190.0f : 190.0f), view.Y * 0.72f};
+        const Vector2f bp{cx + (i == 0 ? -190.0f : 190.0f), view.Y * 0.81f};
         context.Render.DrawRectangle(310.0f, 68.0f, Transform2D{bp}, sel ? Color{36, 54, 86, 250} : Color{18, 24, 42, 240});
         context.Render.DrawRectangleOutline(310.0f, 68.0f, Transform2D{bp},
                                             sel ? Colors::White : (i == 0 ? Color{85, 235, 175, 220} : Color{255, 85, 105, 220}),

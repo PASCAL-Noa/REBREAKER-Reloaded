@@ -6,6 +6,7 @@
 #include "Scenes/AchievementScene.h"
 #include "Scenes/IntroScene.h"
 #include "Scenes/MenuScene.h"
+#include "Scenes/MiniGamesScene.h"
 #include "Scenes/GameScene.h"
 #include "Scenes/StoryScene.h"
 #include "Scenes/StoryMapScene.h"
@@ -196,7 +197,12 @@ bool Application::RunSmokeTest()
     stepFrames(60);
     std::cout << "[SmokeTest] AchievementScene active and running stably!" << std::endl;
 
-    // Step 2: Launch Campaign World Map (StoryMapScene) and StoryScene with transition
+    // Step 2: Launch MiniGamesScene (Channel 02) & Campaign World Map (StoryMapScene)
+    std::cout << "[SmokeTest] Triggering transition to MiniGamesScene (CH 02 Mini-Games Vault)..." << std::endl;
+    m_context.Scenes.LoadSceneWithTransition<MiniGamesScene>(SceneTransitionType::StaticSnow, 0.55f);
+    stepFrames(60);
+    std::cout << "[SmokeTest] MiniGamesScene active and running stably!" << std::endl;
+
     std::cout << "[SmokeTest] Triggering transition to StoryMapScene (Campaign Overworld)..." << std::endl;
     m_context.Scenes.LoadSceneWithTransition<StoryMapScene>(SceneTransitionType::StaticSnow, 0.55f);
     stepFrames(60);
