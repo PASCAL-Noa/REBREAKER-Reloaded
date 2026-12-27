@@ -100,6 +100,7 @@ struct AudioMixer::Impl
 
     MusicTrack activeTrack;
     MusicTrack fadingTrack;
+    bool isMusicPaused = false;
 
     float masterVolume = 100.0f;
     float sfxVolume = 100.0f;
@@ -961,6 +962,46 @@ void AudioMixer::StopAll() const
 {
     StopSfx();
     StopMusic();
+}
+
+void AudioMixer::PauseMusic() const
+{
+    if (!mp_impl) return;
+    mp_impl->isMusicPaused = true;
+    for (MusicTrack* track : {&mp_impl->activeTrack, &mp_impl->fadingTrack})
+    {
+        if (track->music && track->music->getStatus() == sf::SoundSource::Status::Playing)
+        {
+            track->music->pause();
+        }
+    }
+}
+
+void AudioMixer::ResumeMusic() const
+{
+    if (!mp_impl) return;
+    mp_impl->isMusicPaused = false;
+    mp_impl->duckingHoldTimer = 0.0f;
+    mp_impl->duckingMultiplier = 1.0f;
+    for (MusicTrack* track : {&mp_impl->activeTrack, &mp_impl->fadingTrack})
+    {
+        if (track->music && track->music->getStatus() == sf::SoundSource::Status::Paused)
+        {
+            track->music->play();
+        }
+    }
+    mp_impl->ReapplyMusicVolumes();
+    mp_impl->ReapplySfxVolumes();
+}
+
+bool AudioMixer::IsMusicPaused() const
+{
+    if (!mp_impl) return false;
+    if (mp_impl->activeTrack.music && mp_impl->activeTrack.music->getStatus() == sf::SoundSource::Status::Paused)
+    {
+        return true;
+    }
+    return mp_impl->isMusicPaused;
 }
 
 bool AudioMixer::IsMusicPlaying() const

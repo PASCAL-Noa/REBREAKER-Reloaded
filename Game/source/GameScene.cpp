@@ -525,8 +525,10 @@ void GameScene::OnInit(GameContext& context)
     m_lives = PlayerPrefs::GetInt("Lives", 3);
 
     int startLevel = PlayerPrefs::GetInt("SelectedLevel", 0);
-    PlayerPrefs::SetInt("SelectedLevel", 0);
-    PlayerPrefs::Save();
+    if (startLevel != 0)
+    {
+        PlayerPrefs::SetInt("SelectedLevel", 0);
+    }
     LoadLevel(startLevel, false);
 
     mp_state_machine = std::make_unique<StateMachine<GameScene>>(this, 6);
@@ -787,7 +789,7 @@ void GameScene::OnUpdate(const float dt, GameContext& context)
         }
     }
 
-    if (m_musicEnabled && currentState != static_cast<int>(SceneState::Paused) &&
+    if (m_musicEnabled &&
         currentState != static_cast<int>(SceneState::GameOver) &&
         currentState != static_cast<int>(SceneState::Victory))
     {

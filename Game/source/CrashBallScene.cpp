@@ -418,7 +418,7 @@ void CrashBallScene::OnUpdate(float dt, GameContext& context)
     const float clampedDt = std::min(dt, 0.05f);
     m_totalTime += clampedDt;
 
-    if (m_playlistStarted && (m_phase == Phase::TitleReveal || m_phase == Phase::Playing))
+    if (m_playlistStarted && (m_phase == Phase::TitleReveal || m_phase == Phase::Playing || m_phase == Phase::Paused))
     {
         m_playlist.Update(context);
     }
