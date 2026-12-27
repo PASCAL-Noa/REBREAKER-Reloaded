@@ -100,14 +100,19 @@ bool Window::PollEvents(InputManager& input, Renderer* renderer)
     }
 
     const sf::Vector2i mousePos = sf::Mouse::getPosition(m_window);
-    if (renderer)
+    if (!m_hasLastPhysicalMousePos || mousePos != m_lastPhysicalMousePos)
     {
-        const Vector2f logicalPos = renderer->MapPixelToCoords(Vector2f{static_cast<float>(mousePos.x), static_cast<float>(mousePos.y)});
-        input.SetMousePosition(logicalPos.X, logicalPos.Y);
-    }
-    else
-    {
-        input.SetMousePosition(static_cast<float>(mousePos.x), static_cast<float>(mousePos.y));
+        m_lastPhysicalMousePos = mousePos;
+        m_hasLastPhysicalMousePos = true;
+        if (renderer)
+        {
+            const Vector2f logicalPos = renderer->MapPixelToCoords(Vector2f{static_cast<float>(mousePos.x), static_cast<float>(mousePos.y)});
+            input.SetMousePosition(logicalPos.X, logicalPos.Y);
+        }
+        else
+        {
+            input.SetMousePosition(static_cast<float>(mousePos.x), static_cast<float>(mousePos.y));
+        }
     }
 
     return true;
@@ -171,7 +176,18 @@ void Window::ApplyConfig(const WindowConfig &config)
     m_window.setView(sf::View(sf::FloatRect({0.f, 0.f}, {static_cast<float>(actualSize.x), static_cast<float>(actualSize.y)})));
     m_window.setFramerateLimit(0);
     m_window.setVerticalSyncEnabled(m_config.VSync);
+    m_window.setMouseCursorVisible(m_mouseCursorVisible);
+    m_hasLastPhysicalMousePos = false;
     (void)m_window.setActive(true);
+}
+
+void Window::SetMouseCursorVisible(bool visible)
+{
+    m_mouseCursorVisible = visible;
+    if (m_window.isOpen())
+    {
+        m_window.setMouseCursorVisible(visible);
+    }
 }
 
 const WindowConfig& Window::GetConfig() const

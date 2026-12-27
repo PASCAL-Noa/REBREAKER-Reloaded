@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <cstdint>
 #include <vector>
 #include <string>
@@ -55,6 +56,12 @@ private:
     Entity              m_cheatsCanvas = NULL_ENTITY;
     Entity              m_activeTabCanvas = NULL_ENTITY;
     Entity              m_cheatsTabBtn = NULL_ENTITY;
+    Entity              m_cheatTextInput = NULL_ENTITY;
+    Entity              m_cheatOskHintText = NULL_ENTITY;
+    std::array<Entity, 40> m_cheatOskButtons{};
+    int                 m_cheatOskRow = 1;
+    int                 m_cheatOskCol = 0;
+    bool                m_cheatOskWasActive = false;
 
     // Audio Tab Widgets
     Entity              m_audioDeviceBtn = NULL_ENTITY;

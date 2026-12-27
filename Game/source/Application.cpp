@@ -14,6 +14,7 @@
 #include "Scenes/EditorScene.h"
 #include "Scenes/RobostockScene.h"
 #include "Scenes/ProfileScene.h"
+#include "Data/Vertex.h"
 #include <algorithm>
 #include <iostream>
 
@@ -116,7 +117,56 @@ void Application::Init()
     m_context.Rules.RegisterRule(Rule::Gameplay::EndlessCreepingCeiling, "Endless: Creeping Ceiling", PlayerPrefs::GetBool("EnableCreepingCeiling", true), RuleAccess::Public);
     m_context.Rules.RegisterRule(Rule::Gameplay::ManualOverride, "Gamerules Manual Override", PlayerPrefs::GetBool("GamerulesManualOverride", false), RuleAccess::Public);
 
+    m_window.SetMouseCursorVisible(false);
     IntroScene::Launch(m_sceneManager);
+}
+
+void Application::RenderCustomCursor()
+{
+    m_renderer.ResetCamera();
+    auto [mx, my] = m_inputManager.GetMousePosition();
+    const Vector2f tip{mx, my};
+    const bool pressed = m_inputManager.IsMouseButtonDown(MouseButton::Left) ||
+                         m_inputManager.IsJoystickButtonDown(0, 0);
+    const float sc = pressed ? 0.88f : 1.0f;
+
+    // Outer dark shadow silhouette for high contrast on both dark space & bright UI panels
+    const Vector2f p0 = tip;
+    const Vector2f p1 = tip + Vector2f{0.0f, 25.0f * sc};
+    const Vector2f p2 = tip + Vector2f{7.0f * sc, 18.5f * sc};
+    const Vector2f p3 = tip + Vector2f{18.0f * sc, 18.5f * sc};
+    const Vector2f shadowOff{2.0f, 2.5f};
+
+    const std::vector<Vertex> shadowVerts = {
+        Vertex{p0.X + shadowOff.X, p0.Y + shadowOff.Y, Color{4, 8, 16, 175}, 0.0f, 0.0f},
+        Vertex{p1.X + shadowOff.X, p1.Y + shadowOff.Y, Color{4, 8, 16, 175}, 0.0f, 0.0f},
+        Vertex{p2.X + shadowOff.X, p2.Y + shadowOff.Y, Color{4, 8, 16, 175}, 0.0f, 0.0f},
+        Vertex{p0.X + shadowOff.X, p0.Y + shadowOff.Y, Color{4, 8, 16, 175}, 0.0f, 0.0f},
+        Vertex{p2.X + shadowOff.X, p2.Y + shadowOff.Y, Color{4, 8, 16, 175}, 0.0f, 0.0f},
+        Vertex{p3.X + shadowOff.X, p3.Y + shadowOff.Y, Color{4, 8, 16, 175}, 0.0f, 0.0f}
+    };
+    m_renderer.DrawVertices(shadowVerts, PrimitiveType::Triangles);
+
+    // Main REBREAKER cyber-arcade cursor body (white tip -> cyan / gold accent)
+    const Color bodyCol = pressed ? Color{255, 225, 95, 255} : Color{95, 238, 255, 255};
+    const Color tailCol = pressed ? Color{255, 165, 55, 255} : Color{40, 175, 235, 255};
+    const std::vector<Vertex> bodyVerts = {
+        Vertex{p0.X, p0.Y, Colors::White, 0.0f, 0.0f},
+        Vertex{p1.X, p1.Y, tailCol, 0.0f, 0.0f},
+        Vertex{p2.X, p2.Y, bodyCol, 0.0f, 0.0f},
+        Vertex{p0.X, p0.Y, Colors::White, 0.0f, 0.0f},
+        Vertex{p2.X, p2.Y, bodyCol, 0.0f, 0.0f},
+        Vertex{p3.X, p3.Y, tailCol, 0.0f, 0.0f}
+    };
+    m_renderer.DrawVertices(bodyVerts, PrimitiveType::Triangles);
+
+    // Crisp outer rim + glowing tip pip
+    const Color rimCol = pressed ? Color{255, 245, 180, 255} : Color{225, 250, 255, 245};
+    m_renderer.DrawLine(p0, p1, rimCol, 1.8f);
+    m_renderer.DrawLine(p1, p2, rimCol, 1.8f);
+    m_renderer.DrawLine(p2, p3, rimCol, 1.8f);
+    m_renderer.DrawLine(p3, p0, rimCol, 1.8f);
+    m_renderer.DrawCircle(pressed ? 3.2f : 2.2f, Transform2D{p0}, Colors::White);
 }
 
 void Application::Run()
@@ -142,6 +192,7 @@ void Application::Run()
         m_cheatManager.Render(m_renderer);
         m_achievementToast.Render(m_renderer);
         m_saveIndicator.Render(m_renderer);
+        RenderCustomCursor();
         m_renderer.EndDraw(m_sceneManager.GetPostProcessShader(), m_sceneManager.GetPostProcessParams());
     }
 

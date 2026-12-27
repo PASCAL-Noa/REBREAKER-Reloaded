@@ -673,19 +673,46 @@ void EditorScene::OnUpdate(float dt, GameContext& context)
         camera.Rotation = 0.0f;
         context.Render.SetCamera(camera);
 
-        // Gamepad virtual cursor in Edit Mode (Left Stick moves cursor across grid, toolbar, palette & inspector)
-        if (context.Input.IsJoystickConnected(0) && !m_loadModalOpen && m_textModalMode == EditorTextModalMode::None)
+        // Gamepad virtual cursor in Edit Mode (persists last position when stick returns to neutral;
+        // only yields to mouse when actual physical mouse movement occurs)
+        if (m_textModalMode == EditorTextModalMode::None)
         {
-            const float gpX = context.Input.GetGamepadMoveX();
-            const float gpY = context.Input.GetGamepadMoveY();
-            if (std::abs(gpX) > 0.05f || std::abs(gpY) > 0.05f)
+            const Vector2f viewSize = context.Render.GetLogicalViewSize();
+            auto [mx, my] = context.Input.GetMousePosition();
+            if (!m_virtualCursorInitialized)
             {
-                const Vector2f viewSize = context.Render.GetLogicalViewSize();
-                auto [curX, curY] = context.Input.GetMousePosition();
-                const float speed = context.Input.IsGamepadRightTriggerActive() ? 1150.0f : 720.0f;
-                const float nx = std::clamp(curX + gpX * speed * dt, 0.0f, viewSize.X);
-                const float ny = std::clamp(curY + gpY * speed * dt, 0.0f, viewSize.Y);
-                context.Input.SetMousePosition(nx, ny);
+                m_virtualCursorPos = Vector2f{mx, my};
+                m_virtualCursorInitialized = true;
+            }
+            else if (std::abs(mx - m_virtualCursorPos.X) > 0.5f || std::abs(my - m_virtualCursorPos.Y) > 0.5f)
+            {
+                // Real mouse movement overrides virtual cursor seamlessly
+                m_virtualCursorPos = Vector2f{mx, my};
+                m_usingGamepadCursor = false;
+            }
+
+            if (context.Input.IsJoystickConnected(0))
+            {
+                const float gpX = context.Input.GetGamepadMoveX();
+                const float gpY = context.Input.GetGamepadMoveY();
+                if (std::abs(gpX) > 0.05f || std::abs(gpY) > 0.05f)
+                {
+                    const float speed = context.Input.IsGamepadRightTriggerActive() ? 1150.0f : 720.0f;
+                    m_virtualCursorPos.X = std::clamp(m_virtualCursorPos.X + gpX * speed * dt, 0.0f, viewSize.X);
+                    m_virtualCursorPos.Y = std::clamp(m_virtualCursorPos.Y + gpY * speed * dt, 0.0f, viewSize.Y);
+                    m_usingGamepadCursor = true;
+                }
+                if (m_usingGamepadCursor)
+                {
+                    context.Input.SetMousePosition(m_virtualCursorPos.X, m_virtualCursorPos.Y);
+                }
+
+                // Right Stick vertical scrolling across Palette, Inspector, Event Queue & Load Modal
+                const float rsY = context.Input.GetGamepadRightStickY();
+                if (std::abs(rsY) > 0.25f)
+                {
+                    context.Input.SetMouseWheelDelta(-rsY * dt * 10.0f);
+                }
             }
         }
 
@@ -792,16 +819,20 @@ void EditorScene::OnRender(GameContext& context)
         {
             RenderTextModal(context);
         }
-        else if (context.Input.IsJoystickConnected(0))
+        else if (m_usingGamepadCursor)
         {
-            // Render crisp gamepad virtual cursor reticle in Edit Mode
+            // Subtle precision reticle ring around the global custom cursor when steering with gamepad
             auto [mx, my] = context.Input.GetMousePosition();
             const Vector2f cursorWorld{mx - viewSize.X * 0.5f, my - viewSize.Y * 0.5f};
-            context.Render.DrawCircleOutline(11.0f, Transform2D{cursorWorld}, Color{85, 240, 255, 235}, 2.2f);
-            context.Render.DrawLine(cursorWorld + Vector2f{-17.0f, 0.0f}, cursorWorld + Vector2f{-6.0f, 0.0f}, Color{85, 240, 255, 235}, 2.0f);
-            context.Render.DrawLine(cursorWorld + Vector2f{6.0f, 0.0f}, cursorWorld + Vector2f{17.0f, 0.0f}, Color{85, 240, 255, 235}, 2.0f);
-            context.Render.DrawLine(cursorWorld + Vector2f{0.0f, -17.0f}, cursorWorld + Vector2f{0.0f, -6.0f}, Color{85, 240, 255, 235}, 2.0f);
-            context.Render.DrawLine(cursorWorld + Vector2f{0.0f, 6.0f}, cursorWorld + Vector2f{0.0f, 17.0f}, Color{85, 240, 255, 235}, 2.0f);
+            context.Render.DrawCircleOutline(14.0f, Transform2D{cursorWorld}, Color{85, 240, 255, 165}, 1.8f);
+
+            // Compact bottom gamepad shortcut legend
+            const Vector2f barPos{0.0f, viewSize.Y * 0.5f - 18.0f};
+            context.Render.DrawRectangle(920.0f, 28.0f, Transform2D{barPos}, Color{8, 14, 26, 215});
+            context.Render.DrawRectangleOutline(920.0f, 28.0f, Transform2D{barPos}, Color{85, 225, 255, 165}, 1.2f);
+            context.Render.DrawTextCentered(
+                "[LS] MOVE  |  [RT] FAST  |  [RS] SCROLL  |  [A] CLICK  |  [X] ERASE  |  [RB] TOOL  |  [LB] UNDO  |  [Y] SAVE  |  [START] PLAY  |  [B] BACK",
+                m_fontId, 14.5f, Transform2D{barPos}, Color{190, 235, 255, 240});
         }
     }
 }
@@ -1192,7 +1223,7 @@ void EditorScene::HandleTextModalInput(GameContext& context)
         m_textModalBuffer.pop_back();
     }
 
-    if (context.Input.IsKeyPress(KeyCode::Enter) || context.Input.IsJoystickButtonPress(0, 0) || context.Input.IsJoystickButtonPress(0, 7))
+    if (context.Input.IsKeyPress(KeyCode::Enter) || context.Input.IsJoystickButtonPress(0, 7))
     {
         ConfirmTextModal(context);
         return;
@@ -1205,14 +1236,88 @@ void EditorScene::HandleTextModalInput(GameContext& context)
         return;
     }
 
+    // Console Virtual On-Screen Keyboard (OSK) — active ONLY when a gamepad is connected
+    if (context.Input.IsJoystickConnected(0))
+    {
+        constexpr int kOskRows = 4;
+        constexpr int kOskCols = 10;
+        const bool isAzerty = (PlayerPrefs::GetString("KeyboardLayout", "AZERTY") == "AZERTY");
+        const char* const* oskRows = nullptr;
+        static constexpr const char* kAzertyRows[4] = {
+            "1234567890",
+            "AZERTYUIOP",
+            "QSDFGHJKLM",
+            "WXCVBN-_ <"
+        };
+        static constexpr const char* kQwertyRows[4] = {
+            "1234567890",
+            "QWERTYUIOP",
+            "ASDFGHJKL-",
+            "ZXCVBNM_ <"
+        };
+        oskRows = isAzerty ? kAzertyRows : kQwertyRows;
+
+        if (context.Input.IsMenuLeftTriggered())
+        {
+            m_oskCol = (m_oskCol + kOskCols - 1) % kOskCols;
+            if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 11.0f, 1.15f);
+        }
+        else if (context.Input.IsMenuRightTriggered())
+        {
+            m_oskCol = (m_oskCol + 1) % kOskCols;
+            if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 11.0f, 1.15f);
+        }
+        if (context.Input.IsMenuUpTriggered())
+        {
+            m_oskRow = (m_oskRow + kOskRows - 1) % kOskRows;
+            if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 11.0f, 1.05f);
+        }
+        else if (context.Input.IsMenuDownTriggered())
+        {
+            m_oskRow = (m_oskRow + 1) % kOskRows;
+            if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 11.0f, 1.05f);
+        }
+
+        // [A] presses selected OSK key
+        if (context.Input.IsJoystickButtonPress(0, 0))
+        {
+            const char key = oskRows[m_oskRow][m_oskCol];
+            if (key == '<')
+            {
+                if (!m_textModalBuffer.empty()) m_textModalBuffer.pop_back();
+            }
+            else if (m_textModalBuffer.size() < 20)
+            {
+                m_textModalBuffer.push_back(key);
+            }
+            if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 15.0f, 1.2f);
+            return;
+        }
+        // [X] quick backspace, [Y] quick space
+        if (context.Input.IsJoystickButtonPress(0, 2) && !m_textModalBuffer.empty())
+        {
+            m_textModalBuffer.pop_back();
+            if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f, 0.9f);
+            return;
+        }
+        if (context.Input.IsJoystickButtonPress(0, 3) && m_textModalBuffer.size() < 20)
+        {
+            m_textModalBuffer.push_back(' ');
+            if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 14.0f, 1.0f);
+            return;
+        }
+    }
+
     if (context.Input.IsMouseButtonPress(MouseButton::Left))
     {
         const Vector2f viewSize = context.Render.GetLogicalViewSize();
         auto [mx, my] = context.Input.GetMousePosition();
         const Vector2f worldMouse{mx - viewSize.X * 0.5f, my - viewSize.Y * 0.5f};
 
-        const Vector2f okPos{-115.0f, 82.0f};
-        const Vector2f cancelPos{115.0f, 82.0f};
+        const bool hasGamepad = context.Input.IsJoystickConnected(0);
+        const float btnY = hasGamepad ? 196.0f : 82.0f;
+        const Vector2f okPos{-115.0f, btnY};
+        const Vector2f cancelPos{115.0f, btnY};
         const Vector2f btnSz{195.0f, 48.0f};
 
         if (std::abs(worldMouse.X - okPos.X) <= btnSz.X * 0.5f && std::abs(worldMouse.Y - okPos.Y) <= btnSz.Y * 0.5f)
@@ -1243,7 +1348,12 @@ void EditorScene::RenderTextModal(GameContext& context)
 
     context.Render.DrawRectangle(viewSize.X * 1.5f, viewSize.Y * 1.5f, Transform2D{Vector2f{0.0f, 0.0f}}, Color{8, 10, 16, 215});
 
-    const Vector2f modalSize{500.0f, 250.0f};
+    const bool hasGamepad = context.Input.IsJoystickConnected(0);
+    const Vector2f modalSize = hasGamepad ? Vector2f{640.0f, 490.0f} : Vector2f{500.0f, 250.0f};
+    const float headerY = hasGamepad ? -220.0f : -100.0f;
+    const float inputY = hasGamepad ? -145.0f : -8.0f;
+    const float btnY = hasGamepad ? 196.0f : 82.0f;
+
     context.Render.DrawRectangle(modalSize.X, modalSize.Y, Transform2D{Vector2f{0.0f, 0.0f}}, Color{26, 30, 40, 255});
     context.Render.DrawRectangleOutline(modalSize.X, modalSize.Y, Transform2D{Vector2f{0.0f, 0.0f}}, Color{80, 220, 255, 255}, 2.0f);
 
@@ -1252,26 +1362,74 @@ void EditorScene::RenderTextModal(GameContext& context)
     else if (m_textModalMode == EditorTextModalMode::RenameTheme) modalTitle = "RENAME THEME";
 
     // Header + ID Badge
-    context.Render.DrawRectangle(modalSize.X - 4.0f, 46.0f, Transform2D{Vector2f{0.0f, -100.0f}}, Color{36, 42, 56, 255});
-    context.Render.DrawText(modalTitle, m_fontId, 22.0f, Transform2D{Vector2f{-225.0f, -112.0f}}, Color{255, 215, 60, 255});
+    context.Render.DrawRectangle(modalSize.X - 4.0f, 46.0f, Transform2D{Vector2f{0.0f, headerY}}, Color{36, 42, 56, 255});
+    context.Render.DrawText(modalTitle, m_fontId, 22.0f, Transform2D{Vector2f{-modalSize.X * 0.45f, headerY - 12.0f}}, Color{255, 215, 60, 255});
 
-    Vector2f idBadgePos{165.0f, -100.0f};
+    Vector2f idBadgePos{modalSize.X * 0.33f, headerY};
     context.Render.DrawRectangle(120.0f, 28.0f, Transform2D{idBadgePos}, Color{18, 24, 34, 255});
     context.Render.DrawRectangleOutline(120.0f, 28.0f, Transform2D{idBadgePos}, Color{80, 220, 255, 200}, 1.5f);
     context.Render.DrawTextCentered(m_textModalBadge, m_fontId, 18.0f, Transform2D{idBadgePos}, Color{80, 235, 255, 255});
 
     // Input Box
-    Vector2f boxPos{0.0f, -8.0f};
-    context.Render.DrawRectangle(430.0f, 54.0f, Transform2D{boxPos}, Color{14, 17, 24, 255});
-    context.Render.DrawRectangleOutline(430.0f, 54.0f, Transform2D{boxPos}, Color{255, 215, 60, 240}, 2.0f);
+    Vector2f boxPos{0.0f, inputY};
+    context.Render.DrawRectangle(hasGamepad ? 560.0f : 430.0f, 54.0f, Transform2D{boxPos}, Color{14, 17, 24, 255});
+    context.Render.DrawRectangleOutline(hasGamepad ? 560.0f : 430.0f, 54.0f, Transform2D{boxPos}, Color{255, 215, 60, 240}, 2.0f);
 
     const bool blink = (std::fmod(m_pulseTimer * 2.2f, 2.0f) < 1.0f);
     std::string shown = m_textModalBuffer + (blink ? "_" : " ");
     context.Render.DrawTextCentered(shown, m_fontId, 26.0f, Transform2D{boxPos}, Colors::White);
 
+    // Console Virtual On-Screen Keyboard (rendered ONLY when a gamepad is connected)
+    if (hasGamepad)
+    {
+        const bool isAzerty = (PlayerPrefs::GetString("KeyboardLayout", "AZERTY") == "AZERTY");
+        static constexpr const char* kAzertyRows[4] = {
+            "1234567890",
+            "AZERTYUIOP",
+            "QSDFGHJKLM",
+            "WXCVBN-_ <"
+        };
+        static constexpr const char* kQwertyRows[4] = {
+            "1234567890",
+            "QWERTYUIOP",
+            "ASDFGHJKL-",
+            "ZXCVBNM_ <"
+        };
+        const char* const* oskRows = isAzerty ? kAzertyRows : kQwertyRows;
+
+        const float keyW = 50.0f;
+        const float keyH = 44.0f;
+        const float gapX = 6.0f;
+        const float gapY = 8.0f;
+        const float totalW = 10.0f * keyW + 9.0f * gapX;
+        const float startX = -totalW * 0.5f + keyW * 0.5f;
+        const float startY = -74.0f;
+
+        for (int r = 0; r < 4; ++r)
+        {
+            for (int c = 0; c < 10; ++c)
+            {
+                const bool sel = (r == m_oskRow && c == m_oskCol);
+                const Vector2f kp{startX + static_cast<float>(c) * (keyW + gapX), startY + static_cast<float>(r) * (keyH + gapY)};
+                const char ch = oskRows[r][c];
+                const std::string lbl = (ch == ' ') ? "SPC" : ((ch == '<') ? "DEL" : std::string(1, ch));
+
+                context.Render.DrawRectangle(keyW, keyH, Transform2D{kp},
+                    sel ? Color{45, 115, 165, 255} : Color{18, 24, 38, 240});
+                context.Render.DrawRectangleOutline(keyW, keyH, Transform2D{kp},
+                    sel ? Colors::Gold : Color{65, 95, 145, 200}, sel ? 2.4f : 1.2f);
+                context.Render.DrawTextCentered(lbl, m_fontId, (lbl.size() > 1) ? 16.0f : 22.0f,
+                    Transform2D{kp}, sel ? Colors::White : Color{205, 225, 248, 235});
+            }
+        }
+
+        context.Render.DrawTextCentered("[A] TYPE   |   [X] DEL   |   [Y] SPACE   |   [START] CONFIRM   |   [B] CANCEL",
+                                        m_fontId, 16.0f, Transform2D{Vector2f{0.0f, 148.0f}}, Color{155, 215, 255, 225});
+    }
+
     // Confirm / Cancel Buttons
-    const Vector2f okPos{-115.0f, 82.0f};
-    const Vector2f cancelPos{115.0f, 82.0f};
+    const Vector2f okPos{-115.0f, btnY};
+    const Vector2f cancelPos{115.0f, btnY};
     const Vector2f btnSz{195.0f, 48.0f};
     const bool okHover = (std::abs(worldMouse.X - okPos.X) <= btnSz.X * 0.5f && std::abs(worldMouse.Y - okPos.Y) <= btnSz.Y * 0.5f);
     const bool cancelHover = (std::abs(worldMouse.X - cancelPos.X) <= btnSz.X * 0.5f && std::abs(worldMouse.Y - cancelPos.Y) <= btnSz.Y * 0.5f);
@@ -1988,6 +2146,43 @@ void EditorScene::HandleEditorInput(GameContext& context)
         return;
     }
 
+    // Gamepad RB: cycle Paint -> Eraser -> Select tool
+    if (context.Input.IsGamepadRightBumperTriggered())
+    {
+        const EditorTool nextTool = (m_tool == EditorTool::Paint)
+            ? EditorTool::Eraser
+            : ((m_tool == EditorTool::Eraser) ? EditorTool::Select : EditorTool::Paint);
+        SetTool(nextTool);
+        if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 16.0f);
+        return;
+    }
+
+    // Gamepad LT: toggle Left Palette panel
+    if (context.Input.IsGamepadLeftTriggerTriggered())
+    {
+        m_leftPanelOpen = !m_leftPanelOpen;
+        if (m_switchSfxId != 0) context.Audio.PlaySfx(m_switchSfxId, 14.0f);
+        return;
+    }
+
+    // Gamepad L3: toggle Right Inspector panel
+    if (context.Input.IsJoystickButtonPress(0, 8))
+    {
+        m_rightPanelOpen = !m_rightPanelOpen;
+        if (m_switchSfxId != 0) context.Audio.PlaySfx(m_switchSfxId, 14.0f);
+        return;
+    }
+
+    // Gamepad R3: recenter virtual cursor onto the grid center
+    if (context.Input.IsJoystickButtonPress(0, 9))
+    {
+        m_virtualCursorPos = viewSize * 0.5f;
+        m_usingGamepadCursor = true;
+        context.Input.SetMousePosition(m_virtualCursorPos.X, m_virtualCursorPos.Y);
+        if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 12.0f, 1.1f);
+        return;
+    }
+
     // Select tool toggle shortcut [S]
     if (!ctrlDown && context.Input.IsKeyPress(KeyCode::S))
     {
@@ -2043,7 +2238,7 @@ void EditorScene::HandleEditorInput(GameContext& context)
         m_trashCanHovered = (std::abs(worldMouse.X - trashPos.X) <= trashSize.X * 0.5f &&
                              std::abs(worldMouse.Y - trashPos.Y) <= trashSize.Y * 0.5f);
 
-        if (!context.Input.IsMouseButtonDown(MouseButton::Left))
+        if (!leftDown)
         {
             if (m_trashCanHovered)
             {

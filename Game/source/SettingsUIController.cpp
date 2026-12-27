@@ -5,6 +5,7 @@
 #include "System/Window.h"
 #include "ECS/Components/UI/CanvasComponent.h"
 #include "ECS/Components/UI/TextComponent.h"
+#include "ECS/Components/UI/TextInputComponent.h"
 #include "ECS/Components/UI/ButtonComponent.h"
 #include "ECS/Components/UI/PanelComponent.h"
 #include "ECS/Components/UI/RectTransform.h"
@@ -196,6 +197,136 @@ void SettingsUIController::Update(float dt)
             const int nextIdx = nextTab ? ((curIdx + 1) % count) : ((curIdx - 1 + count) % count);
             OpenSettingsTab(tabs[static_cast<size_t>(nextIdx)]);
             if (m_clickSfxId != 0) m_context->Audio.PlaySfx(m_clickSfxId, 24.0f, 1.05f);
+        }
+    }
+
+    // Console Virtual Keyboard (OSK) for the Cheats text input — active ONLY when a gamepad is connected
+    const bool showCheatOsk = IsOpen() && (m_activeTabCanvas == m_cheatsCanvas) && m_context->Input.IsJoystickConnected(0);
+    if (showCheatOsk != m_cheatOskWasActive)
+    {
+        m_cheatOskWasActive = showCheatOsk;
+        for (Entity btn : m_cheatOskButtons)
+        {
+            if (btn != NULL_ENTITY && m_registry->HasComponent<RectTransform>(btn))
+            {
+                m_registry->GetComponent<RectTransform>(btn).IsActive = showCheatOsk;
+            }
+        }
+        if (m_cheatOskHintText != NULL_ENTITY && m_registry->HasComponent<RectTransform>(m_cheatOskHintText))
+        {
+            m_registry->GetComponent<RectTransform>(m_cheatOskHintText).IsActive = showCheatOsk;
+        }
+        if (!m_isRebinding)
+        {
+            UISystem::SetNavigationEnabled(!showCheatOsk);
+        }
+    }
+
+    if (showCheatOsk && m_cheatTextInput != NULL_ENTITY && m_registry->HasComponent<TextInputComponent>(m_cheatTextInput))
+    {
+        auto& ti = m_registry->GetComponent<TextInputComponent>(m_cheatTextInput);
+        ti.IsFocused = true;
+
+        constexpr int kRows = 4;
+        constexpr int kCols = 10;
+        const bool isAzerty = (PlayerPrefs::GetString("KeyboardLayout", "AZERTY") == "AZERTY");
+        static constexpr const char* kAzertyRows[4] = {
+            "1234567890",
+            "AZERTYUIOP",
+            "QSDFGHJKLM",
+            "WXCVBN-_ <"
+        };
+        static constexpr const char* kQwertyRows[4] = {
+            "1234567890",
+            "QWERTYUIOP",
+            "ASDFGHJKL-",
+            "ZXCVBNM_ <"
+        };
+        const char* const* oskRows = isAzerty ? kAzertyRows : kQwertyRows;
+
+        if (m_context->Input.IsMenuLeftTriggered())
+        {
+            m_cheatOskCol = (m_cheatOskCol + kCols - 1) % kCols;
+            if (m_clickSfxId != 0) m_context->Audio.PlaySfx(m_clickSfxId, 14.0f, 1.15f);
+        }
+        else if (m_context->Input.IsMenuRightTriggered())
+        {
+            m_cheatOskCol = (m_cheatOskCol + 1) % kCols;
+            if (m_clickSfxId != 0) m_context->Audio.PlaySfx(m_clickSfxId, 14.0f, 1.15f);
+        }
+        if (m_context->Input.IsMenuUpTriggered())
+        {
+            m_cheatOskRow = (m_cheatOskRow + kRows - 1) % kRows;
+            if (m_clickSfxId != 0) m_context->Audio.PlaySfx(m_clickSfxId, 14.0f, 1.05f);
+        }
+        else if (m_context->Input.IsMenuDownTriggered())
+        {
+            m_cheatOskRow = (m_cheatOskRow + 1) % kRows;
+            if (m_clickSfxId != 0) m_context->Audio.PlaySfx(m_clickSfxId, 14.0f, 1.05f);
+        }
+
+        auto syncInputDisplay = [&]() {
+            if (m_registry->HasComponent<TextComponent>(m_cheatTextInput))
+            {
+                auto& txt = m_registry->GetComponent<TextComponent>(m_cheatTextInput);
+                txt.Text = ti.Text.empty() ? ti.Placeholder : ti.Text;
+                txt.Tint = ti.Text.empty() ? Color{150, 165, 190, 200} : Colors::White;
+            }
+        };
+
+        if (m_context->Input.IsJoystickButtonPress(0, 0)) // [A] type selected key
+        {
+            const char key = oskRows[m_cheatOskRow][m_cheatOskCol];
+            if (key == '<')
+            {
+                if (!ti.Text.empty()) ti.Text.pop_back();
+            }
+            else if (ti.Text.size() < 24)
+            {
+                ti.Text.push_back(key);
+            }
+            syncInputDisplay();
+            if (m_clickSfxId != 0) m_context->Audio.PlaySfx(m_clickSfxId, 18.0f, 1.2f);
+        }
+        else if (m_context->Input.IsJoystickButtonPress(0, 2) && !ti.Text.empty()) // [X] backspace
+        {
+            ti.Text.pop_back();
+            syncInputDisplay();
+            if (m_clickSfxId != 0) m_context->Audio.PlaySfx(m_clickSfxId, 16.0f, 0.9f);
+        }
+        else if (m_context->Input.IsJoystickButtonPress(0, 3) && ti.Text.size() < 24) // [Y] insert '-'
+        {
+            ti.Text.push_back('-');
+            syncInputDisplay();
+            if (m_clickSfxId != 0) m_context->Audio.PlaySfx(m_clickSfxId, 16.0f, 1.0f);
+        }
+        else if (m_context->Input.IsJoystickButtonPress(0, 7)) // [Start] submit cheat code
+        {
+            if (!ti.Text.empty())
+            {
+                const std::string submitted = ti.Text;
+                ti.Text.clear();
+                syncInputDisplay();
+                m_context->Events.Publish(CheatSubmitEvent(submitted));
+                if (m_clickSfxId != 0) m_context->Audio.PlaySfx(m_clickSfxId, 22.0f, 1.15f);
+            }
+        }
+
+        // Highlight active OSK key button
+        for (int r = 0; r < kRows; ++r)
+        {
+            for (int c = 0; c < kCols; ++c)
+            {
+                Entity btn = m_cheatOskButtons[static_cast<size_t>(r * kCols + c)];
+                if (btn == NULL_ENTITY || !m_registry->HasComponent<ButtonComponent>(btn)) continue;
+                const bool sel = (r == m_cheatOskRow && c == m_cheatOskCol);
+                auto& b = m_registry->GetComponent<ButtonComponent>(btn);
+                b.DefaultColor = sel ? Color{55, 135, 185, 255} : Color{22, 30, 48, 240};
+                if (m_registry->HasComponent<TextComponent>(btn))
+                {
+                    m_registry->GetComponent<TextComponent>(btn).Tint = sel ? Colors::Gold : Colors::White;
+                }
+            }
         }
     }
 
@@ -1082,16 +1213,91 @@ void SettingsUIController::CreateCheatsTab()
         .FontSize = 40.0f
     });
 
-    UIFactory::CreateTextInput(*m_registry, m_cheatsCanvas, TextInputDescriptor{
+    m_cheatTextInput = UIFactory::CreateTextInput(*m_registry, m_cheatsCanvas, TextInputDescriptor{
         .Placeholder = "Enter Cheat Code...",
         .OnSubmit = [this](const std::string& code) {
             m_context->Events.Publish(CheatSubmitEvent(code));
         },
-        .Position = {rightPanelX, 0.0f},
+        .Position = {rightPanelX, -viewY * 0.08f},
         .Size = {600.0f, 60.0f},
         .FontId = m_fontId,
         .FontSize = 40.0f
     });
+
+    // Console Virtual Keyboard (OSK) buttons — hidden unless a gamepad is connected
+    const bool isAzerty = (PlayerPrefs::GetString("KeyboardLayout", "AZERTY") == "AZERTY");
+    static constexpr const char* kAzertyRows[4] = {
+        "1234567890",
+        "AZERTYUIOP",
+        "QSDFGHJKLM",
+        "WXCVBN-_ <"
+    };
+    static constexpr const char* kQwertyRows[4] = {
+        "1234567890",
+        "QWERTYUIOP",
+        "ASDFGHJKL-",
+        "ZXCVBNM_ <"
+    };
+    const char* const* oskRows = isAzerty ? kAzertyRows : kQwertyRows;
+
+    const float keyW = 54.0f;
+    const float keyH = 48.0f;
+    const float gapX = 6.0f;
+    const float gapY = 8.0f;
+    const float totalW = 10.0f * keyW + 9.0f * gapX;
+    const float startX = rightPanelX - totalW * 0.5f + keyW * 0.5f;
+    const float startY = viewY * 0.04f;
+
+    for (int r = 0; r < 4; ++r)
+    {
+        for (int c = 0; c < 10; ++c)
+        {
+            const char ch = oskRows[r][c];
+            const std::string lbl = (ch == ' ') ? "SPC" : ((ch == '<') ? "DEL" : std::string(1, ch));
+            Entity btn = UIFactory::CreateButton(*m_registry, m_cheatsCanvas, ButtonDescriptor{
+                .Text = lbl,
+                .OnClick = [this, ch]() {
+                    if (m_cheatTextInput == NULL_ENTITY || !m_registry->HasComponent<TextInputComponent>(m_cheatTextInput)) return;
+                    auto& ti = m_registry->GetComponent<TextInputComponent>(m_cheatTextInput);
+                    if (ch == '<') { if (!ti.Text.empty()) ti.Text.pop_back(); }
+                    else if (ti.Text.size() < 24) { ti.Text.push_back(ch); }
+                    if (m_registry->HasComponent<TextComponent>(m_cheatTextInput))
+                    {
+                        auto& txt = m_registry->GetComponent<TextComponent>(m_cheatTextInput);
+                        txt.Text = ti.Text.empty() ? ti.Placeholder : ti.Text;
+                        txt.Tint = ti.Text.empty() ? Color{150, 165, 190, 200} : Colors::White;
+                    }
+                },
+                .Position = {startX + static_cast<float>(c) * (keyW + gapX), startY + static_cast<float>(r) * (keyH + gapY)},
+                .Size = {keyW, keyH},
+                .DefaultColor = Color{22, 30, 48, 240},
+                .HoverColor = Color{55, 135, 185, 255},
+                .PressedColor = Color{30, 85, 125, 255},
+                .FontId = m_fontId,
+                .FontSize = (lbl.size() > 1) ? 16.0f : 24.0f,
+                .IgnoreMenuNavigation = true,
+                .ZOrder = 3
+            });
+            if (m_registry->HasComponent<RectTransform>(btn))
+            {
+                m_registry->GetComponent<RectTransform>(btn).IsActive = false;
+            }
+            m_cheatOskButtons[static_cast<size_t>(r * 10 + c)] = btn;
+        }
+    }
+
+    m_cheatOskHintText = UIFactory::CreateText(*m_registry, m_cheatsCanvas, TextDescriptor{
+        .Text = "[A] TYPE   |   [X] DEL   |   [Y] '-'   |   [START] SUBMIT   |   [LB/RB] TABS",
+        .Position = {rightPanelX, startY + 4.0f * (keyH + gapY) + 18.0f},
+        .FontId = m_fontId,
+        .FontSize = 19.0f,
+        .Tint = Color{155, 220, 255, 230},
+        .ZOrder = 3
+    });
+    if (m_registry->HasComponent<RectTransform>(m_cheatOskHintText))
+    {
+        m_registry->GetComponent<RectTransform>(m_cheatOskHintText).IsActive = false;
+    }
 
     UIFactory::CreatePanel(*m_registry, m_cheatsCanvas, PanelDescriptor{
         .Position = {rightPanelX, 0.0f},
