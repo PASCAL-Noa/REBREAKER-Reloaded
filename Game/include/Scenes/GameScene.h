@@ -321,6 +321,8 @@ protected:
     float   m_paddleSizeDuration = 0.0f;
     bool    m_isShrinkPaddle = false;
     float   m_stormDuration = 0.0f;
+    float   m_stormOverchargeDuration = 0.0f;
+    float   m_stormOverchargeProcCooldown = 0.0f;
     int     m_stormCharges = 0;
     float   m_laserDuration = 0.0f;
     float   m_tempoBallDuration = 0.0f;
@@ -332,6 +334,7 @@ protected:
     bool    m_bottomBarrierActive = false;
     float   m_magnetDuration = 0.0f;
     float   m_ghostBallDuration = 0.0f;
+    float   m_ghostPaddleDuration = 0.0f;
     bool    m_ghostBallPendingExpiry = false;
     float   m_ghostBallExpiryGraceTimer = 0.0f;
 

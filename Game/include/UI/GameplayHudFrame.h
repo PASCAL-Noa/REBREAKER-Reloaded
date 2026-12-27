@@ -53,6 +53,7 @@ struct GameplayHudState
 
     // Ultimate Gauge (Bottom-Center, clickable/tappable when ready)
     float    UltimateRatio = 0.0f;      // [0, 1]
+    bool     UltimateEnabled = true;
     bool     UltimateReady = false;
     bool     UltimateActive = false;
     bool     UltimateDrainFlash = false;

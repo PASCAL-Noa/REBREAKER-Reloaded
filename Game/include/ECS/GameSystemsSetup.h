@@ -49,8 +49,10 @@ namespace GameSystems
             {
                 return ballComp.IsFireBall || ballComp.IsGhost;
             }
+            const bool rhythmPierce = ballComp.IsRhythmBoosted &&
+                brickComp.HitPoints <= static_cast<uint32_t>(PowerUpManager::Get().Sticky().GetEffectivePerforationHpThreshold());
             return (ballComp.IsBig && PowerUpManager::Get().Big().PiercesBricks) ||
-                   ballComp.IsFireBall || ballComp.IsGhost;
+                   ballComp.IsFireBall || ballComp.IsGhost || rhythmPierce;
         });
     }
 

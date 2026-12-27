@@ -848,7 +848,7 @@ void StoryScene::UpdateZone1Mechanics(float dt, GameContext& context)
         int liveBricks = 0;
         m_registry.View<BrickComponent>([&](Entity e, BrickComponent& bc) {
             if (!m_registry.IsAlive(e) || m_registry.IsPendingDestroy(e)) return;
-            if (bc.IsUnbreakable || bc.IsRegenerating || bc.HitPoints == 0) return;
+            if (bc.IsUnbreakable || bc.IsSpecial || bc.Type == BrickType::Special || bc.IsRegenerating || bc.HitPoints == 0) return;
             if (!m_registry.HasComponent<Transform2D>(e) || !m_registry.HasComponent<BoxCollider>(e)) return;
             const auto& tr = m_registry.GetComponent<Transform2D>(e);
             if (!bc.IsDescending && (std::abs(tr.Position.X) > 820.0f || tr.Position.Y < -480.0f || tr.Position.Y > 460.0f))

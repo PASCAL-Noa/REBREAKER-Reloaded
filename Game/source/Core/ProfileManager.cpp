@@ -744,20 +744,30 @@ void ProfileManager::AddLifetimeCredits(uint32_t credits)
 
 UltimateAbilityType ProfileManager::GetEquippedUltimate() const
 {
-    int val = PlayerPrefs::GetInt("Profile_EquippedUltimate", 0);
+    const int val = PlayerPrefs::GetInt("Profile_EquippedUltimate", static_cast<int>(UltimateAbilityType::None));
     if (val < 0 || val >= static_cast<int>(UltimateAbilityType::Count))
     {
-        val = 0;
+        return UltimateAbilityType::None;
     }
-    return static_cast<UltimateAbilityType>(val);
+    const auto type = static_cast<UltimateAbilityType>(val);
+    if (!IsUltimateUnlocked(type))
+    {
+        return UltimateAbilityType::None;
+    }
+    return type;
+}
+
+bool ProfileManager::HasEquippedUltimate() const
+{
+    return GetEquippedUltimate() != UltimateAbilityType::None;
 }
 
 void ProfileManager::SetEquippedUltimate(UltimateAbilityType type)
 {
     int val = static_cast<int>(type);
-    if (val < 0 || val >= static_cast<int>(UltimateAbilityType::Count))
+    if (val < static_cast<int>(UltimateAbilityType::None) || val >= static_cast<int>(UltimateAbilityType::Count))
     {
-        val = 0;
+        val = static_cast<int>(UltimateAbilityType::None);
     }
     PlayerPrefs::SetInt("Profile_EquippedUltimate", val);
     PlayerPrefs::Save();
@@ -1403,7 +1413,7 @@ void ProfileManager::ResetToDefaults()
     PlayerPrefs::SetString("PlayerProfile_Username", "PLAYER");
     PlayerPrefs::SetInt("Economy_LifetimeScore", 0);
     PlayerPrefs::SetInt("Economy_LifetimeCredits", 0);
-    PlayerPrefs::SetInt("Profile_EquippedUltimate", 0);
+    PlayerPrefs::SetInt("Profile_EquippedUltimate", static_cast<int>(UltimateAbilityType::None));
     for (int i = 0; i < static_cast<int>(UltimateAbilityType::Count); ++i)
     {
         PlayerPrefs::SetInt("Profile_UltimateLevel_" + std::to_string(i), 1);

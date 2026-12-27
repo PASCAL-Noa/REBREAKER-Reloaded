@@ -448,7 +448,8 @@ TEST_SUITE("Profile Customization Garage & Persistence")
         CHECK(pm.GetEndlessBestWaves() == 0);
         CHECK(pm.GetEndlessTotalRuns() == 0);
         CHECK(pm.GetEndlessPerkLevel(EndlessPerkType::StartingLives) == 0);
-        CHECK(pm.GetEquippedUltimate() == UltimateAbilityType::PlasmaOrb);
+        CHECK(pm.GetEquippedUltimate() == UltimateAbilityType::None);
+        CHECK_FALSE(pm.HasEquippedUltimate());
         CHECK(pm.GetUltimateLevel(UltimateAbilityType::PlasmaOrb) == 1);
         CHECK_FALSE(pm.IsCosmeticUnlocked("paddle_steampunk"));
         CHECK(pm.GetEquippedCosmetic(CosmeticSlot::PaddleSkin) == ProfileManager::GetDefaultCosmeticId(CosmeticSlot::PaddleSkin));

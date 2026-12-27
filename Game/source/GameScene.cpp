@@ -907,8 +907,13 @@ void GameScene::OnUpdate(const float dt, GameContext& context)
                     {
                         const auto& stickyCfg = PowerUpManager::Get().Sticky();
                         speed *= stickyCfg.GetEffectiveBoostMultiplier();
+                        ballComp.IsRhythmBoosted = true;
                         SpawnExplosionParticles(ballTrans.Position, Color{255, 235, 70, 255}, 20);
                         SpawnLightFlash(ballTrans.Position, 320.0f, Color{255, 220, 60, 255}, 1.8f, 0.35f);
+                    }
+                    else
+                    {
+                        ballComp.IsRhythmBoosted = false;
                     }
 
                     // Move slightly above the paddle so it's fully free upon release
@@ -2892,6 +2897,9 @@ void GameScene::ResetBallAndPaddle(bool smooth)
     m_bottomBarrierActive = false;
     m_magnetDuration = 0.0f;
     m_ghostBallDuration = 0.0f;
+    m_ghostPaddleDuration = 0.0f;
+    m_stormOverchargeDuration = 0.0f;
+    m_stormOverchargeProcCooldown = 0.0f;
     m_ghostBallPendingExpiry = false;
     m_ghostBallExpiryGraceTimer = 0.0f;
     m_stuckBalls.clear();
@@ -3170,7 +3178,7 @@ void GameScene::DetonateBombBrick(Entity initialBomb)
             auto& bombComp = m_registry.GetComponent<BrickComponent>(currentBomb);
             blastTier = std::clamp(bombComp.BombBlastTier, 0, 2);
             m_scoreManager.AddScore(bombComp.ScoreValue);
-            m_brickCount--;
+            if (!bombComp.IsSpecial && bombComp.Type != BrickType::Special) m_brickCount--;
             m_runBricksDestroyed++;
             m_stageBricksDestroyed++;
             mp_context->Events.Publish(BrickHitEvent(currentBomb, true, bombComp.IsSpecial, m_scoreManager.GetComboMultiplier(), bombPos));
@@ -3292,7 +3300,7 @@ void GameScene::DetonateBombBrick(Entity initialBomb)
             }
 
             m_scoreManager.AddScore(nBrick.ScoreValue);
-            m_brickCount--;
+            if (!nBrick.IsSpecial && nBrick.Type != BrickType::Special) m_brickCount--;
             m_runBricksDestroyed++;
             m_stageBricksDestroyed++;
 
@@ -3328,6 +3336,7 @@ void GameScene::HandleBrickCollision(Entity entity, Entity ballEntity, bool isLa
 
     bool isFireBall = false;
     bool isGhostBall = false;
+    bool isRhythmBoosted = false;
     if (ballEntity != NULL_ENTITY && m_registry.IsAlive(ballEntity) && m_registry.HasComponent<BallComponent>(ballEntity))
     {
         auto& ballComp = m_registry.GetComponent<BallComponent>(ballEntity);
@@ -3344,6 +3353,23 @@ void GameScene::HandleBrickCollision(Entity entity, Entity ballEntity, bool isLa
         if (ballComp.IsGhost)
         {
             isGhostBall = true;
+        }
+        if (ballComp.IsRhythmBoosted)
+        {
+            isRhythmBoosted = true;
+        }
+    }
+
+    // Storm Overcharge passive: ball-brick collisions have a chance to proc a lightning strike
+    if (ballEntity != NULL_ENTITY && !isExplosion && !isLaser &&
+        m_stormOverchargeDuration > 0.0f && m_stormOverchargeProcCooldown <= 0.0f)
+    {
+        const float procChance = PowerUpManager::Get().Storm().GetEffectiveProcChance();
+        const float roll = static_cast<float>(rand() % 1000) / 1000.0f;
+        if (roll < procChance)
+        {
+            m_stormOverchargeProcCooldown = 0.35f;
+            TriggerStormStrike();
         }
     }
 
@@ -3447,6 +3473,10 @@ void GameScene::HandleBrickCollision(Entity entity, Entity ballEntity, bool isLa
         if (isGhostBall)
         {
             effectiveDmg = std::max(effectiveDmg, PowerUpManager::Get().Ghost().GetEffectiveDamage());
+        }
+        if (isRhythmBoosted)
+        {
+            effectiveDmg = std::max(effectiveDmg, PowerUpManager::Get().Sticky().GetEffectivePerforationHpThreshold());
         }
         canDestroy = (brick.HitPoints <= static_cast<uint32_t>(effectiveDmg));
     }
@@ -3562,7 +3592,7 @@ void GameScene::HandleBrickCollision(Entity entity, Entity ballEntity, bool isLa
         }
 
         m_scoreManager.AddScore(brick.ScoreValue);
-        m_brickCount--;
+        if (!brick.IsSpecial && brick.Type != BrickType::Special) m_brickCount--;
         m_runBricksDestroyed++;
         m_stageBricksDestroyed++;
     }
@@ -3673,6 +3703,29 @@ void GameScene::HandlePaddleCollision(Entity ballEntity)
         return;
     }
 
+    // Ghost Paddle passive: re-infuse bouncing balls with Ghost Ball spectral perforation
+    if (m_ghostPaddleDuration > 0.0f && m_registry.HasComponent<BallComponent>(ballEntity))
+    {
+        auto& bc = m_registry.GetComponent<BallComponent>(ballEntity);
+        bc.IsGhost = true;
+        if (m_registry.HasComponent<SpriteComponent>(ballEntity))
+        {
+            m_registry.GetComponent<SpriteComponent>(ballEntity).Tint = Color{180, 240, 255, 120};
+        }
+    }
+
+    // Storm Overcharge passive: chance to proc a lightning strike on ball-paddle collision
+    if (m_stormOverchargeDuration > 0.0f && m_stormOverchargeProcCooldown <= 0.0f)
+    {
+        const float procChance = PowerUpManager::Get().Storm().GetEffectiveProcChance();
+        const float roll = static_cast<float>(rand() % 1000) / 1000.0f;
+        if (roll < procChance)
+        {
+            m_stormOverchargeProcCooldown = 0.35f;
+            TriggerStormStrike();
+        }
+    }
+
     m_scoreManager.BreakCombo();
 
     const auto& ballTransform = m_registry.GetComponent<Transform2D>(ballEntity);
@@ -3681,6 +3734,12 @@ void GameScene::HandlePaddleCollision(Entity ballEntity)
 
     const float paddleHalfWidth = paddleCollider.GetEffectiveSize(paddleTransform.Scale).X * 0.5f;
     const float offset = ballTransform.Position.X - paddleTransform.Position.X;
+
+    // Clear Rhythm Boost piercing once the ball returns to the paddle
+    if (m_registry.HasComponent<BallComponent>(ballEntity))
+    {
+        m_registry.GetComponent<BallComponent>(ballEntity).IsRhythmBoosted = false;
+    }
 
     // Sticky Paddle: catch ball on paddle contact
     if (m_stickyPaddleDuration > 0.0f && m_registry.HasComponent<BallComponent>(ballEntity))
@@ -4637,9 +4696,11 @@ void GameScene::ApplyPowerUp(PowerUpType type)
         case PowerUpType::Storm:
         {
             const auto& cfg = PowerUpManager::Get().Storm();
+            m_stormOverchargeDuration = cfg.GetEffectivePassiveDuration();
+            m_stormOverchargeProcCooldown = 0.0f;
             if (cfg.IsTempest())
             {
-                m_stormDuration = cfg.GetTempestDuration(); // 10.0s continuous tempest
+                m_stormDuration = cfg.GetTempestDuration();
                 m_stormCharges = 999;
             }
             else
@@ -4797,8 +4858,13 @@ void GameScene::ApplyPowerUp(PowerUpType type)
         {
             const auto& cfg = PowerUpManager::Get().Ghost();
             m_ghostBallDuration = cfg.GetEffectiveDuration();
+            m_ghostPaddleDuration = cfg.GetEffectivePaddleDuration();
             m_ghostBallPendingExpiry = false;
             m_ghostBallExpiryGraceTimer = 0.0f;
+            if (m_registry.IsAlive(m_paddle) && m_registry.HasComponent<SpriteComponent>(m_paddle))
+            {
+                m_registry.GetComponent<SpriteComponent>(m_paddle).Tint = Color{165, 240, 255, 135};
+            }
             const auto& balls = mp_ballSystem ? mp_ballSystem->GetBalls() : std::vector<Entity>{};
             for (Entity b : balls)
             {
@@ -4836,7 +4902,8 @@ void GameScene::ApplyPowerUp(PowerUpType type)
         {
             if (m_registry.IsAlive(m_paddle) && m_registry.HasComponent<PaddleDurabilityComponent>(m_paddle))
             {
-                m_registry.GetComponent<PaddleDurabilityComponent>(m_paddle).AddShield(40.0f, 12.0f);
+                const float shieldDur = PowerUpManager::Get().PaddleShield().GetEffectiveDuration();
+                m_registry.GetComponent<PaddleDurabilityComponent>(m_paddle).AddShield(40.0f, shieldDur);
             }
             if (m_registry.IsAlive(m_paddle) && m_registry.HasComponent<Transform2D>(m_paddle))
             {
@@ -4927,7 +4994,47 @@ void GameScene::UpdatePowerUpTimers(float dt)
         }
     }
 
-    // 2. Storm effects and tempest duration handling
+    // 2. Storm effects, Overcharge passive, and tempest duration handling
+    if (m_stormOverchargeProcCooldown > 0.0f)
+    {
+        m_stormOverchargeProcCooldown = std::max(0.0f, m_stormOverchargeProcCooldown - dt);
+    }
+    if (m_stormOverchargeDuration > 0.0f)
+    {
+        m_stormOverchargeDuration -= dt;
+        if (m_stormOverchargeDuration <= 0.0f)
+        {
+            m_stormOverchargeDuration = 0.0f;
+            if (m_registry.IsAlive(m_paddle) && m_registry.HasComponent<SpriteComponent>(m_paddle) &&
+                m_stormCharges <= 0 && m_stormDuration <= 0.0f && m_paddleSizeDuration <= 0.0f &&
+                m_magnetDuration <= 0.0f && m_stickyPaddleDuration <= 0.0f && m_ghostPaddleDuration <= 0.0f)
+            {
+                m_registry.GetComponent<SpriteComponent>(m_paddle).Tint = Colors::White;
+            }
+        }
+        else if (m_registry.IsAlive(m_paddle) && m_registry.HasComponent<Transform2D>(m_paddle) && (rand() % 100 < 25))
+        {
+            const auto& pt = m_registry.GetComponent<Transform2D>(m_paddle);
+            SpawnExplosionParticles(Vector2f{pt.Position.X + (static_cast<float>(rand() % 100) - 50.0f), pt.Position.Y - 10.0f}, Color{110, 235, 255, 255}, 1);
+        }
+    }
+
+    // 2b. Ghost Paddle passive duration
+    if (m_ghostPaddleDuration > 0.0f)
+    {
+        m_ghostPaddleDuration -= dt;
+        if (m_ghostPaddleDuration <= 0.0f)
+        {
+            m_ghostPaddleDuration = 0.0f;
+            if (m_registry.IsAlive(m_paddle) && m_registry.HasComponent<SpriteComponent>(m_paddle) &&
+                m_stormCharges <= 0 && m_stormDuration <= 0.0f && m_stormOverchargeDuration <= 0.0f &&
+                m_paddleSizeDuration <= 0.0f && m_magnetDuration <= 0.0f && m_stickyPaddleDuration <= 0.0f)
+            {
+                m_registry.GetComponent<SpriteComponent>(m_paddle).Tint = Colors::White;
+            }
+        }
+    }
+
     if (m_stormCharges > 0 || m_stormDuration > 0.0f)
     {
         if (m_stormDuration > 0.0f)
@@ -5388,11 +5495,13 @@ void GameScene::PopulateHudFrameState(GameplayHudState& out) const
         out.LevelProgress = (m_brickCount <= 0) ? 1.0f : 0.0f;
     }
 
-    out.UltimateRatio = std::clamp(m_ultimateCharge / std::max(1.0f, m_ultimateMaxCharge), 0.0f, 1.0f);
-    out.UltimateReady = m_ultimateReady;
-    out.UltimateActive = IsUltimateActive();
-    out.UltimateDrainFlash = (m_ultimateDrainFlashTimer > 0.0f);
-    out.UltimateBlocked = (m_arenaEventsAllowed && mp_eventSystem && mp_eventSystem->IsUltimateBlocked());
+    const bool hasUlt = ProfileManager::Get().HasEquippedUltimate();
+    out.UltimateEnabled = hasUlt;
+    out.UltimateRatio = hasUlt ? std::clamp(m_ultimateCharge / std::max(1.0f, m_ultimateMaxCharge), 0.0f, 1.0f) : 0.0f;
+    out.UltimateReady = hasUlt && m_ultimateReady;
+    out.UltimateActive = hasUlt && IsUltimateActive();
+    out.UltimateDrainFlash = hasUlt && (m_ultimateDrainFlashTimer > 0.0f);
+    out.UltimateBlocked = hasUlt && (m_arenaEventsAllowed && mp_eventSystem && mp_eventSystem->IsUltimateBlocked());
 
     size_t nextSlot = 0;
     if (m_arenaEventsAllowed && mp_eventSystem)
@@ -5467,6 +5576,7 @@ bool GameScene::IsUltimateActive() const
 
 void GameScene::AddUltimateCharge(float amount)
 {
+    if (!ProfileManager::Get().HasEquippedUltimate()) return;
     if (m_ultimateReady) return;
     if (IsUltimateActive()) return;
 
@@ -5499,6 +5609,7 @@ void GameScene::DrainUltimateCharge(float amount)
 
 void GameScene::TryTriggerUltimate()
 {
+    if (!ProfileManager::Get().HasEquippedUltimate()) return;
     if (!m_ultimateReady) return;
 
     if (mp_eventSystem && mp_eventSystem->IsUltimateBlocked())
@@ -6949,6 +7060,7 @@ void GameScene::RenderRegeneratingBricks(GameContext& context)
 
 void GameScene::RenderUltimateMeterHUD(GameContext& context)
 {
+    if (!ProfileManager::Get().HasEquippedUltimate()) return;
     const Vector2f viewSize = context.Render.GetLogicalViewSize();
     const float centerX = viewSize.X * 0.5f;
     // Sleek bottom-center placement: completely separated from top Boss HUD and Score/Lives
@@ -8187,6 +8299,22 @@ bool GameScene::DamagePaddle(float rawDamage, const Vector2f& impactPos, GameCon
     if (rawDamage <= 0.0f || m_isPaddleExploding) return false;
     if (!m_registry.IsAlive(m_paddle)) return false;
     if (context.Rules.GetRule(Rule::Gameplay::Invincible)) return false;
+
+    // Ghost Paddle passive: enemy projectiles and hazards phase cleanly through the paddle
+    if (m_ghostPaddleDuration > 0.0f)
+    {
+        if (m_paddleBeamFeedbackCooldown <= 0.0f)
+        {
+            m_paddleBeamFeedbackCooldown = 0.18f;
+            const Vector2f pos = (impactPos.Length() > 0.001f)
+                ? impactPos
+                : (m_registry.HasComponent<Transform2D>(m_paddle)
+                    ? m_registry.GetComponent<Transform2D>(m_paddle).Position
+                    : Vector2f{0.0f, m_paddleBaseY});
+            SpawnExplosionParticles(pos, Color{165, 240, 255, 160}, 6);
+        }
+        return false;
+    }
 
     if (!m_registry.HasComponent<PaddleDurabilityComponent>(m_paddle))
     {

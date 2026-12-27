@@ -7,6 +7,7 @@
 
 enum class UltimateAbilityType : int
 {
+    None = -1,
     PlasmaOrb = 0,
     DiscoBall = 1,
     PowerUpRain = 2,
@@ -154,6 +155,7 @@ public:
 
     // Ultimate Ability Selection, Unlocks & Upgrades (Levels 1 to 5)
     [[nodiscard]] UltimateAbilityType GetEquippedUltimate() const;
+    [[nodiscard]] bool HasEquippedUltimate() const;
     void SetEquippedUltimate(UltimateAbilityType type);
 
     [[nodiscard]] bool IsUltimateUnlocked(UltimateAbilityType type) const;

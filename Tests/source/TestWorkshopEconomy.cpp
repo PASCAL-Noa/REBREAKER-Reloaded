@@ -198,7 +198,8 @@ TEST_SUITE("Workshop, Economy & Player Profile Tests")
         auto& pm = ProfileManager::Get();
         pm.ResetToDefaults();
 
-        CHECK(pm.GetEquippedUltimate() == UltimateAbilityType::NovaShockwave);
+        CHECK(pm.GetEquippedUltimate() == UltimateAbilityType::None);
+        CHECK(!pm.HasEquippedUltimate());
         CHECK(ProfileManager::GetUltimateName(UltimateAbilityType::NovaShockwave) == "PLASMA ORB");
         CHECK(!ProfileManager::GetUltimateDescription(UltimateAbilityType::NovaShockwave).empty());
 
@@ -479,7 +480,8 @@ TEST_SUITE("Workshop, Economy & Player Profile Tests")
         CHECK(pm.GetUsername() == "PLAYER");
         CHECK(pm.GetLifetimeScore() == 0);
         CHECK(pm.GetLifetimeCredits() == 0);
-        CHECK(pm.GetEquippedUltimate() == UltimateAbilityType::PlasmaOrb);
+        CHECK(pm.GetEquippedUltimate() == UltimateAbilityType::None);
+        CHECK(!pm.HasEquippedUltimate());
         CHECK(pm.GetUltimateLevel(UltimateAbilityType::PlasmaOrb) == 1);
         CHECK(!pm.IsCosmeticUnlocked("paddle_gold_plating"));
         CHECK(PlayerPrefs::GetInt("UnlockedLevel") == 1);

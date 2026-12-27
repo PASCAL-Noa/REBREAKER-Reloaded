@@ -258,7 +258,7 @@ GameplayHudAction GameplayHudFrame::Update(float dt, GameContext& context, const
     auto [mx, my] = context.Input.GetMousePosition();
     const Vector2f mousePos{mx, my};
     m_pauseHovered    = layout.PauseBtn.Contains(mousePos);
-    m_ultimateHovered = !state.IsPaused && state.UltimateReady && !state.UltimateBlocked &&
+    m_ultimateHovered = !state.IsPaused && state.UltimateEnabled && state.UltimateReady && !state.UltimateBlocked &&
                         layout.UltimateBox.Contains(mousePos);
 
     if (((m_pauseHovered && !prevPause) || (m_ultimateHovered && !prevUlt)) &&
@@ -797,7 +797,7 @@ void GameplayHudFrame::RenderUltimateBar(Renderer& render, const Layout& layout,
         DrawStretchedSprite(render, m_barHousingTexId, Vector2f{r.X, r.Y}, r.W, r.H);
     }
 
-    const float fillRatio = std::clamp(state.UltimateRatio, 0.0f, 1.0f);
+    const float fillRatio = state.UltimateEnabled ? std::clamp(state.UltimateRatio, 0.0f, 1.0f) : 0.0f;
     const float readyPulse = 0.5f + 0.5f * std::sin(m_animTime * 10.0f);
     const float activePulse = 0.5f + 0.5f * std::sin(m_animTime * 9.0f);
     const bool readyBlinkOn = (std::fmod(m_animTime * 4.2f, 1.0f) < 0.58f);
@@ -809,7 +809,12 @@ void GameplayHudFrame::RenderUltimateBar(Renderer& render, const Layout& layout,
     Color borderColor{84, 80, 118, 225};
     Color fillColor{65, 220, 255, 240};
 
-    if (state.UltimateBlocked)
+    if (!state.UltimateEnabled)
+    {
+        borderColor = Color{52, 56, 72, 165};
+        fillColor   = Color{42, 46, 60, 140};
+    }
+    else if (state.UltimateBlocked)
     {
         borderColor = Color{95, 215, 255, 235};
         fillColor   = Color{75, 115, 150, 200};
@@ -860,7 +865,12 @@ void GameplayHudFrame::RenderUltimateBar(Renderer& render, const Layout& layout,
     }
 
     // Crisp blinking "GO!" feedback right on the Ultimate Bar once full!
-    if (state.UltimateReady && !state.UltimateBlocked && m_arcadeFontId != 0)
+    if (!state.UltimateEnabled && m_arcadeFontId != 0)
+    {
+        render.DrawTextCentered("NO ULTIMATE", m_arcadeFontId, 16.0f,
+                                Transform2D{Vector2f{barCenter.X, barCenter.Y + 1.0f}}, Color{95, 102, 122, 185});
+    }
+    else if (state.UltimateReady && !state.UltimateBlocked && m_arcadeFontId != 0)
     {
         const Color goCol = readyBlinkOn ? Color{18, 12, 24, 255} : Color{255, 252, 220, 255};
         if (readyBlinkOn)

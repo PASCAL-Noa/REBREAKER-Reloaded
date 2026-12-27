@@ -120,8 +120,9 @@ TEST_SUITE("Stage Progression and Ultimate Abilities Tests")
         auto& pm = ProfileManager::Get();
         pm.ResetToDefaults();
 
-        // Default equipped ultimate is PlasmaOrb / NovaShockwave
-        CHECK(pm.GetEquippedUltimate() == UltimateAbilityType::PlasmaOrb);
+        // Default equipped ultimate is None (player must unlock & equip PlasmaOrb first)
+        CHECK(pm.GetEquippedUltimate() == UltimateAbilityType::None);
+        CHECK(!pm.HasEquippedUltimate());
         CHECK(ProfileManager::GetUltimateName(UltimateAbilityType::PlasmaOrb) == "PLASMA ORB");
         CHECK(ProfileManager::GetUltimateName(UltimateAbilityType::DiscoBall) == "DISCO BALL");
         CHECK(ProfileManager::GetUltimateName(UltimateAbilityType::PowerUpRain) == "POWER-UP RAIN");
@@ -134,6 +135,7 @@ TEST_SUITE("Stage Progression and Ultimate Abilities Tests")
         // Change equipped ultimate
         pm.SetEquippedUltimate(UltimateAbilityType::DiscoBall);
         CHECK(pm.GetEquippedUltimate() == UltimateAbilityType::DiscoBall);
+        CHECK(pm.HasEquippedUltimate());
 
         pm.SetEquippedUltimate(UltimateAbilityType::PowerUpRain);
         CHECK(pm.GetEquippedUltimate() == UltimateAbilityType::PowerUpRain);
