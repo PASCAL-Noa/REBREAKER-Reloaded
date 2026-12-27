@@ -22,6 +22,7 @@ add_executable(RebreakerTests
     "${CMAKE_SOURCE_DIR}/Game/source/Story/Boss/PlasmaBossArena.cpp"
     "${CMAKE_SOURCE_DIR}/Game/source/Story/Boss/PlasmaBossArenaRender.cpp"
     "${CMAKE_SOURCE_DIR}/Game/source/Story/CampaignLevelConverter.cpp"
+    "${CMAKE_SOURCE_DIR}/Game/source/Story/Zone1Act3EncounterManager.cpp"
     "${CMAKE_SOURCE_DIR}/Game/source/UI/PostMatchSummaryState.cpp"
     "${CMAKE_SOURCE_DIR}/Game/source/UI/GameplayHudFrame.cpp"
     "${CMAKE_SOURCE_DIR}/Game/source/ECS/BallSystem.cpp"

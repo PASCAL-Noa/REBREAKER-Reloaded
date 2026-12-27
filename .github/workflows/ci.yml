@@ -10,6 +10,7 @@ jobs:
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -80,11 +81,13 @@ jobs:
         if: runner.os == 'Linux'
         env:
           ALSOFT_DRIVERS: "null"
-        run: xvfb-run -a ctest --test-dir build --output-on-failure -C Release
+        run: xvfb-run -a ctest --test-dir build --output-on-failure --timeout 120 -C Release
 
       - name: Run Tests (Windows / macOS)
         if: runner.os != 'Linux'
-        run: ctest --test-dir build --output-on-failure -C Release
+        env:
+          ALSOFT_DRIVERS: "null"
+        run: ctest --test-dir build --output-on-failure --timeout 120 -C Release
 
 
 

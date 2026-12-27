@@ -12,6 +12,7 @@
 #include "Story/Boss/BossStateMachine.h"
 #include "Story/Boss/BossArchetypes.h"
 #include "Story/Boss/PlasmaBossArena.h"
+#include "Story/Zone1Act3EncounterManager.h"
 #include <filesystem>
 
 struct StoryModeFixture
@@ -1036,5 +1037,46 @@ TEST_SUITE("Story Mode, Paddle Durability & Multi-Phase Boss Encounter")
         CHECK(lib.FindLevel("CMP-1-2") == nullptr);
 
         std::filesystem::remove_all(tempRoot, ec);
+    }
+
+    TEST_CASE("Patrol Drone destruction triggers reinforcement mob spawn and distress wave without enabling orbital waves")
+    {
+        Zone1Act3EncounterManager mgr;
+
+        // Stage 1-4 (Act II): encounter starts inactive with orbital waves disabled
+        mgr.Reset(4, false);
+        CHECK_FALSE(mgr.IsActive());
+        CHECK_FALSE(mgr.AreOrbitalWavesEnabled());
+        CHECK(mgr.GetMobs().empty());
+
+        // Mode 0 (None): no reinforcement spawned, encounter remains inactive
+        CHECK(mgr.TriggerDroneReinforcement(Vector2f{120.0f, -80.0f}, 0, 0, 0) == 0u);
+        CHECK_FALSE(mgr.IsActive());
+        CHECK(mgr.GetMobs().empty());
+        CHECK(mgr.GetShockwaves().empty());
+
+        // Mode 2 (Specific Mob = PlasmaDasher): activates encounter, spawns PlasmaDasher + 2 distress shockwaves
+        mgr.TriggerDroneReinforcement(Vector2f{120.0f, -80.0f}, 2, 0, 1);
+        CHECK(mgr.IsActive());
+        CHECK_FALSE(mgr.AreOrbitalWavesEnabled()); // Must NOT accidentally enable Act III orbital brick waves!
+        REQUIRE(mgr.GetMobs().size() == 1);
+        CHECK(mgr.GetMobs()[0].Kind == Act3MobKind::PlasmaDasher);
+        CHECK(mgr.GetMobs()[0].Alive);
+        CHECK(mgr.GetShockwaves().size() == 2);
+
+        // Mode 2 (Specific Mob = TopWeakDeflector): spawns deflector clamped to safe arena bounds
+        mgr.TriggerDroneReinforcement(Vector2f{900.0f, -300.0f}, 2, 0, 2);
+        REQUIRE(mgr.GetMobs().size() == 2);
+        CHECK(mgr.GetMobs()[1].Kind == Act3MobKind::TopWeakDeflector);
+        CHECK(mgr.GetMobs()[1].HomePosition.X <= 580.0f);
+
+        // Mode 1 (Zone Random, Zone 0): spawns a valid Zone 1 native mob
+        mgr.TriggerDroneReinforcement(Vector2f{-150.0f, -60.0f}, 1, 0, 0);
+        REQUIRE(mgr.GetMobs().size() == 3);
+        const Act3MobKind rolled = mgr.GetMobs()[2].Kind;
+        CHECK((rolled == Act3MobKind::PlasmaSkirmisher ||
+               rolled == Act3MobKind::PlasmaDasher ||
+               rolled == Act3MobKind::TopWeakDeflector));
+        CHECK(mgr.GetShockwaves().size() == 6);
     }
 }
