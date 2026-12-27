@@ -149,6 +149,15 @@ public:
     /// @brief Immediately stops and destroys both active and fading music streams.
     void    StopMusic() const;
 
+    /// @brief Pauses active and fading music streams without destroying them, preserving playback offset across long pauses.
+    void    PauseMusic() const;
+
+    /// @brief Resumes paused music streams and reapplies effective Master/Music/SFX bus volumes.
+    void    ResumeMusic() const;
+
+    /** @brief Checks whether music playback is currently paused. @return `true` if paused, `false` otherwise. */
+    [[nodiscard]] bool IsMusicPaused() const;
+
     /** @brief Returns the current relative level (`0..100`) of the active music track. @return Relative music level. */
     [[nodiscard]] float GetMusicLevel() const;
 

@@ -787,7 +787,7 @@ void GameScene::OnUpdate(const float dt, GameContext& context)
         }
     }
 
-    if (m_musicEnabled && currentState != static_cast<int>(SceneState::Paused) &&
+    if (m_musicEnabled &&
         currentState != static_cast<int>(SceneState::GameOver) &&
         currentState != static_cast<int>(SceneState::Victory))
     {

@@ -22,13 +22,28 @@ void PlaylistManager::PlayNext(const GameContext& context, float fadeDuration)
 {
     if (m_tracks.empty()) return;
 
-    m_currentTrack = (m_currentTrack + 1) % m_tracks.size();
-    context.Audio.FadeToMusic(m_tracks[m_currentTrack], fadeDuration, AudioMixer::kNominalMusicLevel, false);
+    const bool shouldLoop = (m_tracks.size() == 1);
+    const size_t maxAttempts = m_tracks.size();
+    for (size_t attempt = 0; attempt < maxAttempts; ++attempt)
+    {
+        m_currentTrack = (m_currentTrack + 1) % m_tracks.size();
+        context.Audio.FadeToMusic(m_tracks[m_currentTrack], fadeDuration, AudioMixer::kNominalMusicLevel, shouldLoop);
+        if (context.Audio.IsMusicPlaying() || context.Audio.GetCurrentMusicPath() == m_tracks[m_currentTrack])
+        {
+            break;
+        }
+    }
 }
 
 void PlaylistManager::Update(const GameContext& context)
 {
     if (m_tracks.empty()) return;
+
+    // Preserve explicit music pause state without advancing tracks
+    if (context.Audio.IsMusicPaused())
+    {
+        return;
+    }
 
     if (!context.Audio.IsMusicPlaying())
     {
@@ -47,6 +62,11 @@ void PlaylistManager::Update(const GameContext& context)
             if (!m_isCrossfading)
             {
                 m_currentTrack = i;
+            }
+            else if (i == m_currentTrack)
+            {
+                // Crossfade target is now active; allow next track transition when it nears end
+                m_isCrossfading = false;
             }
             break;
         }

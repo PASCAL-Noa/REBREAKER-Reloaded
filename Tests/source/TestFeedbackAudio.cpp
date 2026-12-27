@@ -256,5 +256,41 @@ TEST_SUITE("UI Feedback & Audio Tests")
 
         mixer.StopMusic();
     }
+
+    TEST_CASE("AudioMixer PauseMusic and ResumeMusic preserve playback state and restore volumes across long pauses")
+    {
+        ResourceManager rm;
+        AudioMixer mixer(rm);
+        mixer.SetMasterVolume(80.0f);
+        mixer.SetMusicVolume(75.0f);
+        mixer.SetSfxVolume(70.0f);
+
+        mixer.PlayMusic("Resources/audio/music/Game-1.ogg", AudioMixer::kNominalMusicLevel, false);
+        REQUIRE(mixer.IsMusicPlaying());
+        CHECK_FALSE(mixer.IsMusicPaused());
+        const float expectedGain = mixer.GetEffectiveMusicGain();
+
+        // Pause music and simulate a 5-minute pause (300 seconds of mixer updates)
+        mixer.PauseMusic();
+        CHECK(mixer.IsMusicPaused());
+        CHECK_FALSE(mixer.IsMusicPlaying());
+        for (int i = 0; i < 300; ++i)
+        {
+            mixer.Update(1.0f);
+        }
+
+        // Stream must still be alive & paused (never destroyed during pause)
+        CHECK(mixer.IsMusicPaused());
+        CHECK(mixer.GetCurrentMusicPath() == "Resources/audio/music/Game-1.ogg");
+
+        // Resuming restores playback and full effective bus gain
+        mixer.ResumeMusic();
+        CHECK_FALSE(mixer.IsMusicPaused());
+        CHECK(mixer.IsMusicPlaying());
+        CHECK(mixer.GetEffectiveMusicGain() == doctest::Approx(expectedGain));
+
+        mixer.StopMusic();
+        CHECK_FALSE(mixer.IsMusicPlaying());
+    }
 }
 
