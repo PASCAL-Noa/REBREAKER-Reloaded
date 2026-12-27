@@ -1236,8 +1236,8 @@ void EditorScene::HandleTextModalInput(GameContext& context)
         return;
     }
 
-    // Console Virtual On-Screen Keyboard (OSK) — active ONLY when a gamepad is connected
-    if (context.Input.IsJoystickConnected(0))
+    // Console Virtual On-Screen Keyboard (OSK) — active ONLY when a gamepad is connected & in use
+    if (context.Input.IsJoystickConnected(0) && m_usingGamepadCursor)
     {
         constexpr int kOskRows = 4;
         constexpr int kOskCols = 10;
@@ -1314,7 +1314,7 @@ void EditorScene::HandleTextModalInput(GameContext& context)
         auto [mx, my] = context.Input.GetMousePosition();
         const Vector2f worldMouse{mx - viewSize.X * 0.5f, my - viewSize.Y * 0.5f};
 
-        const bool hasGamepad = context.Input.IsJoystickConnected(0);
+        const bool hasGamepad = context.Input.IsJoystickConnected(0) && m_usingGamepadCursor;
         const float btnY = hasGamepad ? 196.0f : 82.0f;
         const Vector2f okPos{-115.0f, btnY};
         const Vector2f cancelPos{115.0f, btnY};
@@ -1348,7 +1348,7 @@ void EditorScene::RenderTextModal(GameContext& context)
 
     context.Render.DrawRectangle(viewSize.X * 1.5f, viewSize.Y * 1.5f, Transform2D{Vector2f{0.0f, 0.0f}}, Color{8, 10, 16, 215});
 
-    const bool hasGamepad = context.Input.IsJoystickConnected(0);
+    const bool hasGamepad = context.Input.IsJoystickConnected(0) && m_usingGamepadCursor;
     const Vector2f modalSize = hasGamepad ? Vector2f{640.0f, 490.0f} : Vector2f{500.0f, 250.0f};
     const float headerY = hasGamepad ? -220.0f : -100.0f;
     const float inputY = hasGamepad ? -145.0f : -8.0f;

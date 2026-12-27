@@ -428,6 +428,12 @@ void MenuScene::OnUpdate(float dt, GameContext& context)
             OpenModal(m_debugCanvas);
             return;
         }
+#else
+        if (context.Rules.GetRule(Rule::Debug::ShowCollider) && context.Input.IsKeyPress(KeyCode::Tab))
+        {
+            OpenModal(m_debugCanvas);
+            return;
+        }
 #endif
     }
 

@@ -154,6 +154,22 @@ void SettingsUIController::OpenSettingsTab(Entity targetCanvas)
         {
             RefreshGamerulesUI();
         }
+        else if (m_activeTabCanvas == m_cheatsCanvas)
+        {
+            const bool showOsk = m_context && m_context->Input.IsJoystickConnected(0);
+            m_cheatOskWasActive = showOsk;
+            for (Entity btn : m_cheatOskButtons)
+            {
+                if (btn != NULL_ENTITY && m_registry->HasComponent<RectTransform>(btn))
+                {
+                    m_registry->GetComponent<RectTransform>(btn).IsActive = showOsk;
+                }
+            }
+            if (m_cheatOskHintText != NULL_ENTITY && m_registry->HasComponent<RectTransform>(m_cheatOskHintText))
+            {
+                m_registry->GetComponent<RectTransform>(m_cheatOskHintText).IsActive = showOsk;
+            }
+        }
     }
 }
 

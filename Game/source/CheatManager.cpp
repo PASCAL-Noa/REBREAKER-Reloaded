@@ -277,6 +277,14 @@ bool CheatManager::TryCheat(const std::string& code, const GameContext& context)
         m_cheatWasActivated = true;
         success = true;
     }
+    else if (upperCode == "DEBUG" || upperCode == "DEBUGMODE" || upperCode == "DEVMODE")
+    {
+        const bool dbg = context.Rules.GetRule(Rule::Debug::ShowCollider);
+        context.Rules.SetRule(Rule::Debug::ShowCollider, !dbg);
+        m_activeCheatName = dbg ? "DEBUG MODE OFF" : "DEBUG MODE ON (HITBOX + TAB MENU)";
+        m_cheatWasActivated = !dbg;
+        success = true;
+    }
     else if (upperCode == "NOEL26-ETHAN" || upperCode == "NOEL26ETHAN")
     {
         // Secret Easter Egg: permanently unlock in Mini-Games channel & launch SURVIVOR BRICKS.io!
