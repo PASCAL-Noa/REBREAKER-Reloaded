@@ -29,6 +29,7 @@ public:
 
 private:
     void Init();
+    void RenderCustomCursor();
 
     Window m_window;
     InputManager m_inputManager;

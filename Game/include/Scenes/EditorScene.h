@@ -328,4 +328,11 @@ private:
     uint32_t m_hitSfxId = 0;
     uint32_t m_bossLaserSfxId = 0;
     float    m_pulseTimer = 0.0f;
+
+    // Persistent Gamepad Virtual Cursor & Console OSK state
+    Vector2f m_virtualCursorPos{960.0f, 540.0f};
+    bool     m_virtualCursorInitialized = false;
+    bool     m_usingGamepadCursor = false;
+    int      m_oskRow = 1;
+    int      m_oskCol = 0;
 };

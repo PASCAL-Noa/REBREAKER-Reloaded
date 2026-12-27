@@ -66,7 +66,13 @@ public:
     /** @brief Enables or disables vertical synchronization at runtime. @param enabled `true` to enable VSync. */
     void                SetVSync(bool enabled);
 
+    /** @brief Shows or hides the native OS mouse cursor (preserved across display mode changes). @param visible `true` to show OS cursor, `false` to hide it. */
+    void                SetMouseCursorVisible(bool visible);
+
 private:
     sf::RenderWindow    m_window;
     WindowConfig        m_config;
+    bool                m_mouseCursorVisible = true;
+    sf::Vector2i        m_lastPhysicalMousePos{0, 0};
+    bool                m_hasLastPhysicalMousePos = false;
 };
