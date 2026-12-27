@@ -644,7 +644,8 @@ void CustomLevelPlayScene::UpdateCampaignEntities(float dt, GameContext& context
     const int droneFrameIdx = static_cast<int>(m_animTime * 8.0f) % 4;
     for (auto it = m_patrolDrones.begin(); it != m_patrolDrones.end(); )
     {
-        if (!m_registry.IsAlive(it->EntityId) || !m_registry.HasComponent<Transform2D>(it->EntityId))
+        if (!m_registry.IsAlive(it->EntityId) || m_registry.IsPendingDestroy(it->EntityId) ||
+            !m_registry.HasComponent<Transform2D>(it->EntityId))
         {
             if (it->SpawnMode > 0)
             {

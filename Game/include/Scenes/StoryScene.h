@@ -182,11 +182,15 @@ private:
 
     struct PatrolDroneBrick
     {
-        Entity EntityId = NULL_ENTITY;
-        float  BaseX = 0.0f;
-        float  Amplitude = 120.0f;
-        float  Speed = 1.6f;
-        float  Phase = 0.0f;
+        Entity   EntityId = NULL_ENTITY;
+        float    BaseX = 0.0f;
+        float    Amplitude = 120.0f;
+        float    Speed = 1.6f;
+        float    Phase = 0.0f;
+        Vector2f LastPosition{0.0f, -120.0f};
+        int      SpawnMode = 1;    // 0=None, 1=Zone Random, 2=Specific Mob
+        int      SpawnZone = 0;    // 0=Zone 1 native roster
+        int      SpecificMob = 0;  // 0=PlasmaSkirmisher, 1=PlasmaDasher, 2=TopWeakDeflector
     };
 
     struct StageOrbitalBumper

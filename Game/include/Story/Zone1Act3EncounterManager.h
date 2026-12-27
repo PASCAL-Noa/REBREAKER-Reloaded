@@ -128,6 +128,9 @@ public:
     void TriggerOrbitalBrickWave(int count);
 
     [[nodiscard]] bool IsActive() const noexcept { return m_active; }
+    [[nodiscard]] bool AreOrbitalWavesEnabled() const noexcept { return m_orbitalWavesEnabled; }
+    [[nodiscard]] const std::vector<Act3Mob>& GetMobs() const noexcept { return m_mobs; }
+    [[nodiscard]] const std::vector<Act3ShockwaveRing>& GetShockwaves() const noexcept { return m_shockwaves; }
 
     Act3StepResult Step(float dt, bool allowCombat,
                         const Vector2f& paddlePos, const Vector2f& paddleHalfSize,

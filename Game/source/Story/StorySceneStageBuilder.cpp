@@ -120,7 +120,10 @@ void StoryScene::BuildStageWave(const StoryNode& node, const StoryChapterTheme& 
                 }
                 else if (cell.Type == EditorTileType::PatrolDrone)
                 {
-                    m_patrolDrones.push_back(PatrolDroneBrick{b, pos.X, cell.MoveAmplitudeX, cell.MoveSpeed, cell.MovePhase});
+                    m_patrolDrones.push_back(PatrolDroneBrick{
+                        b, pos.X, cell.MoveAmplitudeX, cell.MoveSpeed, cell.MovePhase,
+                        pos, cell.DroneSpawnMode, cell.DroneSpawnZone, cell.DroneSpecificMob
+                    });
                 }
                 else if (cell.Type == EditorTileType::PlasmaCell || (cell.Type == EditorTileType::Bomb && cell.VisualSkin == 1))
                 {
@@ -183,7 +186,10 @@ void StoryScene::BuildStageWave(const StoryNode& node, const StoryChapterTheme& 
             m_registry.GetComponent<SpriteComponent>(drone).Tint = Colors::White;
         }
         BeginBrickDescent(drone, y, 300.0f, 380.0f);
-        m_patrolDrones.push_back(PatrolDroneBrick{drone, baseX, amp, speed, static_cast<float>(m_patrolDrones.size()) * 1.4f});
+        m_patrolDrones.push_back(PatrolDroneBrick{
+            drone, baseX, amp, speed, static_cast<float>(m_patrolDrones.size()) * 1.4f,
+            Vector2f{baseX, y}, 1, node.ChapterIndex, 0
+        });
         m_brickCount++;
     };
 
@@ -619,29 +625,41 @@ void StoryScene::UpdateZone1Mechanics(float dt, GameContext& context)
         m_waveTransitionTimer = std::max(0.0f, m_waveTransitionTimer - dt);
     }
 
-    // 1. Animate & patrol Zone 1 Drone Mob-Bricks
+    // 1. Animate & patrol Zone 1 Drone Mob-Bricks (and trigger reinforcement call on destruction!)
     const size_t droneFrame = static_cast<size_t>(m_storyAnimTime * 8.0f) % m_z1DroneFrames.size();
     const uint32_t activeDroneTex = m_z1DroneFrames[droneFrame];
-    for (auto& d : m_patrolDrones)
+    for (auto it = m_patrolDrones.begin(); it != m_patrolDrones.end(); )
     {
-        if (!m_registry.IsAlive(d.EntityId) || m_registry.IsPendingDestroy(d.EntityId)) continue;
-        if (m_registry.HasComponent<BrickComponent>(d.EntityId) && m_registry.GetComponent<BrickComponent>(d.EntityId).IsDescending)
-            continue;
-
-        if (m_registry.HasComponent<Transform2D>(d.EntityId))
+        if (!m_registry.IsAlive(it->EntityId) || m_registry.IsPendingDestroy(it->EntityId) ||
+            !m_registry.HasComponent<Transform2D>(it->EntityId))
         {
-            auto& trans = m_registry.GetComponent<Transform2D>(d.EntityId);
-            const float targetX = std::clamp(d.BaseX + std::sin(m_storyAnimTime * d.Speed + d.Phase) * d.Amplitude, -590.0f, 590.0f);
+            if (it->SpawnMode > 0)
+            {
+                const uint32_t sfx = m_act3Encounter.TriggerDroneReinforcement(
+                    it->LastPosition, it->SpawnMode, it->SpawnZone, it->SpecificMob);
+                SpawnExplosionParticles(it->LastPosition, Color{255, 70, 90, 255}, 18);
+                if (m_audioEnabled && sfx != 0)
+                {
+                    context.Audio.PlaySfx(sfx, 78.0f, 1.0f);
+                }
+            }
+            it = m_patrolDrones.erase(it);
+            continue;
+        }
+
+        auto& trans = m_registry.GetComponent<Transform2D>(it->EntityId);
+        if (!m_registry.HasComponent<BrickComponent>(it->EntityId) || !m_registry.GetComponent<BrickComponent>(it->EntityId).IsDescending)
+        {
+            const float targetX = std::clamp(it->BaseX + std::sin(m_storyAnimTime * it->Speed + it->Phase) * it->Amplitude, -590.0f, 590.0f);
             trans.Position.X = targetX;
         }
-        if (activeDroneTex != 0 && m_registry.HasComponent<SpriteComponent>(d.EntityId))
+        it->LastPosition = trans.Position;
+        if (activeDroneTex != 0 && m_registry.HasComponent<SpriteComponent>(it->EntityId))
         {
-            m_registry.GetComponent<SpriteComponent>(d.EntityId).TextureId = activeDroneTex;
+            m_registry.GetComponent<SpriteComponent>(it->EntityId).TextureId = activeDroneTex;
         }
+        ++it;
     }
-    std::erase_if(m_patrolDrones, [&](const PatrolDroneBrick& d) {
-        return !m_registry.IsAlive(d.EntityId) || m_registry.IsPendingDestroy(d.EntityId);
-    });
 
     // 2. Animate unstable Plasma Cell Bricks (4-frame pulsing core)
     const size_t cellFrame = static_cast<size_t>(m_storyAnimTime * 7.0f) % m_z1PlasmaCellFrames.size();
