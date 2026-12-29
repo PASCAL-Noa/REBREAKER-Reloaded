@@ -281,7 +281,7 @@ bool CheatManager::TryCheat(const std::string& code, const GameContext& context)
     {
         const bool dbg = context.Rules.GetRule(Rule::Debug::ShowCollider);
         context.Rules.SetRule(Rule::Debug::ShowCollider, !dbg);
-        m_activeCheatName = dbg ? "DEBUG MODE OFF" : "DEBUG MODE ON (HITBOX + TAB MENU)";
+        m_activeCheatName = dbg ? "DEBUG MODE OFF" : "DEBUG MODE ON (NUMPAD / SANDBOX / TAB)";
         m_cheatWasActivated = !dbg;
         success = true;
     }
