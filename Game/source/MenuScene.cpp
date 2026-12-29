@@ -6,7 +6,6 @@
 #include "Story/StoryCampaignManager.h"
 #include "Story/StoryData.h"
 #include "Scenes/EndlessScene.h"
-#include "Scenes/CustomGameScene.h"
 #include "Scenes/PreviewScene.h"
 #include <SFML/Graphics/RenderTexture.hpp>
 #include "Scenes/LevelSelectScene.h"
@@ -323,9 +322,10 @@ void MenuScene::OnUpdate(float dt, GameContext& context)
         return;
     }
 
-#ifdef REBREAKER_DEBUG_TOOLS
-    // Preview scene shortcut (developer debug builds only)
-    if (!m_settingsController.IsRebinding() && !m_showDescriptionModal && (context.Input.IsKeyPress(KeyCode::P) || context.Input.IsKeyPress(KeyCode::F1) || context.Input.IsKeyPress(KeyCode::F10)))
+    // Preview scene shortcut (Debug Mode only)
+    if (context.Rules.GetRule(Rule::Debug::ShowCollider) &&
+        !m_settingsController.IsRebinding() && !m_showDescriptionModal &&
+        (context.Input.IsKeyPress(KeyCode::P) || context.Input.IsKeyPress(KeyCode::F1) || context.Input.IsKeyPress(KeyCode::F10)))
     {
         if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 16.0f);
         if (m_activeModal == m_workshopCanvas && m_workshopActiveTabCanvas == m_workshopUltimatesCanvas)
@@ -349,7 +349,6 @@ void MenuScene::OnUpdate(float dt, GameContext& context)
         context.Scenes.LoadScene<PreviewScene>();
         return;
     }
-#endif
 
     // Description Modal Exclusive Interaction Mode
     if (m_showDescriptionModal)
@@ -422,69 +421,62 @@ void MenuScene::OnUpdate(float dt, GameContext& context)
         UpdateMiniGamesPreviewSimulation(dt);
         UpdateTVControls(dt, context);
         UpdateProfilePreviewSimulation(dt, context);
-#ifdef REBREAKER_DEBUG_TOOLS
-        if (context.Input.IsKeyPress(KeyCode::Tab))
-        {
-            OpenModal(m_debugCanvas);
-            return;
-        }
-#else
         if (context.Rules.GetRule(Rule::Debug::ShowCollider) && context.Input.IsKeyPress(KeyCode::Tab))
         {
             OpenModal(m_debugCanvas);
             return;
         }
-#endif
     }
 
-#ifdef REBREAKER_DEBUG_TOOLS
-    // Direct developer jump keys (developer debug builds only)
-    if (context.Input.IsKeyPress(KeyCode::F1) || (m_activeModal == NULL_ENTITY && context.Input.IsKeyPress(KeyCode::Num1)))
+    // Direct developer jump keys (Debug Mode only)
+    if (context.Rules.GetRule(Rule::Debug::ShowCollider))
     {
-        context.Scenes.LoadScene<SandBox>();
-        return;
+        if (context.Input.IsKeyPress(KeyCode::F1) || (m_activeModal == NULL_ENTITY && context.Input.IsKeyPress(KeyCode::Num1)))
+        {
+            context.Scenes.LoadScene<SandBox>();
+            return;
+        }
+        if (context.Input.IsKeyPress(KeyCode::F2) || (m_activeModal == NULL_ENTITY && context.Input.IsKeyPress(KeyCode::Num2)))
+        {
+            context.Scenes.LoadScene<SamplePhysics>();
+            return;
+        }
+        if (context.Input.IsKeyPress(KeyCode::F3) || (m_activeModal == NULL_ENTITY && context.Input.IsKeyPress(KeyCode::Num3)))
+        {
+            context.Scenes.LoadScene<SampleAudio>();
+            return;
+        }
+        if (context.Input.IsKeyPress(KeyCode::F4) || (m_activeModal == NULL_ENTITY && context.Input.IsKeyPress(KeyCode::Num4)))
+        {
+            context.Scenes.LoadScene<GameScene>();
+            return;
+        }
+        if (context.Input.IsKeyPress(KeyCode::F5) || (m_activeModal == NULL_ENTITY && context.Input.IsKeyPress(KeyCode::Num5)))
+        {
+            context.Scenes.LoadScene<SampleStateMachine>();
+            return;
+        }
+        if (context.Input.IsKeyPress(KeyCode::F6) || (m_activeModal == NULL_ENTITY && context.Input.IsKeyPress(KeyCode::Num6)))
+        {
+            context.Scenes.LoadScene<SampleTween>();
+            return;
+        }
+        if (context.Input.IsKeyPress(KeyCode::F7) || (m_activeModal == NULL_ENTITY && context.Input.IsKeyPress(KeyCode::Num7)))
+        {
+            context.Scenes.LoadScene<SampleUI>();
+            return;
+        }
+        if (context.Input.IsKeyPress(KeyCode::F8) || (m_activeModal == NULL_ENTITY && context.Input.IsKeyPress(KeyCode::Num8)))
+        {
+            context.Scenes.LoadScene<SampleRenderLayer>();
+            return;
+        }
+        if (context.Input.IsKeyPress(KeyCode::F9) || (m_activeModal == NULL_ENTITY && context.Input.IsKeyPress(KeyCode::Num9)))
+        {
+            context.Scenes.LoadScene<LevelSelectScene>();
+            return;
+        }
     }
-    if (context.Input.IsKeyPress(KeyCode::F2) || (m_activeModal == NULL_ENTITY && context.Input.IsKeyPress(KeyCode::Num2)))
-    {
-        context.Scenes.LoadScene<SamplePhysics>();
-        return;
-    }
-    if (context.Input.IsKeyPress(KeyCode::F3) || (m_activeModal == NULL_ENTITY && context.Input.IsKeyPress(KeyCode::Num3)))
-    {
-        context.Scenes.LoadScene<SampleAudio>();
-        return;
-    }
-    if (context.Input.IsKeyPress(KeyCode::F4) || (m_activeModal == NULL_ENTITY && context.Input.IsKeyPress(KeyCode::Num4)))
-    {
-        context.Scenes.LoadScene<GameScene>();
-        return;
-    }
-    if (context.Input.IsKeyPress(KeyCode::F5) || (m_activeModal == NULL_ENTITY && context.Input.IsKeyPress(KeyCode::Num5)))
-    {
-        context.Scenes.LoadScene<SampleStateMachine>();
-        return;
-    }
-    if (context.Input.IsKeyPress(KeyCode::F6) || (m_activeModal == NULL_ENTITY && context.Input.IsKeyPress(KeyCode::Num6)))
-    {
-        context.Scenes.LoadScene<SampleTween>();
-        return;
-    }
-    if (context.Input.IsKeyPress(KeyCode::F7) || (m_activeModal == NULL_ENTITY && context.Input.IsKeyPress(KeyCode::Num7)))
-    {
-        context.Scenes.LoadScene<SampleUI>();
-        return;
-    }
-    if (context.Input.IsKeyPress(KeyCode::F8) || (m_activeModal == NULL_ENTITY && context.Input.IsKeyPress(KeyCode::Num8)))
-    {
-        context.Scenes.LoadScene<SampleRenderLayer>();
-        return;
-    }
-    if (context.Input.IsKeyPress(KeyCode::F9) || (m_activeModal == NULL_ENTITY && context.Input.IsKeyPress(KeyCode::Num9)))
-    {
-        context.Scenes.LoadScene<LevelSelectScene>();
-        return;
-    }
-#endif
 
     // Workshop Tab Switch (Gamepad LB / RB)
     if (m_activeModal == m_workshopCanvas && !m_showDescriptionModal)
@@ -2436,16 +2428,8 @@ void MenuScene::UpdateTVControls(float dt, GameContext& context)
         }
     }
 
-    // Custom Game Mode Shortcut [C]
-    if (context.Input.IsKeyPress(KeyCode::C))
-    {
-        if (m_tvSwitchSfxId != 0) context.Audio.PlaySfx(m_tvSwitchSfxId, 12.0f);
-        context.Scenes.LoadSceneWithTransition<CustomGameScene>(SceneTransitionType::StaticSnow, 0.65f);
-        return;
-    }
-
-    // Sandbox Physics Lab Shortcut [B]
-    if (context.Input.IsKeyPress(KeyCode::B))
+    // Sandbox Physics Lab Shortcut [B] (Debug Mode only)
+    if (context.Rules.GetRule(Rule::Debug::ShowCollider) && context.Input.IsKeyPress(KeyCode::B))
     {
         if (m_tvSwitchSfxId != 0) context.Audio.PlaySfx(m_tvSwitchSfxId, 12.0f);
         context.Scenes.LoadSceneWithTransition<SandboxScene>(SceneTransitionType::StaticSnow, 0.65f);
@@ -2514,9 +2498,6 @@ void MenuScene::LaunchChannel(int channelIndex, GameContext& context)
         break;
     case ChannelType::Robostock:
         context.Scenes.LoadSceneWithTransition<RobostockScene>(SceneTransitionType::StaticSnow, 0.65f);
-        break;
-    case ChannelType::CustomGame:
-        context.Scenes.LoadSceneWithTransition<CustomGameScene>(SceneTransitionType::StaticSnow, 0.65f);
         break;
     case ChannelType::Sandbox:
         context.Scenes.LoadSceneWithTransition<SandboxScene>(SceneTransitionType::StaticSnow, 0.65f);
@@ -4056,14 +4037,6 @@ void MenuScene::RenderChannelVignette(GameContext& context, const TVChannel& ch,
         context.Render.DrawRectangle(4.0f * ss, 12.0f * ss, Transform2D{m2, 0.7854f}, Color{200, 220, 240, 255});
         context.Render.DrawLine(m1, pos, Color{255, 60, 90, 180}, 1.2f * ss);
         context.Render.DrawLine(pos, m2, Color{255, 60, 90, 180}, 1.2f * ss);
-        break;
-    }
-    case ChannelType::CustomGame:
-    {
-        const float cs = isZoomed ? (sc * 4.5f) : sc;
-        context.Render.DrawRectangle(95.0f * cs, 58.0f * cs, Transform2D{pos}, Color{16, 24, 36, 220});
-        context.Render.DrawRectangleOutline(95.0f * cs, 58.0f * cs, Transform2D{pos}, Colors::Gold, 1.2f * cs);
-        context.Render.DrawTextCentered("CUSTOM LAB", m_fontId, 18.0f * cs, Transform2D{pos}, Colors::Gold);
         break;
     }
     case ChannelType::Settings:

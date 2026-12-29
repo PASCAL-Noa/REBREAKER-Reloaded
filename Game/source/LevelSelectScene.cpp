@@ -1,7 +1,6 @@
 #include "Scenes/LevelSelectScene.h"
 #include "Scenes/GameScene.h"
 #include "Scenes/MenuScene.h"
-#include "Scenes/CustomGameScene.h"
 #include "Core/GameContext.h"
 #include "Core/GameData.h"
 #include "Core/SceneManager.h"
@@ -84,13 +83,6 @@ void LevelSelectScene::OnUpdate(float dt, GameContext& context)
         context.Audio.FadeToMusic("Resources/audio/music/Game-menu.ogg", 1.0f, AudioMixer::kNominalMusicLevel, true);
         MenuScene::SetReturnWithDezoom(true);
         context.Scenes.LoadSceneWithTransition<MenuScene>(SceneTransitionType::StaticSnow, 0.65f);
-        return;
-    }
-
-    if (context.Input.IsKeyPress(KeyCode::C) || context.Input.IsJoystickButtonPress(0, 3))
-    {
-        if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 80.0f);
-        context.Scenes.LoadSceneWithTransition<CustomGameScene>(SceneTransitionType::StaticSnow, 0.65f);
         return;
     }
 
@@ -210,16 +202,6 @@ void LevelSelectScene::OnUpdate(float dt, GameContext& context)
         context.Audio.FadeToMusic("Resources/audio/music/Game-menu.ogg", 1.0f, AudioMixer::kNominalMusicLevel, true);
         MenuScene::SetReturnWithDezoom(true);
         context.Scenes.LoadSceneWithTransition<MenuScene>(SceneTransitionType::StaticSnow, 0.65f);
-        return;
-    }
-
-    // Custom Match button click
-    if (mouseClicked &&
-        centeredMouse.X >= 20.0f && centeredMouse.X <= 260.0f &&
-        centeredMouse.Y >= backY - 26.0f && centeredMouse.Y <= backY + 26.0f)
-    {
-        if (m_clickSfxId != 0) context.Audio.PlaySfx(m_clickSfxId, 80.0f);
-        context.Scenes.LoadSceneWithTransition<CustomGameScene>(SceneTransitionType::StaticSnow, 0.65f);
         return;
     }
 

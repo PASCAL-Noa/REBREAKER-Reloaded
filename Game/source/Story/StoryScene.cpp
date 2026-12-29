@@ -1184,9 +1184,9 @@ void StoryScene::OnUpdate(float dt, GameContext& context)
 
     if (IsBossEncounter())
     {
-#ifdef REBREAKER_DEBUG_TOOLS
-        // Debug / test shortcut: press 'H' to set Boss HP to 1 (triggers Plasma Boss 1-HP Final Stand!)
-        if (context.Input.IsKeyPress(KeyCode::H) && !m_bossFsm.GetRuntime().DefeatCinematicComplete)
+        // Debug Mode shortcut: press 'H' to set Boss HP to 1 (triggers Plasma Boss 1-HP Final Stand!)
+        if (context.Rules.GetRule(Rule::Debug::ShowCollider) &&
+            context.Input.IsKeyPress(KeyCode::H) && !m_bossFsm.GetRuntime().DefeatCinematicComplete)
         {
             auto& rt = m_bossFsm.GetRuntime();
             rt.CurrentHealth = 1.0f;
@@ -1198,7 +1198,6 @@ void StoryScene::OnUpdate(float dt, GameContext& context)
             }
             SyncBossEntityFromRuntime();
         }
-#endif
 
         UpdateBoss(dt, context);
         UpdateBossLasers(dt, context);

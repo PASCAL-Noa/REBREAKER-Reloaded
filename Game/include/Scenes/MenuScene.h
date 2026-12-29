@@ -36,7 +36,6 @@ enum class ChannelType : int
     Robostock,
     Leaderboard,
     Achievements,
-    CustomGame,
     Sandbox,
     Settings,
     Count

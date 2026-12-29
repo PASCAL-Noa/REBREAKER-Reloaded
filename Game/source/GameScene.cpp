@@ -2715,10 +2715,10 @@ void GameScene::FullReset()
 
 void GameScene::HandleInput(const float /*dt*/, const GameContext& context)
 {
-#ifndef REBREAKER_DEBUG_TOOLS
-    (void)context;
-    return;
-#else
+    if (!context.Rules.GetRule(Rule::Debug::ShowCollider))
+    {
+        return;
+    }
     if (context.Input.IsKeyPress(KeyCode::F))
     {
         bool shader = context.Rules.GetRule(Rule::Graphics::EnableShader);
@@ -2810,6 +2810,10 @@ void GameScene::HandleInput(const float /*dt*/, const GameContext& context)
     {
         RespawnBricks();
     }
+    if (context.Input.IsKeyPress(KeyCode::Add))
+    {
+        SetUltimateCharge(m_ultimateMaxCharge);
+    }
     if ((testerActive || context.Rules.GetRule(Rule::Gameplay::CheatsUnlocked)) && context.Input.IsKeyPress(KeyCode::N))
     {
         AdvanceToNextLevel();
@@ -2850,7 +2854,6 @@ void GameScene::HandleInput(const float /*dt*/, const GameContext& context)
         const bool curEvents = context.Rules.GetRule(Rule::Gameplay::ArenaEventsEnabled);
         context.Rules.SetRule(Rule::Gameplay::ArenaEventsEnabled, !curEvents);
     }
-#endif
 }
 
 void GameScene::ResetBallAndPaddle(bool smooth)
