@@ -30,6 +30,7 @@ int PowerUpManager::GetLevel(PowerUpType type) const
         case PowerUpType::GhostBall:    return m_ghost.Level;
         case PowerUpType::ItemRegen:    return m_itemRegen.Level;
         case PowerUpType::ShieldBarrier: return m_paddleShield.Level;
+        case PowerUpType::RepairKit:     return m_repairKit.Level;
         default:                        return 1;
     }
 }
@@ -52,6 +53,7 @@ int PowerUpManager::GetPersistedLevel(PowerUpType type) const
         case PowerUpType::GhostBall:     return m_persistedGhostLevel;
         case PowerUpType::ItemRegen:     return m_persistedItemRegenLevel;
         case PowerUpType::ShieldBarrier: return m_persistedPaddleShieldLevel;
+        case PowerUpType::RepairKit:     return m_persistedRepairKitLevel;
         default:                         return 1;
     }
 }
@@ -76,6 +78,7 @@ void PowerUpManager::SetPersistedLevel(PowerUpType type, int level)
         case PowerUpType::GhostBall:     m_persistedGhostLevel = clamped; break;
         case PowerUpType::ItemRegen:     m_persistedItemRegenLevel = clamped; break;
         case PowerUpType::ShieldBarrier: m_persistedPaddleShieldLevel = clamped; break;
+        case PowerUpType::RepairKit:     m_persistedRepairKitLevel = clamped; break;
         default: break;
     }
 }
@@ -96,6 +99,7 @@ void PowerUpManager::ClearTransientOverrides()
     m_ghost.Level       = m_persistedGhostLevel;
     m_itemRegen.Level   = m_persistedItemRegenLevel;
     m_paddleShield.Level = m_persistedPaddleShieldLevel;
+    m_repairKit.Level    = m_persistedRepairKitLevel;
 }
 
 int PowerUpManager::GetMaxLevel(PowerUpType type) const
@@ -116,6 +120,7 @@ int PowerUpManager::GetMaxLevel(PowerUpType type) const
         case PowerUpType::GhostBall:    return m_ghost.MaxLevel;
         case PowerUpType::ItemRegen:    return m_itemRegen.MaxLevel;
         case PowerUpType::ShieldBarrier: return m_paddleShield.MaxLevel;
+        case PowerUpType::RepairKit:     return m_repairKit.MaxLevel;
         case PowerUpType::GlitchMalus:  return 1;
         default:                        return 5;
     }
@@ -152,6 +157,7 @@ void PowerUpManager::SetLevelTransient(PowerUpType type, int level)
         case PowerUpType::GhostBall:     m_ghost.Level = clamped; break;
         case PowerUpType::ItemRegen:     m_itemRegen.Level = clamped; break;
         case PowerUpType::ShieldBarrier: m_paddleShield.Level = clamped; break;
+        case PowerUpType::RepairKit:     m_repairKit.Level = clamped; break;
         default: break;
     }
 }
@@ -175,6 +181,7 @@ int PowerUpManager::GetUpgradeCost(PowerUpType type) const
         case PowerUpType::GhostBall:    return 160 * level;
         case PowerUpType::ItemRegen:    return 120 * level;
         case PowerUpType::ShieldBarrier: return 130 * level;
+        case PowerUpType::RepairKit:     return 125 * level;
         default:                        return 100 * level;
     }
 }
@@ -372,6 +379,10 @@ void PowerUpManager::LoadFromPrefs()
     m_ghost.PerforationLevel        = loadStat("PowerUp_Ghost_S2", m_persistedGhostLevel, 6);
     m_itemRegen.CooldownLevel       = loadStat("PowerUp_ItemRegen_S0", m_persistedItemRegenLevel, 5);
     m_paddleShield.DurationLevel    = loadStat("PowerUp_PaddleShield_S0", m_persistedPaddleShieldLevel, 5);
+    m_persistedRepairKitLevel       = std::clamp(PlayerPrefs::GetInt("PowerUp_RepairKit_Level", 1), 1, 5);
+    m_repairKit.Level               = m_persistedRepairKitLevel;
+    m_repairKit.HealLevel           = loadStat("PowerUp_RepairKit_S0", m_persistedRepairKitLevel, 5);
+    m_repairKit.BonusShieldLevel    = loadStat("PowerUp_RepairKit_S1", m_persistedRepairKitLevel, 5);
 }
 
 void PowerUpManager::SaveToPrefs()
@@ -476,6 +487,9 @@ void PowerUpManager::SaveToPrefs()
     // Paddle Shield
     PlayerPrefs::SetInt("PowerUp_PaddleShield_Level", GetPersistedLevel(PowerUpType::ShieldBarrier));
 
+    // Paddle Repair Kit
+    PlayerPrefs::SetInt("PowerUp_RepairKit_Level", GetPersistedLevel(PowerUpType::RepairKit));
+
     // Persist per-stat levels
     PlayerPrefs::SetInt("PowerUp_MultiBall_S0", m_multiBall.ExtraBallsLevel);
     PlayerPrefs::SetInt("PowerUp_MultiBall_S1", m_multiBall.MaxCapLevel);
@@ -511,6 +525,8 @@ void PowerUpManager::SaveToPrefs()
     PlayerPrefs::SetInt("PowerUp_Ghost_S2", m_ghost.PerforationLevel);
     PlayerPrefs::SetInt("PowerUp_ItemRegen_S0", m_itemRegen.CooldownLevel);
     PlayerPrefs::SetInt("PowerUp_PaddleShield_S0", m_paddleShield.DurationLevel);
+    PlayerPrefs::SetInt("PowerUp_RepairKit_S0", m_repairKit.HealLevel);
+    PlayerPrefs::SetInt("PowerUp_RepairKit_S1", m_repairKit.BonusShieldLevel);
 
     PlayerPrefs::Save();
 }
@@ -531,6 +547,7 @@ void PowerUpManager::ResetToDefaults()
     m_ghost     = GhostBallConfig{};
     m_itemRegen = ItemBrickRegenConfig{};
     m_paddleShield = PaddleShieldConfig{};
+    m_repairKit    = RepairKitConfig{};
     m_coins     = 0;
 
     m_persistedMultiBallLevel = 1;
@@ -547,6 +564,7 @@ void PowerUpManager::ResetToDefaults()
     m_persistedGhostLevel     = 1;
     m_persistedItemRegenLevel = 1;
     m_persistedPaddleShieldLevel = 1;
+    m_persistedRepairKitLevel = 1;
 
     SaveToPrefs();
 }
@@ -569,6 +587,7 @@ std::string PowerUpManager::GetName(PowerUpType type) const
         case PowerUpType::GhostBall:    return "GHOST BALL";
         case PowerUpType::ItemRegen:    return "ITEM BRICK REGEN";
         case PowerUpType::ShieldBarrier:return "PADDLE SHIELD";
+        case PowerUpType::RepairKit:    return "PADDLE REPAIR";
         default:                        return "UNKNOWN";
     }
 }
@@ -603,6 +622,8 @@ std::string PowerUpManager::GetDescription(PowerUpType type) const
             return "Phases through tough and metal bricks safely while damaging regular bricks.";
         case PowerUpType::ItemRegen:
             return "Reduces the respawn cooldown of item capsule bricks on the field.";
+        case PowerUpType::RepairKit:
+            return "Restores paddle hull durability and grants an optional overcharge shield.";
         default:
             return "";
     }
@@ -854,6 +875,10 @@ void PowerUpManager::SyncAllStatsToLevel(PowerUpType type, int level)
         case PowerUpType::ShieldBarrier:
             m_paddleShield.DurationLevel = l5;
             break;
+        case PowerUpType::RepairKit:
+            m_repairKit.HealLevel = l5;
+            m_repairKit.BonusShieldLevel = l5;
+            break;
         default:
             break;
     }
@@ -886,6 +911,7 @@ void PowerUpManager::RecomputeOverallLevel(PowerUpType type)
         case PowerUpType::GhostBall:     m_ghost.Level = avg; break;
         case PowerUpType::ItemRegen:     m_itemRegen.Level = avg; break;
         case PowerUpType::ShieldBarrier: m_paddleShield.Level = avg; break;
+        case PowerUpType::RepairKit:     m_repairKit.Level = avg; break;
         default: break;
     }
 }
@@ -907,6 +933,7 @@ int PowerUpManager::GetStatCount(PowerUpType type) const
         case PowerUpType::MultiBall:
         case PowerUpType::BottomBarrier:
         case PowerUpType::ExtraLife:
+        case PowerUpType::RepairKit:
             return 2;
         case PowerUpType::ItemRegen:
         case PowerUpType::ShieldBarrier:
@@ -956,6 +983,8 @@ int PowerUpManager::GetStatLevel(PowerUpType type, int statIndex) const
             return m_itemRegen.CooldownLevel;
         case PowerUpType::ShieldBarrier:
             return m_paddleShield.DurationLevel;
+        case PowerUpType::RepairKit:
+            return (statIndex == 0) ? m_repairKit.HealLevel : m_repairKit.BonusShieldLevel;
         default:
             return 1;
     }
@@ -1028,6 +1057,10 @@ void PowerUpManager::SetStatLevel(PowerUpType type, int statIndex, int level)
             break;
         case PowerUpType::ShieldBarrier:
             m_paddleShield.DurationLevel = clamped;
+            break;
+        case PowerUpType::RepairKit:
+            if (statIndex == 0) m_repairKit.HealLevel = clamped;
+            else m_repairKit.BonusShieldLevel = clamped;
             break;
         default:
             break;
@@ -1129,6 +1162,9 @@ PowerUpStatInfo PowerUpManager::GetStatInfo(PowerUpType type, int statIndex) con
                 { static constexpr int v[5]={30,26,23,19,15}; return std::to_string(v[i5]) + "s"; }
             case PowerUpType::ShieldBarrier:
                 { static constexpr int v[5]={10,12,15,17,20}; return std::to_string(v[i5]) + "s"; }
+            case PowerUpType::RepairKit:
+                if (statIndex == 0) { static constexpr int v[5]={30,40,55,70,100}; return "+" + std::to_string(v[i5]) + " HP"; }
+                { static constexpr int v[5]={0,10,20,30,45}; return "+" + std::to_string(v[i5]) + " SHD"; }
             default:
                 return "";
         }
@@ -1164,6 +1200,8 @@ PowerUpStatInfo PowerUpManager::GetStatInfo(PowerUpType type, int statIndex) con
             info.Name = "COOLDOWN"; break;
         case PowerUpType::ShieldBarrier:
             info.Name = "DURATION"; break;
+        case PowerUpType::RepairKit:
+            info.Name = (statIndex == 0) ? "HULL REPAIR" : "BONUS SHIELD"; break;
         default:
             info.Name = "STAT"; break;
     }

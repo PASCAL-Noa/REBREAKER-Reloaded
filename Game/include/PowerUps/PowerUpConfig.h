@@ -422,6 +422,25 @@ struct PaddleShieldConfig
     int GetUpgradeCost() const { return 130 * Level; }
 };
 
+// Configuration for Paddle Repair Kit (PowerUpType::RepairKit)
+struct RepairKitConfig
+{
+    int   Level = 1;
+    int   MaxLevel = 5;
+    int   HealLevel = 1;            // Stat 0: +30, +40, +55, +70, +100 hull HP
+    int   BonusShieldLevel = 1;     // Stat 1: +0, +10, +20, +30, +45 bonus shield
+
+    float GetEffectiveRepairAmount() const {
+        static constexpr std::array<float, 5> kVals = {30.0f, 40.0f, 55.0f, 70.0f, 100.0f};
+        return kVals[static_cast<size_t>(std::clamp(HealLevel, 1, 5) - 1)];
+    }
+    float GetEffectiveBonusShield() const {
+        static constexpr std::array<float, 5> kVals = {0.0f, 10.0f, 20.0f, 30.0f, 45.0f};
+        return kVals[static_cast<size_t>(std::clamp(BonusShieldLevel, 1, 5) - 1)];
+    }
+    int GetUpgradeCost() const { return 125 * Level; }
+};
+
 class PowerUpManager
 {
 public:
@@ -443,6 +462,7 @@ public:
     GhostBallConfig&      Ghost()        { return m_ghost; }
     ItemBrickRegenConfig& ItemRegen()    { return m_itemRegen; }
     PaddleShieldConfig&   PaddleShield() { return m_paddleShield; }
+    RepairKitConfig&      RepairKit()    { return m_repairKit; }
 
     const MultiBallConfig&      MultiBall()    const { return m_multiBall; }
     const ExpandPaddleConfig&   Expand()       const { return m_expand; }
@@ -459,6 +479,7 @@ public:
     const GhostBallConfig&      Ghost()        const { return m_ghost; }
     const ItemBrickRegenConfig& ItemRegen()    const { return m_itemRegen; }
     const PaddleShieldConfig&   PaddleShield() const { return m_paddleShield; }
+    const RepairKitConfig&      RepairKit()    const { return m_repairKit; }
 
     // Legacy Overall Leveling API (kept for compatibility & preview overrides)
     int  GetLevel(PowerUpType type) const;
@@ -520,6 +541,7 @@ private:
     int m_persistedGhostLevel = 1;
     int m_persistedItemRegenLevel = 1;
     int m_persistedPaddleShieldLevel = 1;
+    int m_persistedRepairKitLevel = 1;
 
     MultiBallConfig      m_multiBall;
     ExpandPaddleConfig   m_expand;
@@ -535,6 +557,7 @@ private:
     GhostBallConfig      m_ghost;
     ItemBrickRegenConfig m_itemRegen;
     PaddleShieldConfig   m_paddleShield;
+    RepairKitConfig      m_repairKit;
 
     int m_coins = 0;
 };
