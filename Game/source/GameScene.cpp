@@ -4893,7 +4893,14 @@ void GameScene::ApplyPowerUp(PowerUpType type)
         {
             if (m_registry.IsAlive(m_paddle) && m_registry.HasComponent<PaddleDurabilityComponent>(m_paddle))
             {
-                m_registry.GetComponent<PaddleDurabilityComponent>(m_paddle).Repair(30.0f);
+                const auto& repairCfg = PowerUpManager::Get().RepairKit();
+                auto& dur = m_registry.GetComponent<PaddleDurabilityComponent>(m_paddle);
+                dur.Repair(repairCfg.GetEffectiveRepairAmount());
+                const float bonusShield = repairCfg.GetEffectiveBonusShield();
+                if (bonusShield > 0.0f)
+                {
+                    dur.AddShield(bonusShield, 8.0f);
+                }
             }
             if (m_registry.IsAlive(m_paddle) && m_registry.HasComponent<Transform2D>(m_paddle))
             {

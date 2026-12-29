@@ -591,11 +591,19 @@ TEST_SUITE("Workshop, Economy & Player Profile Tests")
         CHECK(pum.Life().GetEffectiveCap() == 9);
         CHECK(pum.Life().GetEffectiveLivesGranted() == 6);
 
-        // Paddle Shield & ItemRegen
+        // Paddle Shield, ItemRegen & Paddle Repair Kit
         pum.SetStatLevel(PowerUpType::ShieldBarrier, 0, 5);
         CHECK(pum.PaddleShield().GetEffectiveDuration() == doctest::Approx(20.0f));
         pum.SetStatLevel(PowerUpType::ItemRegen, 0, 5);
         CHECK(pum.ItemRegen().GetEffectiveCooldown() == doctest::Approx(15.0f));
+
+        CHECK(pum.GetStatCount(PowerUpType::RepairKit) == 2);
+        CHECK(pum.RepairKit().GetEffectiveRepairAmount() == doctest::Approx(30.0f));
+        CHECK(pum.RepairKit().GetEffectiveBonusShield() == doctest::Approx(0.0f));
+        pum.SetStatLevel(PowerUpType::RepairKit, 0, 5);
+        pum.SetStatLevel(PowerUpType::RepairKit, 1, 5);
+        CHECK(pum.RepairKit().GetEffectiveRepairAmount() == doctest::Approx(100.0f));
+        CHECK(pum.RepairKit().GetEffectiveBonusShield() == doctest::Approx(45.0f));
 
         // Persistence round-trip
         pum.LoadFromPrefs();
@@ -605,5 +613,7 @@ TEST_SUITE("Workshop, Economy & Player Profile Tests")
         CHECK(pum.MultiBall().GetEffectiveMaxCap() == 20);
         CHECK(pum.Big().GetEffectiveDuration() == doctest::Approx(24.0f));
         CHECK(pum.Ghost().GetEffectivePerforationCount() == 9);
+        CHECK(pum.RepairKit().GetEffectiveRepairAmount() == doctest::Approx(100.0f));
+        CHECK(pum.RepairKit().GetEffectiveBonusShield() == doctest::Approx(45.0f));
     }
 }

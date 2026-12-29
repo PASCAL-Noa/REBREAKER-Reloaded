@@ -376,7 +376,7 @@ private:
     uint32_t            m_brickCrackTexId = 0;
     uint32_t            m_fireTexId = 0;
     uint32_t            m_heartTexId = 0;
-    uint32_t            m_workshopBadgeTexIds[16] = {0};
+    uint32_t            m_workshopBadgeTexIds[18] = {0};
 
     int                 m_simLastLoop = -1;
     uint32_t            m_simAudioTriggerMask = 0;

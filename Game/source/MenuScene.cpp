@@ -160,6 +160,7 @@ void MenuScene::OnInit(GameContext& context)
     m_workshopBadgeTexIds[static_cast<size_t>(PowerUpType::MagnetPaddle)] = context.Resources.LoadResource("Resources/sprite/workshop/badge_magnet.png");
     m_workshopBadgeTexIds[static_cast<size_t>(PowerUpType::GhostBall)]    = context.Resources.LoadResource("Resources/sprite/workshop/badge_ghost.png");
     m_workshopBadgeTexIds[static_cast<size_t>(PowerUpType::ItemRegen)]    = context.Resources.LoadResource("Resources/sprite/workshop/badge_regen.png");
+    m_workshopBadgeTexIds[static_cast<size_t>(PowerUpType::RepairKit)]    = context.Resources.LoadResource("Resources/sprite/workshop/badge_repair.png");
 
     // Initialize persisted audio & render preferences
     float masterVol = PlayerPrefs::GetFloat("MasterVolume", 80.0f);
@@ -505,7 +506,7 @@ void MenuScene::OnUpdate(float dt, GameContext& context)
         }
         else if (wheel < -0.05f || context.Input.IsGamepadRightStickDownTriggered() || context.Input.IsGamepadRightTriggerTriggered())
         {
-            if (m_workshopScrollRow < 2)
+            if (m_workshopScrollRow < 3)
             {
                 m_workshopScrollRow++;
                 RefreshWorkshopUI();
@@ -522,7 +523,7 @@ void MenuScene::OnUpdate(float dt, GameContext& context)
         }
         else if (context.Input.IsKeyPress(KeyCode::PageDown))
         {
-            if (m_workshopScrollRow < 2)
+            if (m_workshopScrollRow < 3)
             {
                 m_workshopScrollRow++;
                 RefreshWorkshopUI();
@@ -4897,7 +4898,7 @@ void MenuScene::CreateDebugModal(const GameContext& context)
     });
 }
 
-static constexpr PowerUpType kAllWorkshopPowerUps[13] = {
+static constexpr PowerUpType kAllWorkshopPowerUps[14] = {
     PowerUpType::Storm,
     PowerUpType::FireBall,
     PowerUpType::BigBall,
@@ -4910,7 +4911,8 @@ static constexpr PowerUpType kAllWorkshopPowerUps[13] = {
     PowerUpType::ExpandPaddle,
     PowerUpType::ShrinkPaddle,
     PowerUpType::ExtraLife,
-    PowerUpType::ItemRegen
+    PowerUpType::ItemRegen,
+    PowerUpType::RepairKit
 };
 
 static constexpr float kWorkshopPipW = 96.0f;
@@ -4938,6 +4940,7 @@ static Color GetPowerUpThemeColor(PowerUpType type)
     case PowerUpType::ShrinkPaddle: return Color{255, 60, 60, 255};  // Kinetic Red
     case PowerUpType::ExtraLife:    return Color{255, 100, 180, 255};// Cyber Pink
     case PowerUpType::ItemRegen:    return Color{32, 255, 176, 255}; // Biotech Mint
+    case PowerUpType::RepairKit:    return Color{50, 255, 120, 255}; // Repair Emerald
     default:                        return Color{0, 200, 255, 255};
     }
 }
@@ -5044,7 +5047,7 @@ void MenuScene::CreateWorkshopModal(const GameContext& /*context*/)
             .OnClick = [this, slotIndex]() {
                 if (m_showDescriptionModal) return;
                 int pwrIdx = m_workshopScrollRow * 2 + slotIndex;
-                if (pwrIdx >= 0 && pwrIdx < 13)
+                if (pwrIdx >= 0 && pwrIdx < static_cast<int>(std::size(kAllWorkshopPowerUps)))
                 {
                     PowerUpType newType = kAllWorkshopPowerUps[pwrIdx];
                     bool changed = (m_selectedPowerUp != newType);
@@ -5131,7 +5134,7 @@ void MenuScene::CreateWorkshopModal(const GameContext& /*context*/)
         .Text = ">",
         .OnClick = [this]() {
             if (m_showDescriptionModal) return;
-            if (m_workshopScrollRow < 2)
+            if (m_workshopScrollRow < 3)
             {
                 m_workshopScrollRow++;
                 if (m_clickSfxId != 0 && mp_context) mp_context->Audio.PlaySfx(m_clickSfxId, 16.0f);
@@ -5756,7 +5759,7 @@ void MenuScene::RefreshWorkshopUI()
     for (size_t slot = 0; slot < m_upgradeCards.size() && slot < 9; ++slot)
     {
         int pwrIdx = m_workshopScrollRow * 2 + static_cast<int>(slot);
-        if (pwrIdx < 13)
+        if (pwrIdx < static_cast<int>(std::size(kAllWorkshopPowerUps)))
         {
             PowerUpType type = kAllWorkshopPowerUps[pwrIdx];
             m_upgradeCards[slot].Type = type;
@@ -5821,7 +5824,7 @@ void MenuScene::RefreshWorkshopUI()
     if (m_workshopScrollDownBtn != NULL_ENTITY && m_registry.HasComponent<ButtonComponent>(m_workshopScrollDownBtn))
     {
         auto& btn = m_registry.GetComponent<ButtonComponent>(m_workshopScrollDownBtn);
-        btn.DefaultColor = (m_workshopScrollRow < 2) ? Color{45, 65, 105, 255} : Color{25, 32, 48, 160};
+        btn.DefaultColor = (m_workshopScrollRow < 3) ? Color{45, 65, 105, 255} : Color{25, 32, 48, 160};
     }
 
     // Refresh Inspector for Currently Selected Power-Up (Right Column)
@@ -6555,7 +6558,7 @@ void MenuScene::RenderWorkshopBackgroundVisuals(GameContext& context)
         for (size_t slot = 0; slot < 9; ++slot)
         {
             const int pwrIdx = m_workshopScrollRow * 2 + static_cast<int>(slot);
-            if (pwrIdx >= 13) continue;
+            if (pwrIdx >= static_cast<int>(std::size(kAllWorkshopPowerUps))) continue;
 
             const PowerUpType type = kAllWorkshopPowerUps[pwrIdx];
             const float x = screenCenterX + kDockStartX + static_cast<float>(slot) * kDockStepX;

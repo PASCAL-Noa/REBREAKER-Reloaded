@@ -47,6 +47,7 @@ static const PreviewItemInfo kPreviewItems[] = {
     { PowerUpType::ExpandPaddle,  "EXPAND PADDLE",      "EXP", Color{50, 255, 80, 255} },
     { PowerUpType::ShrinkPaddle,  "SHRINK PADDLE",      "SHR", Color{255, 60, 60, 255} },
     { PowerUpType::ExtraLife,     "EXTRA LIFE",         "LIF", Color{255, 100, 180, 255} },
+    { PowerUpType::RepairKit,     "PADDLE REPAIR",      "REP", Color{50, 255, 120, 255} },
     { PowerUpType::GlitchMalus,   "GLITCH DEBUFF",      "GLT", Color{255, 30, 90, 255} }
 };
 static constexpr size_t kPreviewItemCount = sizeof(kPreviewItems) / sizeof(kPreviewItems[0]);
@@ -1181,6 +1182,17 @@ void PreviewScene::ResetPreview()
         {
             m_registry.GetComponent<SpriteComponent>(m_paddle).Tint = Colors::White;
         }
+        if (m_previewMode == PreviewMode::PowerUp && kPreviewItems[m_currentItemIndex].Type == PowerUpType::RepairKit)
+        {
+            if (!m_registry.HasComponent<PaddleDurabilityComponent>(m_paddle))
+            {
+                m_registry.AddComponent<PaddleDurabilityComponent>(m_paddle, PaddleDurabilityComponent{});
+            }
+            auto& dur = m_registry.GetComponent<PaddleDurabilityComponent>(m_paddle);
+            dur.CurrentDurability = 1.0f;
+            dur.CurrentShield = 0.0f;
+            m_paddleHudRevealTimer = 12.0f;
+        }
     }
 
     if (mp_ballSystem)
@@ -1338,6 +1350,11 @@ void PreviewScene::ApplyPowerUp(PowerUpType type)
         if (type == PowerUpType::ExtraLife)
         {
             m_extraLifeTimer = 2.0f;
+        }
+        else if (type == PowerUpType::RepairKit)
+        {
+            m_extraLifeTimer = 2.5f;
+            m_paddleHudRevealTimer = 12.0f;
         }
     }
 }
