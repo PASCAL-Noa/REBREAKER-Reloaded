@@ -391,6 +391,7 @@ void GameScene::OnInit(GameContext& context)
             ++it;
         }
 
+        if (!m_acceptCollisionEvents) return;
         if (m_ballState != BallState::Active) return;
 
         bool isBallA = m_registry.HasComponent<BallComponent>(e.EntityA) || (e.EntityA == m_ball);
@@ -851,9 +852,11 @@ void GameScene::OnUpdate(const float dt, GameContext& context)
             const float paddleHalfW = paddleCol.GetEffectiveSize(paddleTrans.Scale).X * 0.5f;
             const float paddleHalfH = paddleCol.GetEffectiveSize(paddleTrans.Scale).Y * 0.5f;
             const float autoLaunchDelay = PowerUpManager::Get().Sticky().AutoLaunchDelay;
-            const bool launchTriggered = context.Input.IsActionTriggered(InputAction::LaunchBall) ||
+            const bool launchTriggered = m_forceRhythmLaunch ||
+                                         context.Input.IsActionTriggered(InputAction::LaunchBall) ||
                                          context.Input.IsActionTriggered(InputAction::FireLaser) ||
                                          context.Input.IsKeyPress(KeyCode::Space);
+            m_forceRhythmLaunch = false;
 
             for (auto it = m_stuckBalls.begin(); it != m_stuckBalls.end(); )
             {
@@ -3789,6 +3792,16 @@ void GameScene::HandlePaddleCollision(Entity ballEntity)
     ballRb.Velocity.X = speed * std::sin(bounceAngle);
     ballRb.Velocity.Y = -speed * std::cos(bounceAngle);
 
+    // Ensure the ball is cleanly above the paddle surface after bounce
+    const float paddleHalfH = paddleCollider.GetEffectiveSize(paddleTransform.Scale).Y * 0.5f;
+    float ballRadius = 16.0f;
+    if (m_registry.HasComponent<CircleCollider>(ballEntity))
+    {
+        ballRadius = m_registry.GetComponent<CircleCollider>(ballEntity).GetEffectiveRadius(ballTransform.Scale);
+    }
+    auto& mutableBallTrans = m_registry.GetComponent<Transform2D>(ballEntity);
+    mutableBallTrans.Position.Y = std::min(mutableBallTrans.Position.Y, paddleTransform.Position.Y - paddleHalfH - ballRadius - 4.0f);
+
     mp_context->Events.Publish(PaddleHitEvent(m_paddle, ballEntity, ballTransform.Position));
 }
 
@@ -4037,7 +4050,8 @@ void GameScene::SanitizeActiveBallsAndCheckOutOfBounds(GameContext& context)
         const std::vector<Entity> ballsSnapshot = mp_ballSystem->GetBalls();
         for (Entity b : ballsSnapshot)
         {
-            if (m_ballState != BallState::Active) return;
+            if (!m_acceptCollisionEvents) return;
+        if (m_ballState != BallState::Active) return;
             if (!m_registry.IsAlive(b) || m_registry.IsPendingDestroy(b)) continue;
             if (!m_registry.HasComponent<Transform2D>(b) || !m_registry.HasComponent<RigidBody>(b)) continue;
 
@@ -4057,6 +4071,7 @@ void GameScene::SanitizeActiveBallsAndCheckOutOfBounds(GameContext& context)
     const bool invincible = context.Rules.GetRule(Rule::Gameplay::Invincible);
     for (Entity b : oobBalls)
     {
+        if (!m_acceptCollisionEvents) return;
         if (m_ballState != BallState::Active) return;
         if (!m_registry.IsAlive(b) || m_registry.IsPendingDestroy(b)) continue;
 
