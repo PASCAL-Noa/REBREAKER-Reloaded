@@ -9,6 +9,7 @@
 #include "AudioMixer.h"
 #include "ECS/Components/Transform2D.h"
 #include "ECS/Components/BoxCollider.h"
+#include "ECS/Components/CircleCollider.h"
 #include "ECS/Components/SpriteComponent.h"
 #include "ECS/Components/RigidBody.h"
 #include "ECS/Components/BallComponent.h"
@@ -85,6 +86,7 @@ void PreviewScene::SetInitialUltimate(UltimateAbilityType type, int level)
 void PreviewScene::SetEmbeddedMode(bool embedded)
 {
     m_isEmbeddedMode = embedded;
+    m_acceptCollisionEvents = !embedded;
     if (mp_paddleSystem)
     {
         mp_paddleSystem->SetInputEnabled(!embedded);
@@ -304,9 +306,8 @@ void PreviewScene::UpdateAutopilot(float dt)
         }
 
         // Ball preservation rule:
-        // If a ball is falling towards paddle and getting below Y=60 (paddle is ~300),
-        // we MUST prioritize protecting the ball!
-        const bool isBallCritical = (hasFallingBall && lowestFallingBallY > 60.0f);
+        // Prioritize catching any falling ball early so it never slips past the paddle edge!
+        const bool isBallCritical = (hasFallingBall && lowestFallingBallY > -120.0f);
 
         // Find best falling power-up capsule
         Entity targetCapsule = NULL_ENTITY;
@@ -349,12 +350,11 @@ void PreviewScene::UpdateAutopilot(float dt)
             targetX = lowestAnyBallX;
         }
 
-        // Fast & responsive paddle tracking
+        // Smooth & responsive paddle tracking
         float diff = targetX - paddleTrans.Position.X;
-        float maxSpeed = 1150.0f;
+        float maxSpeed = isBallCritical ? 1800.0f : 1200.0f;
         float step = std::clamp(diff, -maxSpeed * dt, maxSpeed * dt);
-        paddleTrans.Position.X += step;
-        paddleTrans.Position.X = std::clamp(paddleTrans.Position.X, -680.0f, 680.0f);
+        paddleTrans.Position.X = std::clamp(paddleTrans.Position.X + step, -680.0f, 680.0f);
     }
 }
 
@@ -591,23 +591,24 @@ void PreviewScene::OnUpdate(float dt, GameContext& context)
 
     m_lives = 99;
 
-    // Sticky Paddle autopilot sweet-spot release
+    // Sticky Paddle autopilot sweet-spot release (triggers true Rhythm Boost!)
     if (m_isEmbeddedMode && !m_stuckBalls.empty())
     {
-        for (auto& sb : m_stuckBalls)
+        for (const auto& sb : m_stuckBalls)
         {
             if (sb.HoldTimer >= 1.05f)
             {
-                sb.HoldTimer = PowerUpManager::Get().Sticky().AutoLaunchDelay;
+                m_forceRhythmLaunch = true;
+                break;
             }
         }
     }
 
-    // Update base gameplay
-    GameScene::OnUpdate(dt, context);
-
-    // Autopilot AI continuously plays the demonstration in both embedded and fullscreen mode
+    // Isolate collision events strictly to the preview currently stepping
+    m_acceptCollisionEvents = true;
     UpdateAutopilot(dt);
+    GameScene::OnUpdate(dt, context);
+    m_acceptCollisionEvents = !m_isEmbeddedMode;
 
     // Disco Ball preview: guide balls toward unactivated dancing big balls to unlock all instruments & Frenzy
     if (m_previewMode == PreviewMode::Ultimate && m_currentUltimate == UltimateAbilityType::DiscoBall)
@@ -645,7 +646,7 @@ void PreviewScene::OnUpdate(float dt, GameContext& context)
         }
     }
 
-    // Ball loss safety bounce in preview: ensure autopilot never loses the ball
+    // Safety net: if a stray secondary ball slips past the paddle, bounce cleanly
     m_registry.View<BallComponent, Transform2D, RigidBody>([&](Entity, BallComponent&, Transform2D& bt, RigidBody& rb)
     {
         if (bt.Position.Y > 380.0f && rb.Velocity.Y > 0.0f)

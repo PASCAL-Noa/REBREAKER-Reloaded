@@ -329,6 +329,8 @@ protected:
     int     m_tempoBallStacks = 0;
     float   m_bigBallDuration = 0.0f;
     float   m_stickyPaddleDuration = 0.0f;
+    bool    m_forceRhythmLaunch = false;
+    bool    m_acceptCollisionEvents = true;
     float   m_bottomBarrierDuration = 0.0f;
     int     m_bottomBarrierCharges = 0;
     bool    m_bottomBarrierActive = false;

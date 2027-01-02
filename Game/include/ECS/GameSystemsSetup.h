@@ -39,6 +39,12 @@ namespace GameSystems
         });
 
         physics.SetCircleBoxPierceFilter([](const Registry& reg, Entity circleEntity, Entity boxEntity) -> bool {
+            // HandlePaddleCollision owns exact paddle bounce velocity & positioning;
+            // skip generic ResolveCollision so it cannot double-invert Velocity.Y downward.
+            if (reg.HasComponent<BallComponent>(circleEntity) && reg.HasComponent<PaddleComponent>(boxEntity))
+            {
+                return true;
+            }
             if (!reg.HasComponent<BallComponent>(circleEntity) || !reg.HasComponent<BrickComponent>(boxEntity))
             {
                 return false;

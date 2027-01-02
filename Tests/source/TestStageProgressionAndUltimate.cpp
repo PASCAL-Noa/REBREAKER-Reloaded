@@ -60,6 +60,54 @@ TEST_SUITE("Stage Progression and Ultimate Abilities Tests")
         CHECK(circleCol.IsColliding == true);
     }
 
+    TEST_CASE("Sticky Paddle Rhythm Boost pierces breakable bricks up to threshold without bouncing")
+    {
+        auto& pum = PowerUpManager::Get();
+        pum.ResetToDefaults();
+        pum.SetStatLevel(PowerUpType::StickyPaddle, 2, 3); // Threshold = 3 HP
+
+        Registry registry;
+        EventDispatcher dispatcher;
+        PhysicsSystem physicsSystem(registry, dispatcher);
+        GameSystems::ConfigurePhysicsSystem(physicsSystem);
+
+        // Ball moving upward with Rhythm Boost active
+        Entity ball = registry.CreateEntity();
+        registry.AddComponent<Transform2D>(ball, Transform2D{Vector2f{0.0f, 18.0f}});
+        registry.AddComponent<CircleCollider>(ball, CircleCollider{10.0f});
+        RigidBody initRb;
+        initRb.Velocity = Vector2f{0.0f, -500.0f};
+        registry.AddComponent<RigidBody>(ball, initRb);
+        auto& ballComp = registry.AddComponent<BallComponent>(ball, BallComponent{});
+        ballComp.IsRhythmBoosted = true;
+
+        // 2-HP brick (<= 3 HP threshold) -> should be pierced without reversing velocity
+        Entity weakBrick = registry.CreateEntity();
+        registry.AddComponent<Transform2D>(weakBrick, Transform2D{Vector2f{0.0f, 0.0f}});
+        registry.AddComponent<BoxCollider>(weakBrick, BoxCollider{Vector2f{40.0f, 20.0f}});
+        auto& weakComp = registry.AddComponent<BrickComponent>(weakBrick, BrickComponent{});
+        weakComp.HitPoints = 2;
+
+        physicsSystem.OnUpdate(0.016f);
+        physicsSystem.OnUpdate(0.016f);
+        CHECK(registry.GetComponent<RigidBody>(ball).Velocity.Y < 0.0f); // Pierced straight through!
+
+        // 5-HP brick (> 3 HP threshold) -> should bounce normally
+        registry.DestroyEntity(weakBrick);
+        registry.GetComponent<Transform2D>(ball).Position = Vector2f{0.0f, 18.0f};
+        registry.GetComponent<RigidBody>(ball).Velocity = Vector2f{0.0f, -500.0f};
+
+        Entity toughBrick = registry.CreateEntity();
+        registry.AddComponent<Transform2D>(toughBrick, Transform2D{Vector2f{0.0f, 0.0f}});
+        registry.AddComponent<BoxCollider>(toughBrick, BoxCollider{Vector2f{40.0f, 20.0f}});
+        auto& toughComp = registry.AddComponent<BrickComponent>(toughBrick, BrickComponent{});
+        toughComp.HitPoints = 5;
+
+        physicsSystem.OnUpdate(0.016f);
+        physicsSystem.OnUpdate(0.016f);
+        CHECK(registry.GetComponent<RigidBody>(ball).Velocity.Y > 0.0f); // Bounced off tough brick!
+    }
+
     TEST_CASE("Regenerating Item Brick cooldown links to Workshop upgrades")
     {
         auto& pum = PowerUpManager::Get();
